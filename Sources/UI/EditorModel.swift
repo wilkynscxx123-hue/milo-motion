@@ -193,7 +193,7 @@ final class EditorModel {
         add(l)
         panel = .content
     }
-    func addShape(_ s: ShapeKind) { var l = Layer(name: s.rawValue.capitalized, kind: .shape); l.shape = s; l.color = Color.coral.rgba; add(l); panel = .content }
+    func addShape(_ s: ShapeKind) { var l = Layer(name: s.rawValue.capitalized, kind: .shape); l.shape = s; l.color = Color.accent.rgba; add(l); panel = .content }
     func addNull() {
         var l = Layer(name: "Null", kind: .null)
         l.start = 0

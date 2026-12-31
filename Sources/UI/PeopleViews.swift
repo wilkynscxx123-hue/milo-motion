@@ -108,7 +108,7 @@ private struct EditView: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Save", action: save).disabled(busy || !name.trimmed.fits(40) || bio.trimmed.unicodeScalars.count > 160) }
             }
-        }.notices(community).preferredColorScheme(.dark).tint(.coral)
+        }.notices(community).preferredColorScheme(.dark).tint(.accent)
     }
     private func save() {
         busy = true

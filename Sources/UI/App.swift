@@ -18,7 +18,7 @@ struct MiloMotionApp: App {
     }
 
     var body: some Scene {
-        WindowGroup { HomeView(library: library, drive: drive, community: community).font(.text).preferredColorScheme(.dark).tint(.coral) }
+        WindowGroup { HomeView(library: library, drive: drive, community: community).font(.text).preferredColorScheme(.dark).tint(.accent) }
     }
 }
 
@@ -34,12 +34,12 @@ struct NewProjectSheet: View {
                 Section("Workspace") {
                     ForEach(Workspace.Mode.allCases, id: \.self) { m in
                         Button { project.layout = .preset(m) } label: {
-                            HStack { VStack(alignment: .leading, spacing: Gap.hair) { Text(Workspace.preset(m).name).foregroundStyle(Color.paper); Text(Workspace.hint(m)).font(.micro).foregroundStyle(Color.muted) }; Spacer(); if project.layout.mode == m { Image(systemName: "checkmark").foregroundStyle(Color.coral) } }.contentShape(Rectangle())
+                            HStack { VStack(alignment: .leading, spacing: Gap.hair) { Text(Workspace.preset(m).name).foregroundStyle(Color.paper); Text(Workspace.hint(m)).font(.micro).foregroundStyle(Color.muted) }; Spacer(); if project.layout.mode == m { Image(systemName: "checkmark").foregroundStyle(Color.accent) } }.contentShape(Rectangle())
                         }
                     }
                 }
             }.listRowBackground(Color.raised) }.sheetStyle()
-            .navigationTitle("New project").navigationBarTitleDisplayMode(.inline).tint(.coral)
+            .navigationTitle("New project").navigationBarTitleDisplayMode(.inline).tint(.accent)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) { Button("Create") { dismiss(); create(project) }.disabled(project.name.trimmingCharacters(in: .whitespaces).isEmpty) }

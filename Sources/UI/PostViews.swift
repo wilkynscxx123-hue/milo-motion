@@ -70,7 +70,7 @@ struct PostCard: View {
             HStack(spacing: Gap.one) {
                 Image(systemName: symbol).font(.icon(15)).contentTransition(.symbolEffect(.replace))
                 if n > 0 { Text(n.formatted(.number.notation(.compactName))).font(.label).contentTransition(.numericText(value: Double(n))) }
-            }.foregroundStyle(on ? Color.coral : .muted).padding(.horizontal, Gap.one).frame(minWidth: 52, minHeight: 44, alignment: .leading).contentShape(Rectangle()).motion(Motion.slide, value: n)
+            }.foregroundStyle(on ? Color.accent : .muted).padding(.horizontal, Gap.one).frame(minWidth: 52, minHeight: 44, alignment: .leading).contentShape(Rectangle()).motion(Motion.slide, value: n)
         }.buttonStyle(Press())
     }
     private func picture(_ path: String) -> some View {
@@ -198,7 +198,7 @@ struct Composer: View {
             }
         }
         .interactiveDismissDisabled(!empty || preparing || posting)
-        .presentationBackground(Color.panel).notices(community).preferredColorScheme(.dark).tint(.coral)
+        .presentationBackground(Color.panel).notices(community).preferredColorScheme(.dark).tint(.accent)
         .onAppear { focused = true }
         .task(id: pick) { await prepare() }
     }

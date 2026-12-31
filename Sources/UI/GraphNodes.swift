@@ -69,10 +69,10 @@ struct GraphPanel: View {
                 RoundedRectangle(cornerRadius: Round.control).fill(Color.ink).strokeBorder(Color.line, lineWidth: 1)
                 Path { p in for y in [0.0, 1.0] { p.move(to: at(0, y)); p.addLine(to: at(1, y)) } }.stroke(Color.lineStrong)
                 if e.hold {
-                    Path { p in p.move(to: at(0, 0)); p.addLine(to: at(1, 0)); p.addLine(to: at(1, 1)) }.stroke(Color.coral, lineWidth: 3)
+                    Path { p in p.move(to: at(0, 0)); p.addLine(to: at(1, 0)); p.addLine(to: at(1, 1)) }.stroke(Color.accent, lineWidth: 3)
                 } else {
                     Path { p in p.move(to: at(0, 0)); p.addLine(to: at(e.x1, e.y1)); p.move(to: at(1, 1)); p.addLine(to: at(e.x2, e.y2)) }.stroke(Color.soft.opacity(0.6), lineWidth: 1)
-                    Path { p in p.move(to: at(0, 0)); p.addCurve(to: at(1, 1), control1: at(e.x1, e.y1), control2: at(e.x2, e.y2)) }.stroke(Color.coral, lineWidth: 2.5)
+                    Path { p in p.move(to: at(0, 0)); p.addCurve(to: at(1, 1), control1: at(e.x1, e.y1), control2: at(e.x2, e.y2)) }.stroke(Color.accent, lineWidth: 2.5)
                     knob("Start handle", at(e.x1, e.y1)) { let q = point($0); var n = e; n.x1 = q.x; n.y1 = q.y; set(n, i) }
                     knob("End handle", at(e.x2, e.y2)) { let q = point($0); var n = e; n.x2 = q.x; n.y2 = q.y; set(n, i) }
                 }
@@ -81,7 +81,7 @@ struct GraphPanel: View {
     }
 
     private func knob(_ label: String, _ p: CGPoint, _ move: @escaping (CGPoint) -> Void) -> some View {
-        Circle().fill(Color.paper).frame(width: 14, height: 14).overlay { Circle().strokeBorder(Color.coral, lineWidth: 2.5) }.frame(width: 44, height: 44).contentShape(Circle()).position(p)
+        Circle().fill(Color.paper).frame(width: 14, height: 14).overlay { Circle().strokeBorder(Color.accent, lineWidth: 2.5) }.frame(width: 44, height: 44).contentShape(Circle()).position(p)
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("curve")).onChanged { move($0.location) })
             .accessibilityLabel(label)
     }
@@ -102,7 +102,7 @@ struct NodePanel: View {
         VStack(spacing: 0) {
             if let layer = model.layer, layer.isVisual {
                 HStack {
-                    Text(linking == nil ? "Tap a right dot, then a left dot, to connect" : "Now tap the left dot to connect to").font(.micro).foregroundStyle(linking == nil ? Color.muted : .coral)
+                    Text(linking == nil ? "Tap a right dot, then a left dot, to connect" : "Now tap the left dot to connect to").font(.micro).foregroundStyle(linking == nil ? Color.muted : .accent)
                     Spacer()
                     IconButton(symbol: "scope", label: "Center nodes") { pan = .zero; scale = 1 }
                     EffectMenu(model: model)
@@ -167,7 +167,7 @@ struct NodePanel: View {
         let isEffect = id != Wire.source && id != Wire.output
         return ZStack {
             RoundedRectangle(cornerRadius: Round.control).fill(isEffect ? Color.raised : .pressed)
-                .strokeBorder(model.node == id ? Color.coral : .lineStrong, lineWidth: model.node == id ? 2 : 1)
+                .strokeBorder(model.node == id ? Color.accent : .lineStrong, lineWidth: model.node == id ? 2 : 1)
             Text(title).font(.section).opacity(on ? 1 : 0.4)
             if id != Wire.output { port(linking == id, "From \(title)") { linking = linking == id ? nil : id }.offset(x: Self.size.width / 2) }
             ForEach(0..<inputs, id: \.self) { n in
@@ -197,7 +197,7 @@ struct NodePanel: View {
     }
 
     private func port(_ lit: Bool, _ label: String, _ tap: @escaping () -> Void) -> some View {
-        Circle().fill(lit ? Color.coral : .soft).frame(width: 12, height: 12).overlay { Circle().strokeBorder(Color.ink, lineWidth: 2) }.frame(width: 34, height: 24).contentShape(Rectangle())
+        Circle().fill(lit ? Color.accent : .soft).frame(width: 12, height: 12).overlay { Circle().strokeBorder(Color.ink, lineWidth: 2) }.frame(width: 34, height: 24).contentShape(Rectangle())
             .onTapGesture(perform: tap).accessibilityLabel(label).accessibilityAddTraits(.isButton)
     }
 }

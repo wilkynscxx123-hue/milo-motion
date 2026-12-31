@@ -33,8 +33,8 @@ struct EditorTimeline: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                Rectangle().fill(Color.coral).frame(width: 1.5).offset(x: centre - 0.75).allowsHitTesting(false)
-                Path { p in p.move(to: CGPoint(x: centre - 5, y: 0)); p.addLine(to: CGPoint(x: centre + 5, y: 0)); p.addLine(to: CGPoint(x: centre, y: 9)); p.closeSubpath() }.fill(Color.coral).allowsHitTesting(false)
+                Rectangle().fill(Color.accent).frame(width: 1.5).offset(x: centre - 0.75).allowsHitTesting(false)
+                Path { p in p.move(to: CGPoint(x: centre - 5, y: 0)); p.addLine(to: CGPoint(x: centre + 5, y: 0)); p.addLine(to: CGPoint(x: centre, y: 9)); p.closeSubpath() }.fill(Color.accent).allowsHitTesting(false)
                 if model.project.layers.isEmpty {
                     Text("Add a clip, text or shape below to start").font(.note).foregroundStyle(Color.soft).padding(.horizontal, Gap.two).padding(.vertical, Gap.one).background(Color.ink)
                         .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, Gap.three).allowsHitTesting(false).arrive(4)
@@ -115,7 +115,7 @@ struct EditorTimeline: View {
             let state: String? = l.locked ? "lock.fill" : l.hidden ? "eye.slash" : l.parent != nil ? "link" : l.group != nil ? "arrow.turn.down.right" : nil
             HStack(spacing: Gap.hair) {
                 Image(systemName: l.kind.symbol).font(.icon(13)).foregroundStyle(l.kind.tint).opacity(l.hidden ? 0.5 : 1)
-                if let state { Image(systemName: state).font(.icon(10)).foregroundStyle(l.locked || l.hidden ? Color.coral : .soft) }
+                if let state { Image(systemName: state).font(.icon(10)).foregroundStyle(l.locked || l.hidden ? Color.sand : .soft) }
             }.frame(width: 44, height: rowHeight).contentShape(Rectangle())
         }
         .overlay(alignment: .trailing) { Color.line.frame(width: 1) }

@@ -41,10 +41,10 @@ final class ThemeTests: XCTestCase {
             return 0.2126 * f(v.r) + 0.7152 * f(v.g) + 0.0722 * f(v.b)
         }
         func contrast(_ a: Color, _ b: Color) -> Double { let x = light(a), y = light(b); return (max(x, y) + 0.05) / (min(x, y) + 0.05) }
-        for (name, text) in [("paper", Color.paper), ("soft", .soft), ("muted", .muted), ("danger", .danger), ("sand", .sand), ("good", .good)] {
+        for (name, text) in [("paper", Color.paper), ("accent", .accent), ("soft", .soft), ("muted", .muted), ("danger", .danger), ("sand", .sand), ("good", .good)] {
             for (on, surface) in [("ink", Color.ink), ("panel", .panel), ("raised", .raised)] { XCTAssertGreaterThan(contrast(text, surface), 4.5, "\(name) on \(on)") }
         }
-        XCTAssertGreaterThan(contrast(.ink, .coral), 4.5)
+        XCTAssertGreaterThan(contrast(.ink, .accent), 4.5)
         for k in [LayerKind.video, .text, .shape, .audio, .adjustment, .null, .group] { XCTAssertGreaterThan(contrast(.ink, k.tint), 4.5, "\(k)") }
     }
 }

@@ -116,7 +116,7 @@ struct HomeView: View {
         }
         .sheet(isPresented: $creating) { NewProjectSheet { p in attempt { try library.create(p); open(p) } }.preferredColorScheme(.dark) }
         .sheet(isPresented: $storage) { DriveSheet(drive: drive, library: library).preferredColorScheme(.dark) }
-        .fullScreenCover(isPresented: $social) { CommunityView(community: community).preferredColorScheme(.dark).tint(.coral) }
+        .fullScreenCover(isPresented: $social) { CommunityView(community: community).preferredColorScheme(.dark).tint(.accent) }
         .alert("Delete “\(doomed?.name ?? "")”?", isPresented: Binding(get: { doomed != nil }, set: { if !$0 { doomed = nil } }), presenting: doomed) { p in
             Button("Delete", role: .destructive) { drive.delete(p) }
             Button("Cancel", role: .cancel) {}

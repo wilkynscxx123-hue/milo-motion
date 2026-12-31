@@ -25,9 +25,9 @@ struct ParamRow: View {
         HStack(spacing: Gap.one) {
             Button { model.toggleKey(ref) } label: {
                 Image(systemName: onKey ? "diamond.fill" : animated?.keys.isEmpty == false ? "diamond.lefthalf.filled" : "diamond").frame(width: 32, height: 36).contentShape(Rectangle())
-            }.foregroundStyle(animated?.keys.isEmpty == false ? Color.coral : .faint).accessibilityLabel("\(onKey ? "Remove" : "Add") key for \(title)")
+            }.foregroundStyle(animated?.keys.isEmpty == false ? Color.accent : .faint).accessibilityLabel("\(onKey ? "Remove" : "Add") key for \(title)")
             Button { model.param = ref } label: { Text(title).font(.label).lineLimit(1).minimumScaleFactor(0.8).frame(width: 82, alignment: .leading) }
-                .foregroundStyle(model.param == ref ? Color.coral : .paper)
+                .foregroundStyle(model.param == ref ? Color.accent : .paper)
             Fader(value: Binding(get: { min(max(value, range.lowerBound), range.upperBound) }, set: { model.set(ref, $0) }), range: range, label: title)
             Button { text = String(format: "%g", (value * 100).rounded() / 100); typing = true } label: {
                 Text(short(value)).font(.label).frame(width: 52, height: 32).surface(radius: Round.control)
@@ -52,7 +52,7 @@ struct EffectMenu: View {
     @State private var open = false
     var body: some View {
         Button { open = true } label: { Label("Add effect", systemImage: "plus") }.buttonStyle(Chip(on: true))
-            .sheet(isPresented: $open) { EffectLibrary(model: model).preferredColorScheme(.dark).tint(.coral) }
+            .sheet(isPresented: $open) { EffectLibrary(model: model).preferredColorScheme(.dark).tint(.accent) }
     }
 }
 
@@ -201,7 +201,7 @@ struct PanelView: View {
 
     private var tools: some View {
         LazyVGrid(columns: Self.tiles, spacing: Gap.one) {
-            Button { model.panel = .add } label: { Tile(title: "Add", symbol: "plus", color: .coral) }.accessibilityIdentifier("Add layer")
+            Button { model.panel = .add } label: { Tile(title: "Add", symbol: "plus", color: .accent) }.accessibilityIdentifier("Add layer")
             ForEach(Panel.allCases.filter { $0 != .tools && $0 != .add && $0.fits(model.layer) }) { p in
                 Button { model.panel = p } label: { Tile(title: p.rawValue, symbol: p.symbol) }.accessibilityIdentifier("tile-\(p.rawValue)")
             }
@@ -239,7 +239,7 @@ struct PanelView: View {
     }
 
     private var blurToggle: some View {
-        Toggle("Motion blur", isOn: Binding(get: { model.layer?.motionBlur ?? false }, set: { v in model.editLayer { $0.motionBlur = v } })).font(.note).tint(.coral)
+        Toggle("Motion blur", isOn: Binding(get: { model.layer?.motionBlur ?? false }, set: { v in model.editLayer { $0.motionBlur = v } })).font(.note).tint(.accent)
     }
 
     private var effects: some View {
@@ -381,7 +381,7 @@ struct Tile: View {
             Image(systemName: symbol).font(.icon(18)).frame(height: 21)
             if named { Text(title).font(.tiny).lineLimit(1).minimumScaleFactor(0.75) }
         }
-        .foregroundStyle(on ? Color.coral : color).padding(.horizontal, Gap.half)
+        .foregroundStyle(on ? Color.accent : color).padding(.horizontal, Gap.half)
         .frame(maxWidth: .infinity, minHeight: named ? 56 : 44)
         .background {
             if slide == nil { Color.clear.surface() }

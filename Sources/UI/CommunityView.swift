@@ -131,7 +131,7 @@ private struct JoinView: View {
                 }.padding(Gap.two).frame(maxWidth: .infinity, alignment: .leading).surface(radius: Round.card)
                 Button { agreed.toggle() } label: {
                     HStack(spacing: Gap.one) {
-                        Image(systemName: agreed ? "checkmark.circle.fill" : "circle").font(.icon(20)).foregroundStyle(agreed ? Color.coral : .muted)
+                        Image(systemName: agreed ? "checkmark.circle.fill" : "circle").font(.icon(20)).foregroundStyle(agreed ? Color.accent : .muted)
                         Text("I am 13 or older and I agree to the rules").font(.text).foregroundStyle(Color.paper)
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.accessibilityIdentifier("agree").accessibilityAddTraits(agreed ? .isSelected : [])

@@ -12,13 +12,13 @@ enum Round { static let clip: CGFloat = 4, control: CGFloat = 8, card: CGFloat =
 extension Color {
     init(hex: UInt32, _ opacity: Double = 1) { self.init(.sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255, opacity: opacity) }
 
-    // Surfaces, darkest first. Neutral graphite, so it never tints how a picture looks.
-    static let ink = Color(hex: 0x0D0E0E), panel = Color(hex: 0x151616), raised = Color(hex: 0x1E2020), pressed = Color(hex: 0x2A2D2C)
-    static let line = Color(hex: 0xF2EEE6, 0.09), lineStrong = Color(hex: 0xF2EEE6, 0.2)
-    // Text: warm paper, then quieter
-    static let paper = Color(hex: 0xF2EEE6), soft = Color(hex: 0xB9B5AC), muted = Color(hex: 0x959188), /* never for reading */ faint = Color(hex: 0x7D7A72)
+    // Surfaces, darkest first. Deep blue, darkest around the picture so it hardly tints how the picture looks.
+    static let ink = Color(hex: 0x0A0F1A), panel = Color(hex: 0x101827), raised = Color(hex: 0x182236), pressed = Color(hex: 0x25324C)
+    static let line = Color(hex: 0xDCE7FA, 0.1), lineStrong = Color(hex: 0xDCE7FA, 0.22)
+    // Text: cool white, then quieter
+    static let paper = Color(hex: 0xEEF3FB), soft = Color(hex: 0xB2BED2), muted = Color(hex: 0x8C9AB3), /* never for reading */ faint = Color(hex: 0x6E7C96)
     /// The one accent: the main action, the active choice, the playhead. Text on it is ink.
-    static let coral = Color(hex: 0xFF5A36)
+    static let accent = Color(hex: 0x4C95FF)
     // Meaning, never decoration
     static let danger = Color(hex: 0xF0837A), sand = Color(hex: 0xD9A441), good = Color(hex: 0x8DB28C)
 
@@ -94,7 +94,7 @@ private struct FieldLook: ViewModifier {
     @FocusState private var typing: Bool
     func body(content: Content) -> some View {
         content.font(.text).foregroundStyle(Color.paper).focused($typing).padding(.horizontal, Gap.two).padding(.vertical, Gap.one).frame(minHeight: height)
-            .surface(line: typing ? .coral : .lineStrong).motion(Motion.press, value: typing)
+            .surface(line: typing ? .accent : .lineStrong).motion(Motion.press, value: typing)
     }
 }
 
@@ -105,10 +105,10 @@ struct SearchField: View {
     @FocusState private var typing: Bool
     var body: some View {
         HStack(spacing: Gap.one) {
-            Image(systemName: "magnifyingglass").font(.icon(14)).foregroundStyle(typing ? Color.coral : .muted)
+            Image(systemName: "magnifyingglass").font(.icon(14)).foregroundStyle(typing ? Color.accent : .muted)
             TextField("", text: $text, prompt: .hint(prompt)).font(.text).focused($typing).autocorrectionDisabled().submitLabel(.search).accessibilityLabel(prompt)
             if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark").font(.icon(12)).foregroundStyle(Color.soft).frame(width: height, height: height).contentShape(Rectangle()) }.buttonStyle(Press()).accessibilityLabel("Clear search") }
-        }.padding(.leading, Gap.two).padding(.trailing, text.isEmpty ? Gap.two : 0).frame(height: height).surface(line: typing ? .coral : .line).motion(Motion.press, value: typing)
+        }.padding(.leading, Gap.two).padding(.trailing, text.isEmpty ? Gap.two : 0).frame(height: height).surface(line: typing ? .accent : .line).motion(Motion.press, value: typing)
     }
 }
 
@@ -121,7 +121,7 @@ struct BigButton: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.strong).foregroundStyle(enabled || busy ? Color.ink : .muted).opacity(busy ? 0 : 1)
             .overlay { if busy { ProgressView().tint(.ink) } }
-            .frame(maxWidth: .infinity).frame(height: 48).background(enabled || busy ? Color.coral : .pressed, in: RoundedRectangle(cornerRadius: Round.control))
+            .frame(maxWidth: .infinity).frame(height: 48).background(enabled || busy ? Color.accent : .pressed, in: RoundedRectangle(cornerRadius: Round.control))
             .pressable(configuration.isPressed).motion(Motion.press, value: enabled).motion(Motion.press, value: busy)
     }
 }
@@ -134,7 +134,7 @@ struct Chip: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.label).lineLimit(1).padding(.horizontal, Gap.two).frame(minHeight: height)
             .foregroundStyle(on ? Color.ink : enabled ? .paper : .faint)
-            .surface(on ? .coral : configuration.isPressed ? .pressed : .raised, line: on ? .clear : .line)
+            .surface(on ? .accent : configuration.isPressed ? .pressed : .raised, line: on ? .clear : .line)
             .contentShape(Rectangle()).pressable(configuration.isPressed).motion(Motion.press, value: on)
     }
 }
@@ -151,7 +151,7 @@ struct IconButton: View {
             Image(systemName: symbol).font(.icon(17)).contentTransition(.symbolEffect(.replace)).frame(width: width, height: 40).contentShape(Rectangle())
         }
         .buttonStyle(Press())
-        .foregroundStyle(!enabled ? Color.faint.opacity(0.6) : on ? Color.coral : .paper)
+        .foregroundStyle(!enabled ? Color.faint.opacity(0.6) : on ? Color.accent : .paper)
         .accessibilityLabel(label)
         .accessibilityIdentifier(label)
     }
@@ -169,7 +169,7 @@ struct Tabs<T: Hashable>: View {
                 let on = i == selection
                 Button { selection = i } label: {
                     Text(title(i)).font(.section).foregroundStyle(on ? Color.paper : .muted).lineLimit(1).fixedSize().frame(minHeight: 44)
-                        .overlay(alignment: .bottom) { if on { Color.coral.frame(height: 2).matchedGeometryEffect(id: "line", in: line) } }.contentShape(Rectangle())
+                        .overlay(alignment: .bottom) { if on { Color.accent.frame(height: 2).matchedGeometryEffect(id: "line", in: line) } }.contentShape(Rectangle())
                 }.buttonStyle(Press()).accessibilityAddTraits(on ? .isSelected : [])
             }
         }.motion(Motion.slide, value: selection).sensoryFeedback(.selection, trigger: selection)
@@ -196,7 +196,7 @@ struct Fader: View {
             let w = max(geo.size.width, 1), x = place(value) * w, zero = range.contains(0) ? place(0) * w : 0
             ZStack(alignment: .leading) {
                 Color.pressed.frame(height: 4).clipShape(Capsule())
-                Color.coral.opacity(enabled ? 1 : 0.35).frame(width: abs(x - zero), height: 4).offset(x: min(x, zero))
+                Color.accent.opacity(enabled ? 1 : 0.35).frame(width: abs(x - zero), height: 4).offset(x: min(x, zero))
                 if zero > 0, zero < w { Color.muted.frame(width: 1, height: 12).offset(x: zero - 0.5) }
                 RoundedRectangle(cornerRadius: 2).fill(enabled ? Color.paper : .faint).frame(width: 5, height: 20).scaleEffect(y: grab == nil ? 1 : 1.3).offset(x: x - 2.5).motion(Motion.press, value: grab == nil)
             }

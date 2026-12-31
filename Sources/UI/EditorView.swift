@@ -86,7 +86,7 @@ struct EditorView: View {
             IconButton(symbol: "rectangle.3.group", label: "Workspace", width: 38) { sheet = .layout }
             IconButton(symbol: "slider.horizontal.3", label: "Project settings", width: 38) { sheet = .project }
             Button { model.pause(); sheet = .export } label: {
-                Text("Export").font(.section).foregroundStyle(Color.ink).padding(.horizontal, Gap.two).frame(height: 32).background(Color.coral, in: RoundedRectangle(cornerRadius: Round.control)).frame(minHeight: 44).contentShape(Rectangle())
+                Text("Export").font(.section).foregroundStyle(Color.ink).padding(.horizontal, Gap.two).frame(height: 32).background(Color.accent, in: RoundedRectangle(cornerRadius: Round.control)).frame(minHeight: 44).contentShape(Rectangle())
             }.padding(.leading, Gap.one).buttonStyle(Press()).accessibilityIdentifier("Export")
         }.padding(.horizontal, Gap.two).frame(height: 48)
     }
@@ -145,7 +145,7 @@ struct EditorView: View {
     private func tools(fixed: Bool = false) -> some View {
         let named = work.tools, open = self.open || fixed
         return HStack(spacing: Gap.one) {
-            if model.layer != nil { Button { choose(.add, fixed) } label: { Tile(title: "Add", symbol: "plus", color: .coral, on: open && model.panel == .add, named: named, slide: tool).frame(width: 60) }.buttonStyle(Press()).accessibilityLabel("Add").accessibilityIdentifier("tool-Add") }
+            if model.layer != nil { Button { choose(.add, fixed) } label: { Tile(title: "Add", symbol: "plus", color: .accent, on: open && model.panel == .add, named: named, slide: tool).frame(width: 60) }.buttonStyle(Press()).accessibilityLabel("Add").accessibilityIdentifier("tool-Add") }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Gap.one) {
                     if model.layer == nil {   // nothing selected, so offer everything that can be added
@@ -184,7 +184,7 @@ struct EditorView: View {
 
     @ViewBuilder private var notice: some View {
         if let text = model.busy ?? model.message {
-            HStack { if model.busy != nil { ProgressView().tint(.coral) }; Text(text).font(.label) }
+            HStack { if model.busy != nil { ProgressView().tint(.accent) }; Text(text).font(.label) }
                 .foregroundStyle(Color.paper).padding(Gap.two).surface(.pressed, radius: Round.card, line: .lineStrong).padding(.top, Gap.four + Gap.three).arrive().padding(.horizontal, Gap.three)
                 .onTapGesture { model.message = nil }
                 .task(id: text) { guard model.busy == nil else { return }; try? await Task.sleep(for: .seconds(4)); if !Task.isCancelled, model.message == text { model.message = nil } }
@@ -213,8 +213,8 @@ struct Preview: View {
                 if !ready, let poster { Image(uiImage: poster).resizable().accessibilityHidden(true) }
                 PlayerSurface(player: model.player) { ready = true }.accessibilityIdentifier("preview")
                 Rectangle().strokeBorder(.white.opacity(0.1), lineWidth: 1 / zoom).allowsHitTesting(false)
-                if centred[0] { Color.coral.frame(width: 1 / zoom).allowsHitTesting(false) }
-                if centred[1] { Color.coral.frame(height: 1 / zoom).allowsHitTesting(false) }
+                if centred[0] { Color.accent.frame(width: 1 / zoom).allowsHitTesting(false) }
+                if centred[1] { Color.accent.frame(height: 1 / zoom).allowsHitTesting(false) }
                 if let l = model.layer, l.kind != .audio, l.kind != .adjustment { outline(l, s, size) }
             }
             .frame(width: size.width, height: size.height)
@@ -313,7 +313,7 @@ struct Preview: View {
         let corners = corners(l, Renderer.matrix(l, model.time, model.project)).map { CGPoint(x: $0.x * s + size.width / 2, y: $0.y * s + size.height / 2) }
         let dot = 11 / zoom
         return ZStack {
-            Path { $0.addLines(corners); $0.closeSubpath() }.stroke(Color.coral, style: StrokeStyle(lineWidth: 1.5 / zoom, dash: l.kind == .null ? [5, 4] : []))
+            Path { $0.addLines(corners); $0.closeSubpath() }.stroke(Color.accent, style: StrokeStyle(lineWidth: 1.5 / zoom, dash: l.kind == .null ? [5, 4] : []))
             if !l.locked { Path { p in for c in corners { p.addRoundedRect(in: CGRect(x: c.x - dot / 2, y: c.y - dot / 2, width: dot, height: dot), cornerSize: CGSize(width: dot / 4, height: dot / 4)) } }.fill(Color.paper) }
         }.allowsHitTesting(false)
     }

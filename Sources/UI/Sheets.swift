@@ -40,13 +40,13 @@ struct LayoutSheet: View {
                         }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
-            }.listRowBackground(Color.raised) }.sheetStyle().navigationTitle("Workspace").navigationBarTitleDisplayMode(.inline).tint(.coral)
+            }.listRowBackground(Color.raised) }.sheetStyle().navigationTitle("Workspace").navigationBarTitleDisplayMode(.inline).tint(.accent)
         }
     }
 
     private func choice(_ title: String, _ hint: String, _ on: Bool, _ tap: @escaping () -> Void) -> some View {
         Button(action: tap) {
-            HStack { VStack(alignment: .leading, spacing: Gap.hair) { Text(title).foregroundStyle(Color.paper); Text(hint).font(.micro).foregroundStyle(Color.muted) }; Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(Color.coral) } }.contentShape(Rectangle())
+            HStack { VStack(alignment: .leading, spacing: Gap.hair) { Text(title).foregroundStyle(Color.paper); Text(hint).font(.micro).foregroundStyle(Color.muted) }; Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(Color.accent) } }.contentShape(Rectangle())
         }.accessibilityIdentifier("layout-\(title)")
     }
 
@@ -66,7 +66,7 @@ struct ProjectSheet: View {
                 ColorPicker("Background", selection: Binding(get: { Color(model.project.background) }, set: { v in model.edit("bg") { $0.background = v.rgba } }))
                 Toggle("Snap in the timeline", isOn: $model.snapping)
                 if !model.project.beats.isEmpty { Button("Clear beat markers", role: .destructive) { model.edit { $0.beats = [] } } }
-            }.listRowBackground(Color.raised) }.sheetStyle().navigationTitle("Project").navigationBarTitleDisplayMode(.inline).tint(.coral)
+            }.listRowBackground(Color.raised) }.sheetStyle().navigationTitle("Project").navigationBarTitleDisplayMode(.inline).tint(.accent)
         }
     }
     private func bind(_ k: WritableKeyPath<Project, Int>, _ tag: String) -> Binding<Int> { Binding(get: { model.project[keyPath: k] }, set: { v in model.edit("canvas") { $0[keyPath: k] = v } }) }
@@ -110,7 +110,7 @@ struct ExportSheet: View {
                 switch exporter.state {
                 case .running(let p):
                     Section {
-                        ProgressView(value: p).tint(.coral)
+                        ProgressView(value: p).tint(.accent)
                         Text("\(Int(p * 100))%  \(exporter.remaining ?? "Working out the time left")").accessibilityIdentifier("export progress")
                         Button("Cancel export", role: .destructive) { exporter.cancel() }
                     } footer: { Text("Keep Milo Motion open. If you leave, the export starts again when you return.") }
@@ -145,7 +145,7 @@ struct ExportSheet: View {
                     }
                 }.buttonStyle(BigButton()).padding(.horizontal, Gap.two).padding(.vertical, Gap.one).background(Color.panel.ignoresSafeArea(edges: .bottom))
             }
-            .navigationTitle("Export").navigationBarTitleDisplayMode(.inline).tint(.coral)
+            .navigationTitle("Export").navigationBarTitleDisplayMode(.inline).tint(.accent)
         }
         .interactiveDismissDisabled(running)
         .onAppear { short = min(project.width, project.height); fps = project.fps }
@@ -190,11 +190,11 @@ struct DriveSheet: View {
         NavigationStack {
             Form { Group {
                 Section("Built-in storage") {
-                    ProgressView(value: min(Double(library.used) / Double(Library.limit), 1)).tint(library.used > Library.limit * 9 / 10 ? .coral : .paper)
+                    ProgressView(value: min(Double(library.used) / Double(Library.limit), 1)).tint(library.used > Library.limit * 9 / 10 ? .danger : .paper)
                     Text("\(library.used / 1000) of \(Library.limit / 1000) KB used by projects. Projects kept in Drive do not count, and neither do your clips.").font(.note).foregroundStyle(Color.muted)
                 }
                 Section("Google Drive") {
-                    Text(status).foregroundStyle(problem ? Color.coral : .paper).accessibilityIdentifier("drive status")
+                    Text(status).foregroundStyle(problem ? Color.danger : .paper).accessibilityIdentifier("drive status")
                     if drive.connected {
                         Button("Sync now") { Task { await drive.sync() } }
                         Button("Disconnect", role: .destructive) { drive.disconnect() }
@@ -207,7 +207,7 @@ struct DriveSheet: View {
                     }
                 }
                 Section { Text("Milo Motion can only see files it made. Projects and their clips go in a folder called Milo Motion. If a project changed in two places, both versions are kept.").font(.note).foregroundStyle(Color.muted) }
-            }.listRowBackground(Color.raised) }.sheetStyle().navigationTitle("Storage").navigationBarTitleDisplayMode(.inline).tint(.coral)
+            }.listRowBackground(Color.raised) }.sheetStyle().navigationTitle("Storage").navigationBarTitleDisplayMode(.inline).tint(.accent)
         }
     }
     private var problem: Bool { if case .failed = drive.state { true } else { false } }

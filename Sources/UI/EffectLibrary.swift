@@ -61,7 +61,7 @@ struct EffectLibrary: View {
                     .overlay { if let image = EffectSamples.shared.images[s.id] { Image(uiImage: image).resizable().scaledToFill().allowsHitTesting(false) } }
                     .clipShape(RoundedRectangle(cornerRadius: Round.control))
                     .overlay { RoundedRectangle(cornerRadius: Round.control).strokeBorder(Color.line, lineWidth: 1) }
-                    .overlay(alignment: .topTrailing) { if liked { Image(systemName: "heart.fill").font(.icon(11)).foregroundStyle(Color.coral).padding(Gap.one) } }
+                    .overlay(alignment: .topTrailing) { if liked { Image(systemName: "heart.fill").font(.icon(11)).foregroundStyle(Color.accent).padding(Gap.one) } }
                 Text(s.id).font(.tiny).foregroundStyle(Color.paper).lineLimit(1)
             }.contentShape(Rectangle())
         }

@@ -30,7 +30,7 @@ struct CutoutScreen: View {
                 Spacer()
                 Text("Cutout").font(.sheetTitle)
                 Spacer()
-                Toggle("On", isOn: Binding(get: { cut.enabled }, set: { v in change { $0.enabled = v } })).labelsHidden().tint(.coral).accessibilityLabel("Use cutout")
+                Toggle("On", isOn: Binding(get: { cut.enabled }, set: { v in change { $0.enabled = v } })).labelsHidden().tint(.accent).accessibilityLabel("Use cutout")
             }
             GeometryReader { geo in
                 if geo.size.width > geo.size.height * 1.2 {   // side by side, or the picture has no room
@@ -81,7 +81,7 @@ struct CutoutScreen: View {
                 if let picture { Image(uiImage: picture).resizable() } else { ProgressView() }
                 Canvas { ctx, box in
                     for k in strokes + (stroke.isEmpty ? [] : [Cutout.Stroke(keep: keep, radius: radius, points: stroke)]) {
-                        let color = GraphicsContext.Shading.color((k.keep ? Color.good : .coral).opacity(0.6))
+                        let color = GraphicsContext.Shading.color((k.keep ? Color.good : .danger).opacity(0.6))
                         if k.isTap, let p = k.points.first {
                             ctx.stroke(Path(ellipseIn: CGRect(x: p.x * box.width - 11, y: p.y * box.height - 11, width: 22, height: 22)), with: color, lineWidth: 4)
                         } else {
@@ -107,7 +107,7 @@ struct CutoutScreen: View {
     private var status: some View {
         VStack(spacing: Gap.half) {
             let done = job.ready.filter(range.contains).count, all = range.count
-            Text(message(done, all)).font(.note).multilineTextAlignment(.center).foregroundStyle(failed ? Color.coral : .paper)
+            Text(message(done, all)).font(.note).multilineTextAlignment(.center).foregroundStyle(failed ? Color.danger : .paper)
             if !job.missed.isEmpty { Text("No subject found in \(job.missed.count) frames. Go to one and drag with Keep to paint it in.").font(.note).multilineTextAlignment(.center).foregroundStyle(Color.sand) }
             Text("Tap a subject to \(keep ? "keep" : "drop") all of it. Drag to paint \(keep ? "parts back in" : "parts away").").font(.micro).foregroundStyle(Color.muted)
         }.accessibilityIdentifier("cutout status")
@@ -130,7 +130,7 @@ struct CutoutScreen: View {
                 let n = Double(range.count)
                 ctx.fill(Path(CGRect(origin: .zero, size: box)), with: .color(.raised))
                 for f in job.ready where range.contains(f) { ctx.fill(Path(CGRect(x: Double(f - range.lowerBound) / n * box.width, y: 0, width: max(box.width / n, 1) + 0.5, height: box.height)), with: .color(.good)) }
-                for m in cut.marks where range.contains(m.frame) { ctx.fill(Path(CGRect(x: Double(m.frame - range.lowerBound) / n * box.width - 1, y: 0, width: 3, height: box.height)), with: .color(.coral)) }
+                for m in cut.marks where range.contains(m.frame) { ctx.fill(Path(CGRect(x: Double(m.frame - range.lowerBound) / n * box.width - 1, y: 0, width: 3, height: box.height)), with: .color(.accent)) }
             }.frame(height: 8).clipShape(Capsule()).accessibilityHidden(true)
             HStack {
                 IconButton(symbol: "chevron.left", label: "Previous frame") { frame = max(frame - 1, range.lowerBound) }
