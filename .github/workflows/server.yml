@@ -1,0 +1,22 @@
+name: Community server
+on:
+  push: { paths: ["supabase/**", "Sources/Cloud/CommunityClient.swift", "Tools/livecheck.swift", ".github/workflows/server.yml"] }
+  workflow_dispatch: {}
+permissions: { contents: read }
+jobs:
+  live:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: supabase/setup-cli@v1
+        with: { version: latest }
+      - name: Start Supabase and build the check
+        run: |
+          swiftc -swift-version 5 -parse-as-library Sources/Cloud/CommunityClient.swift Tools/livecheck.swift -o livecheck > swift.txt 2>&1 & BUILD=$!
+          supabase start -x studio,imgproxy,realtime,edge-runtime,logflare,vector,postgres-meta,supavisor > start.txt 2>&1 || { tail -40 start.txt; exit 1; }
+          wait $BUILD || { grep -A3 "error:" swift.txt; exit 1; }
+      - name: Check every rule
+        run: |
+          eval "$(supabase status -o env | grep -E '^(API_URL|DB_URL|ANON_KEY)=' | sed 's/^/export /')"
+          ./livecheck
