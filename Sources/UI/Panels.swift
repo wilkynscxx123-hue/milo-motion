@@ -1,0 +1,341 @@
+import PhotosUI
+import SwiftUI
+import UniformTypeIdentifiers
+
+/// One value: key button, slider, and a number you can tap to type.
+struct ParamRow: View {
+    var model: EditorModel
+    var ref: ParamRef
+    var title: String
+    var range: ClosedRange<Double>
+    @State private var typing = false
+    @State private var text = ""
+
+    var body: some View {
+        let value = model.value(ref), animated = model.layer?[ref]
+        let onKey = animated?.keyIndex(at: model.local, tolerance: model.tolerance) != nil
+        HStack(spacing: 8) {
+            Button { model.toggleKey(ref) } label: {
+                Image(systemName: onKey ? "diamond.fill" : animated?.keys.isEmpty == false ? "diamond.lefthalf.filled" : "diamond").frame(width: 32, height: 36).contentShape(Rectangle())
+            }.foregroundStyle(animated?.keys.isEmpty == false ? Color.coral : .secondary).accessibilityLabel("\(onKey ? "Remove" : "Add") key for \(title)")
+            Button { model.param = ref } label: { Text(title).font(.footnote).lineLimit(1).frame(width: 82, alignment: .leading) }
+                .foregroundStyle(model.param == ref ? Color.coral : .white)
+            Slider(value: Binding(get: { min(max(value, range.lowerBound), range.upperBound) }, set: { model.set(ref, $0) }), in: range).accessibilityLabel(title)
+            Button { text = String(format: "%g", (value * 100).rounded() / 100); typing = true } label: {
+                Text(String(format: abs(value) < 10 ? "%.2f" : "%.0f", value)).font(.footnote.monospacedDigit()).frame(width: 52, height: 32).background(Color.raised, in: RoundedRectangle(cornerRadius: 8))
+            }.foregroundStyle(.white).accessibilityLabel("Type \(title)")
+        }
+        .alert(title, isPresented: $typing) {
+            TextField("Value", text: $text).keyboardType(.numbersAndPunctuation)
+            Button("Set") { if let v = Double(text.replacing(",", with: ".")), v.isFinite { model.set(ref, min(max(v, limits.lowerBound), limits.upperBound)) } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    /// Typing may go past the slider for positions and angles, but not where that makes no sense.
+    private var limits: ClosedRange<Double> {
+        if case .prop(let p) = ref, [.x, .y, .rotation, .anchorX, .anchorY, .scale].contains(p) { return (p == .scale ? 0 : -20000)...20000 }
+        return range
+    }
+}
+
+struct EffectMenu: View {
+    var model: EditorModel
+    var body: some View {
+        Menu {
+            ForEach(EffectSpec.categories, id: \.self) { c in
+                Menu(c) {
+                    ForEach(EffectSpec.all.filter { $0.category == c }) { s in
+                        Button(s.id) { let e = s.make(); model.editLayer { $0.addEffect(e) }; model.node = e.id }
+                    }
+                }
+            }
+        } label: { Label("Add effect", systemImage: "plus") }.buttonStyle(Chip(on: true))
+    }
+}
+
+struct EffectControls: View {
+    var model: EditorModel
+    var effect: Effect
+    var body: some View {
+        VStack(spacing: 4) {
+            HStack {
+                Text(effect.type).font(.subheadline.weight(.semibold))
+                Spacer()
+                if model.layer?.chain != nil {
+                    IconButton(symbol: "arrow.up", label: "Move \(effect.type) earlier") { model.editLayer { $0.moveEffect(effect.id, by: -1) } }
+                    IconButton(symbol: "arrow.down", label: "Move \(effect.type) later") { model.editLayer { $0.moveEffect(effect.id, by: 1) } }
+                }
+                IconButton(symbol: effect.enabled ? "eye" : "eye.slash", label: "Toggle \(effect.type)") {
+                    model.editLayer { l in if let i = l.effects.firstIndex(where: { $0.id == effect.id }) { l.effects[i].enabled.toggle() } }
+                }
+                IconButton(symbol: "trash", label: "Remove \(effect.type)") { model.editLayer { $0.removeEffect(effect.id) }; model.node = nil }
+            }
+            if let spec = EffectSpec.named(effect.type) {
+                ForEach(spec.params, id: \.key) { p in ParamRow(model: model, ref: .effect(effect.id, p.key), title: p.key, range: p.min...p.max) }
+                if spec.inputs > 1 { Text("Uses two inputs. Wire the second one in the node view.").font(.caption).foregroundStyle(.secondary) }
+            }
+        }
+    }
+}
+
+struct PickedFile: Transferable {
+    var url: URL
+    static var transferRepresentation: some TransferRepresentation {
+        FileRepresentation(importedContentType: .movie) { try keep($0) }
+        FileRepresentation(importedContentType: .image) { try keep($0) }
+    }
+    private static func keep(_ f: ReceivedTransferredFile) throws -> PickedFile {
+        let to = URL.temporaryDirectory.appending(path: UUID().uuidString + "." + f.file.pathExtension)
+        try FileManager.default.copyItem(at: f.file, to: to)
+        return PickedFile(url: to)
+    }
+}
+
+struct PanelView: View {
+    @Bindable var model: EditorModel
+    @State private var picks: [PhotosPickerItem] = []
+    @State private var files = false
+    @State private var cutout = false
+    @State private var naming = false
+    @State private var name = ""
+    @State private var search = ""
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 10) {
+                switch model.panel {
+                case .add: add
+                case .edit: edit
+                case .move: ForEach(Prop.transform, id: \.self) { row($0) }; blurToggle
+                case .effects: effects
+                case .looks: looks
+                case .content: content
+                case .speed: speed
+                case .sound: sound
+                case .blend: blend
+                case .link: link
+                }
+            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .background(Color.panel)
+        .accessibilityIdentifier("panel")
+        .onChange(of: picks) { _, new in
+            guard !new.isEmpty else { return }
+            picks = []
+            Task {
+                for item in new {
+                    do {
+                        guard let f = try await item.loadTransferable(type: PickedFile.self) else { model.message = "That item could not be read."; continue }
+                        await model.importFile(f.url, title: "Clip \(model.project.layers.count + 1)")
+                        try? FileManager.default.removeItem(at: f.url)
+                    } catch { model.message = error.localizedDescription }
+                }
+            }
+        }
+        .fileImporter(isPresented: $files, allowedContentTypes: [.audio, .movie, .image], allowsMultipleSelection: true) { result in
+            switch result {
+            case .success(let urls): Task { for u in urls { await model.importFile(u, title: u.deletingPathExtension().lastPathComponent) } }
+            case .failure(let e): model.message = e.localizedDescription
+            }
+        }
+        .fullScreenCover(isPresented: $cutout) { CutoutScreen(model: model) }
+        .alert("Save look", isPresented: $naming) {
+            TextField("Name", text: $name)
+            Button("Save") { if let l = model.layer { Presets.shared.looks.append(Look(name: name.isEmpty ? "Look \(Presets.shared.looks.count + 1)" : name, props: l.props.filter { !$0.value.keys.isEmpty }, effects: l.effects, wires: l.wires)) } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private func row(_ p: Prop) -> some View { ParamRow(model: model, ref: .prop(p), title: p.rawValue, range: p.range) }
+    private func button(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Label(title, systemImage: symbol) }.buttonStyle(Chip())
+    }
+
+    private var add: some View {
+        Group {
+            Flow {
+                PhotosPicker(selection: $picks, matching: .any(of: [.videos, .images])) { Label("Photos", systemImage: "photo.on.rectangle") }.buttonStyle(Chip(on: true))
+                button("Files and music", "folder") { files = true }
+                button("Text", "textformat") { model.addText() }
+                button("Null", "scope") { model.addNull() }
+                button("Adjustment", "circle.lefthalf.filled") { model.addAdjustment() }
+                if !EditorModel.clipboard.isEmpty { button("Paste", "doc.on.clipboard") { model.paste() } }
+            }
+            Text("Shapes").font(.caption).foregroundStyle(.secondary)
+            Flow { ForEach(ShapeKind.allCases, id: \.self) { s in Button(s.rawValue.capitalized) { model.addShape(s) }.buttonStyle(Chip()) } }
+        }
+    }
+
+    private var edit: some View {
+        Flow {
+            button("Split", "scissors") { model.split() }
+            button("Delete", "trash") { model.delete() }
+            button("Delete and close gap", "arrow.left.to.line") { model.delete(ripple: true) }
+            button("Duplicate", "plus.square.on.square") { model.duplicate() }
+            button("Copy", "doc.on.doc") { model.copy() }
+            if !EditorModel.clipboard.isEmpty { button("Paste", "doc.on.clipboard") { model.paste() } }
+            button("Up", "square.2.layers.3d.top.filled") { model.reorder(1) }
+            button("Down", "square.2.layers.3d.bottom.filled") { model.reorder(-1) }
+            if let l = model.layer {
+                button(l.locked ? "Unlock" : "Lock", l.locked ? "lock.open" : "lock") { model.edit { $0[l.id]?.locked.toggle() } }
+                button(l.hidden ? "Show" : "Hide", l.hidden ? "eye" : "eye.slash") { model.edit { $0[l.id]?.hidden.toggle() } }
+                if l.kind == .video || l.kind == .image { button("Cutout", "person.crop.rectangle") { model.pause(); cutout = true } }
+                if l.kind == .video {
+                    button("Freeze frame", "snowflake") { Task { await model.freeze() } }
+                    button("Extract audio", "waveform") { model.extractAudio() }
+                }
+                if l.hasSpeed {
+                    button("Find beats", "metronome") { Task { await model.findBeats() } }
+                    button("Captions", "captions.bubble") { Task { await model.caption() } }
+                }
+                if !model.project.beats.isEmpty { button("Cut to beats", "scissors.badge.ellipsis") { model.cutToBeats() } }
+            }
+        }
+    }
+
+    private var blurToggle: some View {
+        Toggle("Motion blur", isOn: Binding(get: { model.layer?.motionBlur ?? false }, set: { v in model.editLayer { $0.motionBlur = v } })).font(.footnote).tint(.coral)
+    }
+
+    private var effects: some View {
+        Group {
+            HStack { EffectMenu(model: model); if model.layer?.chain == nil { Text("Wired in the node view").font(.caption).foregroundStyle(.secondary) } }
+            if let l = model.layer {
+                let ordered = l.chain?.compactMap { id in l.effects.first { $0.id == id } } ?? l.effects
+                ForEach(ordered) { e in EffectControls(model: model, effect: e).padding(10).background(Color.raised.opacity(0.45), in: RoundedRectangle(cornerRadius: 12)) }
+                if l.effects.isEmpty { Text("No effects yet.").font(.footnote).foregroundStyle(.secondary) }
+            }
+        }
+    }
+
+    private var looks: some View {
+        Group {
+            HStack {
+                TextField("Search looks", text: $search).textFieldStyle(.roundedBorder)
+                button("Save this look", "square.and.arrow.down") { name = ""; naming = true }
+            }
+            let match = { (n: String) in search.isEmpty || n.localizedCaseInsensitiveContains(search) }
+            Text("Transitions").font(.caption).foregroundStyle(.secondary)
+            Flow { ForEach(Presets.builtIn.filter { match($0.name) }) { k in Button(k.name) { model.editLayer { $0.apply(k) } }.buttonStyle(Chip()) } }
+            Text("Filters").font(.caption).foregroundStyle(.secondary)
+            Flow { ForEach(Presets.filters.filter { match($0.0) }, id: \.0) { f in Button(f.0) { filter(f.1) }.buttonStyle(Chip()) } }
+            if !Presets.shared.looks.isEmpty {
+                Text("Saved").font(.caption).foregroundStyle(.secondary)
+                Flow { ForEach(Presets.shared.looks.filter { match($0.name) }) { k in
+                    Button(k.name) { model.editLayer { $0.apply(k) } }.buttonStyle(Chip())
+                        .contextMenu { Button("Delete", role: .destructive) { Presets.shared.looks.removeAll { $0.id == k.id } } }
+                } }
+            }
+        }
+    }
+    private func filter(_ values: [String: Double]) {
+        model.editLayer { l in
+            // One tap swaps the filter instead of stacking another on top.
+            if let old = l.effects.first(where: { $0.type == "Color Adjust" && $0.params.values.allSatisfy(\.keys.isEmpty) }) { l.removeEffect(old.id) }
+            var e = EffectSpec.named("Color Adjust")!.make()
+            values.forEach { e.params[$0] = Animated($1) }
+            l.addEffect(e)
+        }
+    }
+
+    @ViewBuilder private var content: some View {
+        if let l = model.layer {
+            if l.kind == .text {
+                TextField("Text", text: Binding(get: { model.layer?.text ?? "" }, set: { v in model.editLayer("text") { $0.text = v; $0.name = v.isEmpty ? "Text" : String(v.prefix(24)) } }), axis: .vertical)
+                    .lineLimit(1...4).textFieldStyle(.roundedBorder).accessibilityIdentifier("text field")
+                ScrollView(.horizontal, showsIndicators: false) {
+                    LazyHStack { ForEach(Self.fonts, id: \.self) { f in Button { model.editLayer { $0.font = f } } label: { Text(f.split(separator: "-")[0]).font(.custom(f, size: 15)) }.buttonStyle(Chip(on: l.font == f)) } }
+                }.frame(height: 40)
+            } else {
+                Flow { ForEach(ShapeKind.allCases, id: \.self) { s in Button(s.rawValue.capitalized) { model.editLayer { $0.shape = s } }.buttonStyle(Chip(on: l.shape == s)) } }
+            }
+            HStack {
+                Text("Size").font(.footnote)
+                Slider(value: Binding(get: { model.layer?.size ?? 100 }, set: { v in model.editLayer("size") { $0.size = v } }), in: 10...600).accessibilityLabel("Size")
+                ColorPicker("Color", selection: Binding(get: { Color(model.layer?.color ?? RGBA(r: 1, g: 1, b: 1, a: 1)) }, set: { v in model.editLayer("color") { $0.color = v.rgba } })).labelsHidden()
+            }
+        }
+    }
+    private static let fonts: [String] = UIFont.familyNames.sorted().compactMap { f in let n = UIFont.fontNames(forFamilyName: f); return n.first { $0.hasSuffix("-Bold") } ?? n.first }
+
+    private var speed: some View {
+        Group {
+            row(.speed)
+            Flow { ForEach([0.25, 0.5, 1, 1.5, 2, 4], id: \.self) { s in Button("\(s.formatted())×") { model.set(.prop(.speed), s) }.buttonStyle(Chip()) } }
+            if model.layer?.kind == .video {
+                Text("Smooth slow motion").font(.caption).foregroundStyle(.secondary)
+                Flow { ForEach(SlowMotion.allCases, id: \.self) { s in Button(s.rawValue) { model.editLayer { $0.slowMotion = s } }.buttonStyle(Chip(on: model.layer?.slowMotion == s)) } }
+                Text("Optical flow shows when paused and in exports. While playing, the preview blends frames to stay smooth.").font(.caption).foregroundStyle(.secondary)
+            }
+            Text("Add keys with the diamond for a speed ramp, then shape it in the graph.").font(.caption).foregroundStyle(.secondary)
+        }
+    }
+
+    private var sound: some View {
+        Group {
+            row(.volume)
+            Flow {
+                button("Fade in", "arrow.up.right") { fade(true) }
+                button("Fade out", "arrow.down.right") { fade(false) }
+                button("Find beats", "metronome") { Task { await model.findBeats() } }
+            }
+        }
+    }
+    private func fade(_ start: Bool) {
+        model.editLayer { l in
+            let d = min(0.5, l.duration / 2), full = l[.volume].at(l.duration / 2)
+            var v = l[.volume]
+            v.keys.removeAll { start ? $0.time <= d : $0.time >= l.duration - d }
+            v = Animated(full, keys: v.keys + (start ? [Key(time: 0, value: 0), Key(time: d, value: full)] : [Key(time: l.duration - d, value: full), Key(time: l.duration, value: 0)]))
+            l[.volume] = v
+        }
+    }
+
+    private var blend: some View {
+        Group {
+            row(.opacity)
+            Flow { ForEach(Blend.allCases, id: \.self) { b in Button(b.rawValue) { model.editLayer { $0.blend = b } }.buttonStyle(Chip(on: model.layer?.blend == b)) } }
+        }
+    }
+
+    @ViewBuilder private var link: some View {
+        if let l = model.layer {
+            let p = model.project
+            Text("Parent: moves, turns and scales this layer with it").font(.caption).foregroundStyle(.secondary)
+            Flow {
+                Button("None") { model.editLayer { $0.parent = nil } }.buttonStyle(Chip(on: l.parent == nil))
+                ForEach(p.layers.filter { $0.id != l.id && $0.kind != .audio && $0.kind != .adjustment && !p.isLinked($0.id, to: l.id, by: \.parent) }) { o in
+                    Button(o.name) { model.editLayer { $0.parent = o.id } }.buttonStyle(Chip(on: l.parent == o.id))
+                }
+            }
+            Text("Group").font(.caption).foregroundStyle(.secondary)
+            Flow {
+                if l.kind == .group { button("Ungroup", "square.stack.3d.up.slash") { model.edit { $0.ungroup(l.id) } } }
+                button("New group", "square.stack.3d.up") { var g: UUID?; model.edit { g = $0.group([l.id]) }; if let g { model.selection = g } }
+                if l.group != nil { button("Take out of group", "arrow.up.left") { model.edit { p in p[l.id]?.group = l.group.flatMap { p[$0]?.group } } } }
+                ForEach(p.layers.filter { $0.kind == .group && $0.id != l.group && !p.isLinked($0.id, to: l.id, by: \.group) }) { g in button("Into \(g.name)", "arrow.down.right") { model.edit { $0[l.id]?.group = g.id } } }
+            }
+        }
+    }
+}
+
+/// Wraps chips onto new lines.
+struct Flow: Layout {
+    var gap: CGFloat = 8
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize { arrange(proposal.width ?? 320, subviews).size }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        for (v, p) in zip(subviews, arrange(bounds.width, subviews).points) { v.place(at: CGPoint(x: bounds.minX + p.x, y: bounds.minY + p.y), proposal: ProposedViewSize(width: bounds.width, height: nil)) }
+    }
+    private func arrange(_ width: CGFloat, _ views: Subviews) -> (size: CGSize, points: [CGPoint]) {
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, points: [CGPoint] = []
+        for v in views {
+            let s = v.sizeThatFits(ProposedViewSize(width: width, height: nil))
+            if x > 0, x + s.width > width { x = 0; y += row + gap; row = 0 }
+            points.append(CGPoint(x: x, y: y))
+            x += s.width + gap
+            row = max(row, s.height)
+        }
+        return (CGSize(width: width, height: y + row), points)
+    }
+}

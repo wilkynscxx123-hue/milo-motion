@@ -1,0 +1,42 @@
+import CoreImage
+import Vision
+
+/// Makes in-between frames for slow motion by following the movement between two source frames, on the device.
+final class FlowInterpolator {
+    private static let width = 512.0
+    private let lock = NSLock()
+
+    func between(_ a: CIImage, _ b: CIImage, _ phase: Double, _ context: CIContext) -> CIImage? {
+        lock.lock()
+        defer { lock.unlock() }
+        guard let kernel = Kernels.flow, let field = field(a, b, context) else { return nil }
+        let e = a.extent, size = CIVector(x: e.width, y: e.height), small = CIVector(x: field.extent.width, y: field.extent.height)
+        let origin = CGAffineTransform(translationX: -e.minX, y: -e.minY), whole = CGRect(origin: .zero, size: e.size)
+        return kernel.apply(extent: whole, roiCallback: { i, _ in i == 2 ? field.extent : whole },
+                            arguments: [a.transformed(by: origin), b.transformed(by: origin), field, size, small, phase])?
+            .transformed(by: origin.inverted())
+    }
+
+    private func field(_ a: CIImage, _ b: CIImage, _ context: CIContext) -> CIImage? {
+        guard let from = Self.buffer(a, Self.width, context), let to = Self.buffer(b, Self.width, context) else { return nil }
+        let request = VNGenerateOpticalFlowRequest(targetedCVPixelBuffer: to)
+        request.computationAccuracy = .high
+        request.outputPixelFormat = kCVPixelFormatType_TwoComponent32Float
+        try? VNImageRequestHandler(cvPixelBuffer: from).perform([request])
+        guard let out = request.results?.first?.pixelBuffer else { return nil }
+        return CIImage(cvPixelBuffer: out, options: [.colorSpace: NSNull()])
+    }
+
+    /// A small upright copy for analysis.
+    static func buffer(_ image: CIImage, _ width: Double, _ context: CIContext) -> CVPixelBuffer? {
+        let e = image.extent, s = min(width / e.width, 1)
+        let w = Int((e.width * s).rounded()), h = Int((e.height * s).rounded())
+        guard w > 0, h > 0 else { return nil }
+        var out: CVPixelBuffer?
+        CVPixelBufferCreate(nil, w, h, kCVPixelFormatType_32BGRA,
+                            [kCVPixelBufferIOSurfacePropertiesKey: [:], kCVPixelBufferMetalCompatibilityKey: true] as CFDictionary, &out)
+        guard let out else { return nil }
+        context.render(image.transformed(by: CGAffineTransform(scaleX: Double(w) / e.width, y: Double(h) / e.height).translatedBy(x: -e.minX, y: -e.minY)), to: out)
+        return out
+    }
+}

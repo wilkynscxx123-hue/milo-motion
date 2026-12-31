@@ -1,0 +1,88 @@
+import XCTest
+
+final class FlowTests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+        app.launchArguments = ["-demo"]
+        app.launch()
+        XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 60))
+        sleep(2)
+    }
+    private func shot(_ name: String) { let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
+    private func layout(_ name: String) {
+        app.buttons["Workspace"].tap()
+        let b = app.buttons["layout-\(name)"]
+        XCTAssertTrue(b.waitForExistence(timeout: 5)); b.tap()
+        app.swipeDown(velocity: .fast)
+        if b.waitForExistence(timeout: 1) { app.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)).tap() }
+        XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 5))
+        sleep(1)
+    }
+
+    func testEveryWorkspaceShowsTheSameProject() {
+        for name in ["Quick Cut", "Layer Stack", "Beat Edit", "Node Lab", "Hybrid"] {
+            layout(name)
+            let clip = app.descendants(matching: .any)["clip-Clip"].firstMatch
+            XCTAssertTrue(clip.exists, "\(name) lost a clip")
+            if clip.isHittable, !clip.isSelected { clip.tap() }
+            sleep(1); shot("layout \(name)")
+        }
+    }
+
+    func testPlayScrubSplitUndo() {
+        layout("Quick Cut")
+        app.buttons["Play"].tap(); sleep(1)
+        XCTAssertTrue(app.buttons["Pause"].exists); shot("playing")
+        let line = app.descendants(matching: .any)["timeline"].firstMatch
+        line.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.9)).press(forDuration: 0.05, thenDragTo: line.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
+        XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 3), "scrubbing must leave playback stopped")
+        app.buttons["Go to start"].tap()
+        for _ in 0..<15 { app.buttons["Forward one frame"].tap() }
+        app.descendants(matching: .any)["clip-Clip"].firstMatch.tap()
+        let clips = app.descendants(matching: .any).matching(identifier: "clip-Clip"), before = clips.count
+        app.buttons["Split at playhead"].tap(); sleep(1)
+        XCTAssertGreaterThan(clips.count, before); shot("split")
+        app.buttons["Undo"].tap(); sleep(1)
+        XCTAssertEqual(clips.count, before)
+    }
+
+    func testPanels() {
+        layout("Quick Cut")
+        app.descendants(matching: .any)["clip-Title"].firstMatch.tap()
+        for t in ["Move", "Effects", "Looks", "Style", "Blend", "Link", "Edit", "Add"] {
+            let b = app.buttons["tool-\(t)"]
+            if !b.isHittable { app.buttons["tool-Edit"].swipeLeft() }
+            guard b.waitForExistence(timeout: 2) else { XCTFail(t); continue }
+            b.tap(); sleep(1); shot("panel \(t)")
+        }
+    }
+
+    func testCutoutScreen() {
+        layout("Quick Cut")
+        app.descendants(matching: .any)["clip-Clip"].firstMatch.tap()
+        app.buttons["tool-Edit"].tap(); app.buttons["Cutout"].tap()
+        XCTAssertTrue(app.buttons["render"].waitForExistence(timeout: 5)); sleep(1)
+        shot("cutout before"); app.buttons["render"].tap(); sleep(6); shot("cutout after")
+        app.buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 5))
+    }
+
+    func testExport() {
+        app.buttons["Export"].tap(); shot("export options")
+        app.buttons["export start"].tap()
+        let done = app.descendants(matching: .any)["export done"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 120)); shot("export done")
+    }
+
+    func testHomeNewProjectAndStorage() {
+        app.buttons["Close project"].tap()
+        XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(1); shot("home")
+        app.buttons["Storage"].tap(); sleep(1); shot("storage"); app.swipeDown(velocity: .fast); sleep(1)
+        app.buttons["New project"].tap(); sleep(1); shot("new project")
+        app.buttons["Create"].tap()
+        XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 5)); shot("empty editor")
+    }
+}

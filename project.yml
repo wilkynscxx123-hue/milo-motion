@@ -1,0 +1,54 @@
+name: MiloMotion
+options:
+  bundleIdPrefix: app.milomotion
+  deploymentTarget: { iOS: "17.0" }
+settings:
+  base:
+    SWIFT_VERSION: "5.0"
+    MARKETING_VERSION: "1.0.0"
+    CURRENT_PROJECT_VERSION: "1"
+    TARGETED_DEVICE_FAMILY: "1,2"
+    CODE_SIGNING_ALLOWED: "NO"
+targets:
+  MiloMotion:
+    type: application
+    platform: iOS
+    sources: [Sources, Resources]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: app.milomotion.ios
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+        MTL_COMPILER_FLAGS: "-fcikernel"
+        MTLLINKER_FLAGS: "-cikernel"
+    info:
+      path: Info.plist
+      properties:
+        CFBundleDisplayName: Milo Motion
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIRequiredDeviceCapabilities: [arm64]
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        UISupportedInterfaceOrientations~ipad: [UIInterfaceOrientationPortrait, UIInterfaceOrientationPortraitUpsideDown, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
+        NSPhotoLibraryAddUsageDescription: Saves your exported videos and frames to Photos.
+        NSSpeechRecognitionUsageDescription: Turns speech in your clips into captions on this device.
+        ITSAppUsesNonExemptEncryption: false
+  Tests:
+    type: bundle.unit-test
+    platform: iOS
+    sources: [Tests]
+    dependencies: [{ target: MiloMotion }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: "YES" } }
+  UITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources: [UITests]
+    dependencies: [{ target: MiloMotion }]
+    settings: { base: { GENERATE_INFOPLIST_FILE: "YES" } }
+schemes:
+  MiloMotion:
+    build: { targets: { MiloMotion: all } }
+    test: { targets: [Tests] }
+  UI:
+    build: { targets: { MiloMotion: all } }
+    test: { targets: [UITests] }

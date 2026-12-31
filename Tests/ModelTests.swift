@@ -1,0 +1,153 @@
+import XCTest
+@testable import MiloMotion
+
+final class ModelTests: XCTestCase {
+    private func video(_ start: Double = 0, _ duration: Double = 4) -> Layer {
+        var l = Layer(name: "v", kind: .video)
+        l.start = start; l.duration = duration; l.mediaDuration = 10; l.media = "x.mov"
+        return l
+    }
+
+    func testEasing() {
+        for (_, e) in Ease.presets { XCTAssertEqual(e(0), 0, accuracy: 1e-6); XCTAssertEqual(e(1), 1, accuracy: 1e-6) }
+        for t in stride(from: 0.0, through: 1, by: 0.1) { XCTAssertEqual(Ease.linear(t), t, accuracy: 1e-6) }
+        XCTAssertEqual(Ease.smooth(0.5), 0.5, accuracy: 1e-6)
+        XCTAssertGreaterThan((1..<20).map { Ease.overshoot(Double($0) / 20) }.max()!, 1)
+        XCTAssertEqual(Ease.step(0.99), 0)
+    }
+
+    func testKeys() {
+        var a = Animated(5)
+        a.set(7, at: 1, tolerance: 0.01); XCTAssertEqual(a.value, 7); XCTAssertTrue(a.keys.isEmpty)
+        a.toggleKey(at: 0, tolerance: 0.01)
+        a.set(17, at: 2, tolerance: 0.01)
+        XCTAssertEqual(a.keys.count, 2)
+        XCTAssertEqual(a.at(1), 12, accuracy: 1e-6)
+        a.toggleKey(at: 2, tolerance: 0.01); a.toggleKey(at: 0, tolerance: 0.01)
+        XCTAssertEqual(a.at(9), 7)
+    }
+
+    func testSplitKeepsMotionAndMedia() {
+        var p = Project(), l = video()
+        l[.x] = Animated(0, keys: [Key(time: 0, value: 0), Key(time: 4, value: 100, ease: .velocity)])
+        l[.speed] = Animated(1, keys: [Key(time: 0, value: 0.5), Key(time: 4, value: 2)])
+        p.layers = [l]
+        let r = p.split(l.id, at: 1.5)!
+        let left = p[l.id]!, right = p[r]!
+        XCTAssertEqual(left.end, right.start, accuracy: 1e-9)
+        XCTAssertEqual(right.end, 4, accuracy: 1e-9)
+        for t in [1.6, 2.4, 3.9] {
+            XCTAssertEqual(right[.x].at(t - right.start), l[.x].at(t), accuracy: 1e-9)
+            XCTAssertEqual(right.sourceTime(t - right.start), l.sourceTime(t), accuracy: 0.01)
+        }
+        XCTAssertNil(p.split(l.id, at: 9))
+    }
+
+    func testSpeedNeverRunsPastTheMedia() {
+        var p = Project()
+        let l = video(0, 4)
+        p.layers = [l]
+        p.setSpeed(l.id, 0.5); XCTAssertEqual(p[l.id]!.duration, 8, accuracy: 1e-9)
+        p.setSpeed(l.id, 2); XCTAssertEqual(p[l.id]!.duration, 2, accuracy: 1e-9)
+        p.trimEnd(l.id, to: 100); XCTAssertEqual(p[l.id]!.duration, 5, accuracy: 1e-6)
+        p.trimStart(l.id, to: -5); XCTAssertGreaterThanOrEqual(p[l.id]!.trim, 0); XCTAssertGreaterThanOrEqual(p[l.id]!.start, 0)
+    }
+
+    func testGroupsMoveAndCopyTogether() {
+        var p = Project()
+        let a = video(0), b = video(2)
+        p.layers = [a, b]
+        let g = p.group([a.id, b.id])!
+        p.move(g, to: 3)
+        XCTAssertEqual(p[a.id]!.start, 3); XCTAssertEqual(p[b.id]!.start, 5)
+        let n = p.paste(p.copy(g), at: 10)!
+        XCTAssertEqual(p.layers.count, 6); XCTAssertEqual(p.layers.filter { $0.group == n }.count, 2)
+        p.remove(g); XCTAssertEqual(p.layers.count, 3)
+        p.ungroup(n); XCTAssertEqual(p.layers.count, 2); XCTAssertTrue(p.layers.allSatisfy { $0.group == nil })
+    }
+
+    func testLanesNeverOverlapAndKeepDrawingOrder() {
+        var p = Project()
+        p.layers = [video(0, 4), video(4, 4), video(2, 4), video(9, 1), video(0, 10)]
+        let lanes = p.lanes()
+        XCTAssertEqual(lanes.flatMap { $0 }.count, 5)
+        for lane in lanes {
+            let s = lane.map { p[$0]! }.sorted { $0.start < $1.start }
+            for (a, b) in zip(s, s.dropFirst()) { XCTAssertLessThanOrEqual(a.end, b.start + 1e-6) }
+        }
+        let row = Dictionary(uniqueKeysWithValues: lanes.enumerated().flatMap { i, l in l.map { ($0, i) } })
+        for i in p.layers.indices { for j in p.layers.indices where j > i {
+            let a = p.layers[i], b = p.layers[j]
+            if a.start < b.end - 1e-6, b.start < a.end - 1e-6 { XCTAssertLessThan(row[a.id]!, row[b.id]!) }
+        } }
+    }
+
+    func testGraphAndListStayInStep() {
+        var l = Layer(name: "l", kind: .shape)
+        let a = Effect(type: "Lens"), b = Effect(type: "Wave"), c = Effect(type: "Mix")
+        l.addEffect(a); l.addEffect(b)
+        XCTAssertEqual(l.chain, [a.id, b.id])
+        l.moveEffect(b.id, by: -1); XCTAssertEqual(l.chain, [b.id, a.id])
+        l.addEffect(c)
+        XCTAssertTrue(l.connect(Wire.source, to: c.id, port: 1))
+        XCTAssertNil(l.chain)
+        XCTAssertFalse(l.connect(c.id, to: b.id, port: 0), "loops are refused")
+        l.removeEffect(c.id); XCTAssertEqual(l.chain, [b.id, a.id])
+        l.removeEffect(b.id); l.removeEffect(a.id)
+        XCTAssertEqual(l.chain, []); XCTAssertEqual(l.wires, [Wire(from: Wire.source, to: Wire.output)])
+    }
+
+    @MainActor func testSwitchingWorkspacesChangesNothingElse() throws {
+        var p = Project(), l = video()
+        l[.x] = Animated(0, keys: [Key(time: 0, value: 1), Key(time: 1, value: 2, ease: .velocity)])
+        l.addEffect(EffectSpec.named("Lens")!.make()); l.addEffect(EffectSpec.named("Mix")!.make())
+        l.connect(Wire.source, to: l.effects[1].id, port: 1)
+        p.layers = [l]
+        let m = EditorModel(p, library: Library(folder: try temp(), spare: try temp()))
+        for mode in Workspace.Mode.allCases + Workspace.Mode.allCases.reversed() {
+            m.setLayout(.preset(mode))
+            let saved = try JSONDecoder().decode(Project.self, from: JSONEncoder().encode(m.project))
+            XCTAssertEqual(saved.layers, p.layers); XCTAssertEqual(saved.layout.mode, mode)
+        }
+        XCTAssertTrue(m.undoStack.isEmpty)
+        m.close()
+    }
+
+    @MainActor func testStorageLimitHoldsAndNothingIsLost() throws {
+        let lib = Library(folder: try temp(), spare: try temp())
+        func project(_ bytes: Int) -> Project { var p = Project(), l = Layer(name: "t", kind: .text); l.text = String(repeating: "a", count: bytes); p.layers = [l]; return p }
+        var a = project(300_000)
+        let b = project(150_000)
+        try lib.create(a); try lib.create(b)
+        XCTAssertThrowsError(try lib.create(project(100_000)))
+        XCTAssertLessThanOrEqual(lib.used, Library.limit)
+        a.layers[0].text += String(repeating: "b", count: 150_000)
+        XCTAssertThrowsError(try lib.save(a))
+        XCTAssertLessThanOrEqual(lib.used, Library.limit)
+        XCTAssertEqual(lib.projects.first { $0.id == a.id }?.layers, a.layers, "the edit survives over the limit")
+        XCTAssertTrue(lib.unsaved.contains(a.id))
+        lib.delete(b.id)
+        XCTAssertTrue(lib.unsaved.isEmpty, "it is stored properly once there is room")
+        lib.inDrive = [a.id]
+        XCTAssertEqual(lib.used, 0)
+    }
+
+    func testBeatsAndCaptions() {
+        var m = Beats.Meter()
+        for i in 0..<Int(22050 * 4) {
+            let t = Double(i) / 22050, since = t.truncatingRemainder(dividingBy: 0.5)
+            m.add(Float(sin(t * 2 * .pi * 70) * exp(-since * 18)))
+        }
+        let beats = m.beats(rate: 22050)
+        XCTAssertGreaterThanOrEqual(beats.count, 6)
+        for b in beats { XCTAssertEqual((b / 0.5).rounded() * 0.5, b, accuracy: 0.06) }
+        let words = (0..<8).map { Captions.Line(text: "w\($0)", start: Double($0) * 0.3, end: Double($0) * 0.3 + 0.25) }
+        XCTAssertEqual(Captions.group(words).map(\.text), ["w0 w1 w2 w3 w4", "w5 w6 w7"])
+    }
+}
+
+func temp() throws -> URL {
+    let u = URL.temporaryDirectory.appending(path: UUID().uuidString)
+    try FileManager.default.createDirectory(at: u, withIntermediateDirectories: true)
+    return u
+}

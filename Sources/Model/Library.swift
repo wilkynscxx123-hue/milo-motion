@@ -1,0 +1,201 @@
+import Foundation
+import Observation
+import CryptoKit
+
+enum Files {
+    static let root: URL = {
+        let base = URL.applicationSupportDirectory.appending(path: "Milo")
+        for d in ["Projects", "Unsaved", "Media", "Mattes"] {
+            try? FileManager.default.createDirectory(at: base.appending(path: d), withIntermediateDirectories: true)
+        }
+        return base
+    }()
+    static var projects: URL { root.appending(path: "Projects") }
+    static var unsaved: URL { root.appending(path: "Unsaved") }
+    static var mattes: URL { root.appending(path: "Mattes") }
+    static func media(_ name: String) -> URL { root.appending(path: "Media").appending(path: name) }
+
+    /// Copies a file in under its content hash, so the same clip is stored once and matches across devices.
+    static func importMedia(_ url: URL) throws -> String {
+        let scoped = url.startAccessingSecurityScopedResource()
+        defer { if scoped { url.stopAccessingSecurityScopedResource() } }
+        let handle = try FileHandle(forReadingFrom: url)
+        defer { try? handle.close() }
+        var hash = SHA256()
+        while let data = try handle.read(upToCount: 4 << 20), !data.isEmpty { hash.update(data: data) }
+        let name = hash.finalize().prefix(16).map { String(format: "%02x", $0) }.joined() + "." + url.pathExtension.lowercased()
+        if !FileManager.default.fileExists(atPath: media(name).path) { try FileManager.default.copyItem(at: url, to: media(name)) }
+        return name
+    }
+}
+
+/// The project list on this device. Built-in storage is capped; projects kept in Drive do not count.
+@MainActor @Observable
+final class Library {
+    static let limit = 500_000
+
+    enum Problem: LocalizedError {
+        case full
+        var errorDescription: String? { "Built-in storage is full (500 KB). Connect Google Drive or delete a project. Your latest edits are kept on this device." }
+    }
+
+    private(set) var projects: [Project] = []
+    private(set) var unreadable = 0
+    /// Ids that live in Drive. Set by DriveSync.
+    var inDrive: Set<UUID> = [] { didSet { refresh() } }
+    private(set) var unsaved: Set<UUID> = []
+    private let folder: URL, spare: URL
+
+    init(folder: URL = Files.projects, spare: URL = Files.unsaved) {
+        self.folder = folder
+        self.spare = spare
+        refresh()
+    }
+
+    var used: Int { usage(excluding: nil) }
+
+    private func usage(excluding id: UUID?) -> Int {
+        let files = (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: [.fileSizeKey])) ?? []
+        return files.reduce(0) { sum, f in
+            let owner = UUID(uuidString: f.deletingPathExtension().lastPathComponent)
+            if let owner, owner == id || inDrive.contains(owner) { return sum }
+            return sum + ((try? f.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
+        }
+    }
+
+    private func file(_ id: UUID, _ dir: URL) -> URL { dir.appending(path: id.uuidString + ".json") }
+
+    func refresh() {
+        func load(_ dir: URL) -> [Project] {
+            ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []).compactMap { url in
+                guard let data = try? Data(contentsOf: url), let p = try? JSONDecoder().decode(Project.self, from: data) else { unreadable += 1; return nil }
+                return p
+            }
+        }
+        unreadable = 0
+        let waiting = load(spare)
+        unsaved = Set(waiting.map(\.id))
+        projects = (load(folder).filter { !unsaved.contains($0.id) } + waiting).sorted { $0.updated > $1.updated }
+    }
+
+    /// Never drops work: a save that does not fit under the limit is parked next to the last good version.
+    func save(_ project: Project) throws {
+        let data = try JSONEncoder().encode(project)
+        let fits = inDrive.contains(project.id) || usage(excluding: project.id) + data.count <= Self.limit
+        try data.write(to: file(project.id, fits ? folder : spare), options: .atomic)
+        if fits { try? FileManager.default.removeItem(at: file(project.id, spare)) }
+        refresh()
+        if !fits { throw Problem.full }
+    }
+
+    /// Tries parked projects again after space was freed.
+    func retryUnsaved() {
+        for p in projects where unsaved.contains(p.id) { try? save(p) }
+    }
+
+    func create(_ project: Project) throws {
+        let size = try JSONEncoder().encode(project).count
+        guard used + size <= Self.limit, unsaved.isEmpty else { throw Problem.full }
+        try save(project)
+    }
+
+    func duplicate(_ project: Project) throws {
+        var copy = project
+        copy.id = UUID()
+        copy.name += " copy"
+        copy.updated = Date()
+        for i in copy.layers.indices { copy.layers[i].cutout = try copy.layers[i].cutout.map { try MatteStore.duplicate($0) } }
+        try create(copy)
+    }
+
+    func delete(_ id: UUID) {
+        for d in [folder, spare] { try? FileManager.default.removeItem(at: file(id, d)) }
+        refresh()
+        retryUnsaved()
+    }
+
+    /// Removes media and mattes nothing uses. Skipped if any project could not be read, since it may still need them.
+    func cleanUp() {
+        guard unreadable == 0 else { return }
+        let layers = projects.flatMap(\.layers)
+        let media = Set(layers.compactMap(\.media)), mattes = Set(layers.compactMap { $0.cutout?.id.uuidString })
+        func sweep(_ dir: URL, keep: Set<String>) {
+            for f in (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [] where !keep.contains(f.lastPathComponent) {
+                try? FileManager.default.removeItem(at: f)
+            }
+        }
+        sweep(Files.root.appending(path: "Media"), keep: media)
+        sweep(Files.mattes, keep: mattes)
+    }
+}
+
+/// Saved curves, looks and workspace layouts, shared by all projects.
+struct Look: Codable, Equatable, Identifiable {
+    var id = UUID()
+    var name: String
+    var props: [String: Animated] = [:]
+    var effects: [Effect] = []
+    var wires: [Wire] = []
+}
+struct NamedEase: Codable, Equatable, Identifiable { var id = UUID(); var name: String; var ease: Ease }
+
+@MainActor @Observable
+final class Presets {
+    static let shared = Presets()
+    var looks: [Look] { didSet { store(looks, "looks") } }
+    var curves: [NamedEase] { didSet { store(curves, "curves") } }
+    var workspaces: [Workspace] { didSet { store(workspaces, "workspaces") } }
+
+    init() {
+        func load<T: Decodable>(_ key: String) -> [T] {
+            UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([T].self, from: $0) } ?? []
+        }
+        looks = load("looks")
+        curves = load("curves")
+        workspaces = load("workspaces")
+    }
+    private func store<T: Encodable>(_ v: T, _ key: String) { UserDefaults.standard.set(try? JSONEncoder().encode(v), forKey: key) }
+
+    /// Built-in transitions are ordinary keyframes and effects, so they can be edited after applying.
+    static let builtIn: [Look] = {
+        func keys(_ a: Double, _ b: Double, _ d: Double, _ e: Ease) -> Animated { Animated(b, keys: [Key(time: 0, value: a, ease: e), Key(time: d, value: b)]) }
+        func effect(_ type: String, _ values: [String: Animated]) -> Effect {
+            var e = EffectSpec.named(type)!.make()
+            e.params.merge(values) { $1 }
+            return e
+        }
+        return [
+            Look(name: "Fade in", props: [Prop.opacity.rawValue: keys(0, 100, 0.4, .smooth)]),
+            Look(name: "Zoom punch", props: [Prop.scale.rawValue: keys(180, 100, 0.5, .snap)], effects: [effect("Zoom Blur", ["Amount": keys(40, 0, 0.35, .snap)])]),
+            Look(name: "Whip left", props: [Prop.x.rawValue: keys(1500, 0, 0.45, .snap)], effects: [effect("Mirror Tile", [:]), effect("Directional Blur", ["Length": keys(160, 0, 0.4, .snap)])]),
+            Look(name: "Spin in", props: [Prop.rotation.rawValue: keys(-180, 0, 0.6, .snap), Prop.scale.rawValue: keys(40, 100, 0.6, .overshoot)], effects: [effect("Mirror Tile", [:])]),
+            Look(name: "Glitch in", effects: [effect("Glitch", ["Amount": keys(260, 0, 0.4, .step), "Split": keys(50, 0, 0.5, .smooth)])]),
+            Look(name: "Flip in", props: [Prop.tiltY.rawValue: keys(80, 0, 0.5, .overshoot), Prop.opacity.rawValue: keys(0, 100, 0.15, .linear)]),
+            Look(name: "Beat shake", effects: [effect("Mirror Tile", [:]), effect("Shake", ["Strength": keys(140, 0, 0.6, .snap), "Rotate": keys(8, 0, 0.6, .snap)])]),
+        ]
+    }()
+
+    static let filters: [(String, [String: Double])] = [
+        ("Warm film", ["Contrast": 94, "Saturation": 88, "Warmth": 45]), ("Cold steel", ["Contrast": 112, "Saturation": 70, "Warmth": -50]),
+        ("Vivid", ["Contrast": 112, "Saturation": 150]), ("Mono", ["Saturation": 0, "Contrast": 115]),
+        ("Night", ["Exposure": -0.7, "Saturation": 75, "Warmth": -35]), ("Faded", ["Contrast": 78, "Brightness": 6, "Saturation": 75]),
+    ]
+}
+
+extension Layer {
+    mutating func apply(_ look: Look) {
+        props.merge(look.props) { $1 }
+        // Copies straight chains in order; a wired look replaces the graph so its connections stay intact.
+        var source = Layer(name: "", kind: .null)
+        source.effects = look.effects
+        source.wires = look.wires
+        if look.wires.isEmpty || source.chain != nil {
+            let order = source.chain?.compactMap { id in look.effects.first { $0.id == id } } ?? look.effects
+            for var e in order { e.id = UUID(); addEffect(e) }
+        } else {
+            let ids = Dictionary(uniqueKeysWithValues: look.effects.map { ($0.id, UUID()) })
+            effects = look.effects.map { var e = $0; e.id = ids[$0.id]!; return e }
+            wires = look.wires.map { Wire(from: ids[$0.from] ?? $0.from, to: ids[$0.to] ?? $0.to, port: $0.port) }
+        }
+    }
+}

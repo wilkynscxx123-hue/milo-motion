@@ -1,0 +1,281 @@
+import CoreImage
+import UIKit
+
+/// Draws one frame of a project. Preview and export both go through here, so they cannot disagree.
+final class Renderer {
+    struct Frames {
+        var current: (UUID) -> CIImage?          // decoded, upright video frame
+        var next: (UUID) -> CIImage? = { _ in nil }   // the following source frame, for slow motion
+    }
+
+    static let shared = Renderer()
+    let context: CIContext
+    private let cache = NSCache<NSString, CIImage>()
+    private let flow = FlowInterpolator()
+
+    init() {
+        let options: [CIContextOption: Any] = [.cacheIntermediates: false, .workingFormat: CIFormat.RGBAh]
+        context = MTLCreateSystemDefaultDevice().map { CIContext(mtlDevice: $0, options: options) } ?? CIContext(options: options)
+        cache.countLimit = 60
+    }
+
+    func render(_ project: Project, at time: Double, size: CGSize, frames: Frames, final: Bool) -> CIImage {
+        let pass = Pass(project: project, u: size.height / project.canvas.height, size: size, frames: frames, final: final)
+        let bg = project.background
+        let base = CIImage(color: CIColor(red: bg.r, green: bg.g, blue: bg.b, alpha: bg.a)).cropped(to: pass.frame)
+        return compose(nil, over: base, time, pass).cropped(to: pass.frame)
+            .transformed(by: CGAffineTransform(translationX: size.width / 2, y: size.height / 2))
+    }
+
+    private struct Pass {
+        var project: Project
+        var u: Double
+        var size: CGSize
+        var frames: Frames
+        var final: Bool
+        var frame: CGRect { CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height) }
+    }
+
+    private func compose(_ group: UUID?, over base: CIImage, _ time: Double, _ pass: Pass) -> CIImage {
+        var out = base
+        for layer in pass.project.layers where layer.group == group && layer.isVisual && !layer.hidden {
+            let local = time - layer.start
+            guard local >= -1e-6, local < layer.duration - 1e-6 else { continue }
+            if layer.kind == .adjustment {
+                let changed = effects(layer, on: out, local, pass).cropped(to: pass.frame)
+                out = EffectSpec.mix(out, changed, layer[.opacity].at(local) / 100)
+                continue
+            }
+            guard var image = content(layer, local, time, pass) else { continue }
+            image = effects(layer, on: image, local, pass)
+            image = place(image, layer, time, pass)
+            image = EffectSpec.fade(image, layer[.opacity].at(local) / 100)
+            out = blend(image, over: out, layer.blend).cropped(to: pass.frame)
+        }
+        return out
+    }
+
+    // MARK: Content, centred on the origin
+
+    private func content(_ layer: Layer, _ local: Double, _ time: Double, _ pass: Pass) -> CIImage? {
+        switch layer.kind {
+        case .video:
+            guard var image = pass.frames.current(layer.id) else { return nil }
+            if layer.slowMotion != .off, let next = pass.frames.next(layer.id) {
+                let position = layer.sourceTime(local) * layer.mediaFPS
+                let phase = position - position.rounded(.down)
+                // Near a frame boundary the decoder may already be on either side, so show it untouched.
+                if phase > 0.03, phase < 0.97 {
+                    // shortcut: optical flow only on paused frames and export, blending while playing; raise when phones can flow in real time
+                    image = (layer.slowMotion == .flow && pass.final ? flow.between(image, next, phase, context) : nil) ?? EffectSpec.mix(image, next, phase)
+                }
+            }
+            image = matte(image, layer, layer.sourceFrame(local), pass.u)
+            return fit(image, pass)
+        case .image:
+            guard let name = layer.media, let image = photo(name) else { return nil }
+            return fit(matte(image, layer, 0, pass.u), pass)
+        case .text, .shape:
+            return drawn(layer, local, pass)
+        case .group:
+            return compose(layer.id, over: CIImage.empty(), time, pass).cropped(to: pass.frame)
+        case .audio, .null, .adjustment:
+            return nil
+        }
+    }
+
+    private func fit(_ image: CIImage, _ pass: Pass) -> CIImage? {
+        let e = image.extent
+        guard e.width > 0, e.height > 0 else { return nil }
+        let s = min(pass.size.width / e.width, pass.size.height / e.height)
+        return image.transformed(by: CGAffineTransform(scaleX: s, y: s).translatedBy(x: -e.midX, y: -e.midY), highQualityDownsample: pass.final)
+    }
+
+    private func photo(_ name: String) -> CIImage? {
+        if let hit = cache.object(forKey: name as NSString) { return hit }
+        guard let image = CIImage(contentsOf: Files.media(name), options: [.applyOrientationProperty: true]) else { return nil }
+        cache.setObject(image, forKey: name as NSString)
+        return image
+    }
+
+    private func matte(_ image: CIImage, _ layer: Layer, _ frame: Int, _ u: Double) -> CIImage {
+        guard let cut = layer.cutout, cut.enabled, let mask = MatteStore(cut.id).load(frame) else { return image }
+        let e = image.extent
+        var m = mask.transformed(by: CGAffineTransform(scaleX: e.width / mask.extent.width, y: e.height / mask.extent.height))
+            .transformed(by: CGAffineTransform(translationX: e.minX, y: e.minY)).clampedToExtent()
+        let unit = min(e.width, e.height) / 1080
+        if abs(cut.grow) > 0.1 {
+            m = m.applyingFilter(cut.grow > 0 ? "CIMorphologyMaximum" : "CIMorphologyMinimum", parameters: ["inputRadius": abs(cut.grow) * unit])
+        }
+        m = EffectSpec.blur(m, cut.feather * unit).cropped(to: e)
+        return image.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: m])
+    }
+
+    /// Text and shapes are redrawn at the size they appear, so they stay sharp when scaled up or exported at 4K.
+    private func drawn(_ layer: Layer, _ local: Double, _ pass: Pass) -> CIImage? {
+        let zoom = min(max(layer[.scale].at(local) / 100, 1).rounded(.up), 4), k = pass.u * zoom
+        let c = layer.color
+        let key = "\(layer.kind)|\(layer.text)|\(layer.font)|\(layer.size)|\(layer.shape)|\(c)|\(k)" as NSString
+        if let hit = cache.object(forKey: key) { return hit.transformed(by: CGAffineTransform(scaleX: 1 / zoom, y: 1 / zoom)) }
+
+        let color = UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a)
+        var size: CGSize, draw: () -> Void
+        if layer.kind == .text {
+            let style = NSMutableParagraphStyle()
+            style.alignment = .center
+            let font = UIFont(name: layer.font, size: layer.size * k) ?? .systemFont(ofSize: layer.size * k, weight: .bold)
+            let s = NSAttributedString(string: layer.text.isEmpty ? " " : layer.text, attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
+            let box = s.boundingRect(with: CGSize(width: pass.size.width * zoom * 0.94, height: 1e5), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+            let pad = layer.size * k * 0.25
+            size = CGSize(width: box.width.rounded(.up) + pad * 2, height: box.height.rounded(.up) + pad * 2)
+            draw = { s.draw(with: CGRect(x: pad, y: pad, width: box.width.rounded(.up), height: box.height.rounded(.up)), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil) }
+        } else {
+            let side = layer.size * k * 2
+            size = CGSize(width: side, height: side)
+            let path = layer.shape.path(in: CGRect(origin: .zero, size: size))
+            draw = { color.setFill(); path.fill() }
+        }
+        // Phones cap textures at 8192 or more; staying under it avoids a blank layer.
+        guard size.width <= 8000, size.height <= 8000 else { return nil }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let picture = UIGraphicsImageRenderer(size: size, format: format).image { _ in draw() }
+        guard let cg = picture.cgImage else { return nil }
+        let image = CIImage(cgImage: cg).transformed(by: CGAffineTransform(translationX: -size.width / 2, y: -size.height / 2))
+        cache.setObject(image, forKey: key)
+        return image.transformed(by: CGAffineTransform(scaleX: 1 / zoom, y: 1 / zoom))
+    }
+
+    // MARK: Effect graph
+
+    private func effects(_ layer: Layer, on source: CIImage, _ local: Double, _ pass: Pass) -> CIImage {
+        guard !layer.effects.isEmpty else { return source }
+        let env = EffectSpec.Env(time: local, u: pass.u, frame: pass.frame)
+        var done: [UUID: CIImage] = [Wire.source: source], open = Set<UUID>()
+
+        func input(_ node: UUID, _ port: Int) -> CIImage? { layer.wires.first { $0.to == node && $0.port == port }.flatMap { result($0.from) } }
+        func result(_ node: UUID) -> CIImage? {
+            if let hit = done[node] { return hit }
+            guard open.insert(node).inserted, let e = layer.effects.first(where: { $0.id == node }), let first = input(node, 0) else { return nil }
+            guard e.enabled, let spec = EffectSpec.named(e.type) else { return first }
+            let values: EffectSpec.Values = { key in
+                e.params[key]?.at(local) ?? spec.params.first { $0.key == key }?.normal ?? 0
+            }
+            let inputs = [first] + (1..<spec.inputs).compactMap { input(node, $0) }
+            let image = inputs.count < spec.inputs ? first : spec.apply(inputs, values, env)
+            done[node] = image
+            return image
+        }
+        return input(Wire.output, 0) ?? CIImage.empty()
+    }
+
+    // MARK: Placement
+
+    /// Layer to canvas, in units with y down. Parents apply at every time, even outside their own span.
+    static func matrix(_ layer: Layer, _ time: Double, _ project: Project) -> CGAffineTransform {
+        var m = CGAffineTransform.identity, seen = Set<UUID>(), cursor: Layer? = layer
+        while let l = cursor, seen.insert(l.id).inserted {
+            let t = time - l.start, s = max(l[.scale].at(t) / 100, 0.0001)
+            let own = CGAffineTransform(translationX: l[.x].at(t), y: l[.y].at(t))
+                .rotated(by: l[.rotation].at(t) * .pi / 180).scaledBy(x: s, y: s)
+                .translatedBy(x: -l[.anchorX].at(t), y: -l[.anchorY].at(t))
+            m = m.concatenating(own)
+            cursor = l.parent.flatMap { project[$0] }
+        }
+        return m
+    }
+
+    private func place(_ image: CIImage, _ layer: Layer, _ time: Double, _ pass: Pass) -> CIImage {
+        let local = time - layer.start
+        func pixels(_ m: CGAffineTransform) -> CGAffineTransform {   // units, y down -> pixels, y up
+            CGAffineTransform(a: m.a, b: -m.b, c: -m.c, d: m.d, tx: m.tx * pass.u, ty: -m.ty * pass.u)
+        }
+        let flat = tilt(image, layer[.tiltX].at(local), layer[.tiltY].at(local), pass)
+        let centre = Self.matrix(layer, time, pass.project)
+        guard layer.motionBlur else { return flat.transformed(by: pixels(centre)) }
+
+        let count = pass.final ? 16 : 8, shutter = pass.project.frame * 0.5
+        let steps = (0..<count).map { Self.matrix(layer, time + (Double($0) / Double(count - 1) - 0.5) * shutter, pass.project) }
+        guard steps.contains(where: { $0 != steps[0] }) else { return flat.transformed(by: pixels(centre)) }
+        let part = EffectSpec.fade(flat, 1 / Double(count))
+        return steps.dropFirst().reduce(part.transformed(by: pixels(steps[0]))) {
+            part.transformed(by: pixels($1)).applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: $0])
+        }
+    }
+
+    private func tilt(_ image: CIImage, _ ax: Double, _ ay: Double, _ pass: Pass) -> CIImage {
+        guard abs(ax) > 0.01 || abs(ay) > 0.01 else { return image }
+        let r = image.extent.isInfinite ? pass.frame : image.extent
+        guard !r.isEmpty else { return image }
+        let x = ax * .pi / 180, y = ay * .pi / 180, camera = 1600 * pass.u
+        func project(_ p: CGPoint) -> CIVector {
+            let py = p.y * cos(x), z1 = p.y * sin(x), px = p.x * cos(y) + z1 * sin(y), z = -p.x * sin(y) + z1 * cos(y)
+            let k = camera / max(camera + z, camera * 0.1)
+            return CIVector(x: px * k, y: py * k)
+        }
+        return image.cropped(to: r).applyingFilter("CIPerspectiveTransform", parameters: [
+            "inputTopLeft": project(CGPoint(x: r.minX, y: r.maxY)), "inputTopRight": project(CGPoint(x: r.maxX, y: r.maxY)),
+            "inputBottomLeft": project(CGPoint(x: r.minX, y: r.minY)), "inputBottomRight": project(CGPoint(x: r.maxX, y: r.minY))])
+    }
+
+    private func blend(_ top: CIImage, over bottom: CIImage, _ mode: Blend) -> CIImage {
+        let name: String
+        switch mode {
+        case .normal: return top.composited(over: bottom)
+        case .add: name = "CILinearDodgeBlendMode"
+        case .screen: name = "CIScreenBlendMode"
+        case .multiply: name = "CIMultiplyBlendMode"
+        case .overlay: name = "CIOverlayBlendMode"
+        case .softLight: name = "CISoftLightBlendMode"
+        case .hardLight: name = "CIHardLightBlendMode"
+        case .lighten: name = "CILightenBlendMode"
+        case .darken: name = "CIDarkenBlendMode"
+        case .difference: name = "CIDifferenceBlendMode"
+        case .exclusion: name = "CIExclusionBlendMode"
+        case .dodge: name = "CIColorDodgeBlendMode"
+        case .burn: name = "CIColorBurnBlendMode"
+        case .hue: name = "CIHueBlendMode"
+        case .saturation: name = "CISaturationBlendMode"
+        case .color: name = "CIColorBlendMode"
+        case .luminosity: name = "CILuminosityBlendMode"
+        }
+        return top.applyingFilter(name, parameters: [kCIInputBackgroundImageKey: bottom])
+    }
+}
+
+extension ShapeKind {
+    func path(in r: CGRect) -> UIBezierPath {
+        func polygon(_ n: Int, inner: Double? = nil) -> UIBezierPath {
+            let path = UIBezierPath(), count = inner == nil ? n : n * 2
+            for i in 0..<count {
+                let a = Double(i) / Double(count) * 2 * .pi - .pi / 2
+                let radius = r.width / 2 * (inner != nil && i % 2 == 1 ? inner! : 1)
+                let p = CGPoint(x: r.midX + cos(a) * radius, y: r.midY + sin(a) * radius)
+                i == 0 ? path.move(to: p) : path.addLine(to: p)
+            }
+            path.close()
+            return path
+        }
+        switch self {
+        case .rectangle: return UIBezierPath(rect: r)
+        case .rounded: return UIBezierPath(roundedRect: r, cornerRadius: r.width * 0.18)
+        case .ellipse: return UIBezierPath(ovalIn: r)
+        case .triangle: return polygon(3)
+        case .star: return polygon(5, inner: 0.45)
+        case .hexagon: return polygon(6)
+        case .ring:
+            let path = UIBezierPath(ovalIn: r)
+            path.append(UIBezierPath(ovalIn: r.insetBy(dx: r.width * 0.14, dy: r.width * 0.14)).reversing())
+            return path
+        case .arrow:
+            let path = UIBezierPath()
+            let pts = [(0.0, 0.36), (0.55, 0.36), (0.55, 0.12), (1.0, 0.5), (0.55, 0.88), (0.55, 0.64), (0.0, 0.64)]
+            for (i, p) in pts.enumerated() {
+                let q = CGPoint(x: r.minX + p.0 * r.width, y: r.minY + p.1 * r.height)
+                i == 0 ? path.move(to: q) : path.addLine(to: q)
+            }
+            path.close()
+            return path
+        }
+    }
+}

@@ -1,0 +1,134 @@
+import AVFoundation
+import XCTest
+@testable import MiloMotion
+
+final class RenderTests: XCTestCase {
+    private let none = Renderer.Frames(current: { _ in nil })
+
+    private func pixels(_ i: CIImage, _ w: Int, _ h: Int) -> [Float] {
+        var b = [UInt8](repeating: 0, count: w * h * 4)
+        let s = i.transformed(by: CGAffineTransform(scaleX: Double(w) / i.extent.width, y: Double(h) / i.extent.height), highQualityDownsample: true)
+        Renderer.shared.context.render(s, toBitmap: &b, rowBytes: w * 4, bounds: CGRect(x: 0, y: 0, width: w, height: h), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+        return b.map { Float($0) / 255 }
+    }
+    private func gap(_ a: [Float], _ b: [Float]) -> Float { zip(a, b).reduce(0) { $0 + abs($1.0 - $1.1) } / Float(a.count) }
+    private func draw(_ p: Project, _ t: Double, _ h: Double, _ f: Renderer.Frames? = nil, final: Bool = true) -> CIImage {
+        Renderer.shared.render(p, at: t, size: CGSize(width: h * Double(p.width) / Double(p.height), height: h), frames: f ?? none, final: final)
+    }
+    private func star() -> Layer { var l = Layer(name: "s", kind: .shape); l.shape = .star; l.size = 260; l.color = RGBA(r: 1, g: 0.5, b: 0.2, a: 1); return l }
+
+    func testKernelsLoad() {
+        for k in [Kernels.tile, Kernels.lens, Kernels.wave, Kernels.glitch, Kernels.particles, Kernels.flow, Kernels.key] { XCTAssertNotNil(k) }
+    }
+
+    func testEveryEffectDrawsAndMatchesAcrossResolutions() {
+        for spec in EffectSpec.all {
+            var p = Project(), l = star()
+            let e = spec.make()
+            l.addEffect(e)
+            if spec.inputs > 1 { l.connect(Wire.source, to: e.id, port: 1) }
+            p.layers = [l]
+            let small = pixels(draw(p, 0.4, 360), 160, 90), large = pixels(draw(p, 0.4, 1080), 160, 90)
+            XCTAssertGreaterThan(small.reduce(0, +), 14400 + 50, "\(spec.id) drew nothing")
+            XCTAssertLessThan(gap(small, large), 0.03, "\(spec.id) changes with resolution")
+        }
+    }
+
+    func testEffectsKeepMovingInsideGroups() {
+        var p = Project(), l = star()
+        l.addEffect(EffectSpec.named("Wave")!.make())
+        p.layers = [l]
+        let alone = pixels(draw(p, 0.7, 360), 160, 90)
+        _ = p.group([l.id])
+        XCTAssertLessThan(gap(alone, pixels(draw(p, 0.7, 360), 160, 90)), 0.004)
+        XCTAssertGreaterThan(gap(pixels(draw(p, 0.2, 360), 160, 90), pixels(draw(p, 0.7, 360), 160, 90)), 0.0005)
+    }
+
+    func testShortNullStillCarriesItsChildren() {
+        var p = Project(), l = star(), rig = Layer(name: "n", kind: .null)
+        rig.duration = 0.2; rig[.x] = Animated(300)
+        l.parent = rig.id
+        p.layers = [l, rig]
+        XCTAssertEqual(Renderer.matrix(l, 0.1, p).tx, 300); XCTAssertEqual(Renderer.matrix(l, 2.5, p).tx, 300)
+        rig.parent = l.id; p[rig.id] = rig   // a damaged file with a loop must not hang
+        _ = Renderer.matrix(l, 1, p)
+    }
+
+    func testMotionBlurIsInPreviewAndExport() {
+        var p = Project(), l = star()
+        l[.x] = Animated(0, keys: [Key(time: 0, value: -900, ease: .linear), Key(time: 0.2, value: 900)])
+        p.layers = [l]
+        let sharp = pixels(draw(p, 0.1, 360), 320, 180)
+        p.layers[0].motionBlur = true
+        XCTAssertGreaterThan(gap(sharp, pixels(draw(p, 0.1, 360, final: false), 320, 180)), 0.003)
+        XCTAssertGreaterThan(gap(sharp, pixels(draw(p, 0.1, 360, final: true), 320, 180)), 0.003)
+    }
+
+    func testExportWithSpeedRampSlowMotionAndGap() async throws {
+        let name = try await Demo.clip(frames: 60)
+        var a = try await Media.layer(for: name, title: "a")
+        XCTAssertEqual(a.kind, .video); XCTAssertEqual(a.mediaDuration, 2, accuracy: 0.05)
+        a[.speed] = Animated(1, keys: [Key(time: 0, value: 0.4), Key(time: 1, value: 1.5)])
+        a.duration = 1.2
+        a.slowMotion = .blend
+        var b = a; b.id = UUID(); b.start = 1.7; b.duration = 0.8; b[.speed] = Animated(1); b.slowMotion = .off
+        var p = Project(); p.width = 640; p.height = 360; p.layers = [a, b, star()]
+        let t = try await Timeline.build(p), url = URL.temporaryDirectory.appending(path: UUID().uuidString + ".mp4")
+        let s = try XCTUnwrap(AVAssetExportSession(asset: t.composition, presetName: AVAssetExportPresetHighestQuality))
+        s.outputURL = url; s.outputFileType = .mp4; s.videoComposition = t.video(p, height: 360, final: true)
+        await s.export()
+        XCTAssertEqual(s.status, .completed, "\(String(describing: s.error))")
+        let out = AVURLAsset(url: url)
+        let seconds = try await out.load(.duration).seconds, track = try await out.loadTracks(withMediaType: .video).first
+        XCTAssertEqual(seconds, p.duration, accuracy: 0.1)
+        let size = try await XCTUnwrap(track).load(.naturalSize)
+        XCTAssertEqual(size, CGSize(width: 640, height: 360))
+    }
+
+    /// The picture on screen must be the source frame the model says it is, also inside a ramp.
+    func testDecodedFramesMatchTheTimeMap() async throws {
+        let name = try await Demo.clip(frames: 90)
+        var l = try await Media.layer(for: name, title: "a")
+        l[.speed] = Animated(1, keys: [Key(time: 0, value: 0.5), Key(time: 1.5, value: 2)])
+        l.duration = 1.6
+        var p = Project(); p.width = 640; p.height = 360; p.layers = [l]
+        let t = try await Timeline.build(p), g = AVAssetImageGenerator(asset: t.composition)
+        g.videoComposition = t.video(p, height: 360, final: true)
+        g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
+        for time in [0.2, 0.7, 1.1, 1.5] {
+            let shown = pixels(CIImage(cgImage: try await g.image(at: cm(time)).image), 160, 90)
+            let f = l.sourceFrame(time)
+            let best = (f - 6...f + 6).min { gap(shown, pixels(Demo.frame($0, CGSize(width: 640, height: 360)), 160, 90)) < gap(shown, pixels(Demo.frame($1, CGSize(width: 640, height: 360)), 160, 90)) }!
+            XCTAssertLessThanOrEqual(abs(best - f), 1, "at \(time)")
+        }
+    }
+
+    func testOpticalFlowBeatsBlending() throws {
+        let size = CGRect(x: 0, y: 0, width: 512, height: 288)
+        func scene(_ x: Double) -> CIImage {
+            let noise = CIFilter(name: "CIRandomGenerator")!.outputImage!.transformed(by: .init(scaleX: 6, y: 6)).applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 1)])
+                .cropped(to: CGRect(x: 0, y: 0, width: 160, height: 160)).transformed(by: .init(translationX: 120 + x, y: 60))
+            return noise.composited(over: CIImage(color: CIColor(red: 0.2, green: 0.3, blue: 0.4)).cropped(to: size)).cropped(to: size)
+        }
+        guard let made = FlowInterpolator().between(scene(0), scene(20), 0.5, Renderer.shared.context) else { throw XCTSkip("Vision optical flow is not available here") }
+        let truth = pixels(scene(10), 256, 144), flow = gap(truth, pixels(made.cropped(to: size), 256, 144)), blend = gap(truth, pixels(EffectSpec.mix(scene(0), scene(20), 0.5), 256, 144))
+        print("FLOW error \(flow) blend error \(blend)")
+        XCTAssertLessThan(flow, blend)
+    }
+
+    func testRepeated4KFramesDoNotPileUpMemory() {
+        var p = Project(); p.width = 3840; p.height = 2160
+        p.layers = (0..<6).map { i in var l = star(); l.id = UUID(); l[.x] = Animated(Double(i) * 100 - 300); l.addEffect(EffectSpec.named("Deep Glow")!.make()); return l }
+        func used() -> Double {
+            var info = task_vm_info_data_t(), n = mach_msg_type_number_t(MemoryLayout<task_vm_info_data_t>.size / 4)
+            _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(n)) { task_info(mach_task_self_, task_flavor_t(TASK_VM_INFO), $0, &n) } }
+            return Double(info.phys_footprint) / 1e6
+        }
+        var out: CVPixelBuffer?
+        CVPixelBufferCreate(nil, 3840, 2160, kCVPixelFormatType_32BGRA, [kCVPixelBufferIOSurfacePropertiesKey: [:]] as CFDictionary, &out)
+        func run(_ n: Int) { for i in 0..<n { autoreleasepool { Renderer.shared.context.render(draw(p, Double(i) / 30, 2160), to: out!) } } }
+        run(3); let before = used(); run(12); let after = used()
+        print("MEMORY \(before) -> \(after) MB")
+        XCTAssertLessThan(after - before, 150)
+    }
+}

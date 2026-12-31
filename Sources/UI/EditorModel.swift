@@ -1,0 +1,438 @@
+import AVFoundation
+import Observation
+import Photos
+import SwiftUI
+
+enum Panel: String, CaseIterable, Identifiable {
+    case add = "Add", edit = "Edit", move = "Move", effects = "Effects", looks = "Looks", content = "Style"
+    case speed = "Speed", sound = "Sound", blend = "Blend", link = "Link"
+    var id: String { rawValue }
+    var symbol: String {
+        switch self {
+        case .add: "plus.circle.fill"; case .edit: "scissors"; case .move: "arrow.up.and.down.and.arrow.left.and.right"
+        case .effects: "sparkles"; case .looks: "wand.and.stars"; case .content: "paintbrush"; case .speed: "gauge.with.needle"
+        case .sound: "speaker.wave.2"; case .blend: "circle.lefthalf.filled.inverse"; case .link: "link"
+        }
+    }
+    func fits(_ l: Layer?) -> Bool {
+        guard let l else { return self == .add }
+        switch self {
+        case .add, .edit: return true
+        case .move, .link: return l.kind != .audio && l.kind != .adjustment
+        case .effects, .looks, .blend: return l.isVisual
+        case .content: return l.kind == .text || l.kind == .shape
+        case .speed, .sound: return l.hasSpeed
+        }
+    }
+}
+
+/// The one editing session behind all workspace layouts.
+@MainActor @Observable
+final class EditorModel {
+    private(set) var project: Project
+    var selection: UUID? { didSet { if selection != oldValue { node = nil; param = .prop(.x); if !panel.fits(layer) { panel = selection == nil ? .add : .edit } } } }
+    var panel = Panel.add
+    var param = ParamRef.prop(.x)
+    var node: UUID?
+    var message: String?
+    var busy: String?
+    private(set) var time = 0.0
+    private(set) var playing = false
+    private(set) var undoStack: [Project] = []
+    private(set) var redoStack: [Project] = []
+    private(set) var loading = false
+    var snapping = true
+    let player = AVPlayer()
+
+    static var clipboard: [Layer] = []
+
+    @ObservationIgnored private let library: Library
+    @ObservationIgnored private var timeline: Timeline?
+    @ObservationIgnored private var built: [Timing] = []
+    @ObservationIgnored private var lastTag: (String, Date)?
+    @ObservationIgnored private var saving: Task<Void, Never>?
+    @ObservationIgnored private var building: Task<Void, Never>?
+    @ObservationIgnored private var seeking = false
+    @ObservationIgnored private var wanted: Double?
+    @ObservationIgnored private var observer: Any?
+
+    var layer: Layer? { selection.flatMap { project[$0] } }
+    /// Playhead inside the selected layer.
+    var local: Double { time - (layer?.start ?? 0) }
+    var tolerance: Double { project.frame * 0.5 }
+
+    init(_ project: Project, library: Library) {
+        self.project = project
+        self.library = library
+        player.actionAtItemEnd = .pause
+        observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
+            MainActor.assumeIsolated { self?.tick(t.seconds) }
+        }
+        rebuild()
+    }
+
+    func close() {
+        pause()
+        building?.cancel()
+        saveNow()
+        if let observer { player.removeTimeObserver(observer) }
+        observer = nil
+        player.replaceCurrentItem(with: nil)
+    }
+
+    // MARK: Editing
+
+    /// Every change goes through here. Changes with the same tag in quick succession undo as one step.
+    func edit(_ tag: String? = nil, _ change: (inout Project) -> Void) {
+        var next = project
+        change(&next)
+        guard next != project else { return }
+        if let tag, let last = lastTag, last.0 == tag, Date().timeIntervalSince(last.1) < 1 { } else {
+            undoStack.append(project)
+            if undoStack.count > 100 { undoStack.removeFirst() }
+        }
+        lastTag = tag.map { ($0, Date()) }
+        redoStack = []
+        apply(next)
+    }
+
+    func editLayer(_ tag: String? = nil, _ change: (inout Layer) -> Void) {
+        guard let id = selection, let l = project[id] else { return }
+        guard !l.locked else { message = "“\(l.name)” is locked. Unlock it in Edit."; return }
+        edit(tag.map { "\(id)\($0)" }) { p in if var l = p[id] { change(&l); p[id] = l } }
+    }
+
+    private func apply(_ next: Project) {
+        project = next
+        project.updated = Date()
+        if let s = selection, project[s] == nil { selection = nil }
+        refresh()
+        saveSoon()
+    }
+
+    func undo() { guard let p = undoStack.popLast() else { return }; redoStack.append(project); lastTag = nil; restore(p) }
+    func redo() { guard let p = redoStack.popLast() else { return }; undoStack.append(project); lastTag = nil; restore(p) }
+    private func restore(_ p: Project) {
+        var p = p
+        p.layout = project.layout   // the workspace is a view choice, not an edit
+        apply(p)
+    }
+
+    func setLayout(_ w: Workspace) {
+        project.layout = w
+        project.updated = Date()
+        saveSoon()
+    }
+
+    private func saveSoon() {
+        saving?.cancel()
+        saving = Task { try? await Task.sleep(for: .seconds(0.6)); if !Task.isCancelled { saveNow() } }
+    }
+    func saveNow() {
+        saving?.cancel()
+        do { try library.save(project) } catch { message = error.localizedDescription }
+    }
+
+    func value(_ ref: ParamRef) -> Double { layer?[ref]?.at(local) ?? 0 }
+    func set(_ ref: ParamRef, _ v: Double) {
+        if ref == .prop(.speed), let id = selection, layer?[.speed].keys.isEmpty == true {
+            edit("speed\(id)") { $0.setSpeed(id, v) }
+            return
+        }
+        let t = local, tol = tolerance
+        editLayer("set\(ref)") { l in
+            l[ref]?.set(v, at: t, tolerance: tol)
+            if ref == .prop(.speed) { l.fitToMedia() }
+        }
+    }
+    func toggleKey(_ ref: ParamRef) {
+        param = ref
+        let t = local, tol = tolerance
+        editLayer { $0[ref]?.toggleKey(at: t, tolerance: tol) }
+    }
+
+    // MARK: Layers
+
+    func add(_ l: Layer, at start: Double? = nil) {
+        var l = l
+        l.start = start ?? time
+        edit { p in
+            // New layers land right above the selection, inside the same group.
+            if let s = selection, let i = p.layers.firstIndex(where: { $0.id == s }) {
+                l.group = p.layers[i].group
+                p.layers.insert(l, at: i + 1)
+            } else { p.layers.append(l) }
+        }
+        selection = l.id
+    }
+
+    func addText() { var l = Layer(name: "Text", kind: .text); l.text = "Your text"; add(l); panel = .content }
+    func addShape(_ s: ShapeKind) { var l = Layer(name: s.rawValue.capitalized, kind: .shape); l.shape = s; l.color = Color.coral.rgba; add(l); panel = .content }
+    func addNull() {
+        var l = Layer(name: "Null", kind: .null)
+        l.start = 0
+        l.duration = project.duration
+        add(l, at: 0)
+    }
+    func addAdjustment() { var l = Layer(name: "Adjustment", kind: .adjustment); l.duration = max(project.duration - time, 1); add(l); panel = .effects }
+
+    /// Makes a null that carries every top-level layer without a parent, ready for camera shakes.
+    func rigAll() {
+        var rig = Layer(name: "Camera rig", kind: .null)
+        rig.duration = project.duration
+        edit { p in
+            for i in p.layers.indices where p.layers[i].parent == nil && p.layers[i].group == nil && p.layers[i].isVisual && p.layers[i].kind != .adjustment { p.layers[i].parent = rig.id }
+            p.layers.append(rig)
+        }
+        selection = rig.id
+        panel = .move
+    }
+
+    func importFile(_ url: URL, title: String) async {
+        busy = "Adding \(title)"
+        defer { busy = nil }
+        do {
+            let name = try await Task.detached { try Files.importMedia(url) }.value
+            var l = try await Media.layer(for: name, title: title)
+            // In track workspaces clips line up after each other, as in any fast cutter.
+            let isMain = l.kind == .video || l.kind == .image
+            let end = project.layers.filter { ($0.kind == .video || $0.kind == .image) && $0.group == nil }.map(\.end).max()
+            l.start = project.layout.timeline == .tracks && isMain ? end ?? 0 : time
+            add(l, at: l.start)
+        } catch { message = "Could not add \(title). \(error.localizedDescription)" }
+    }
+
+    func split() {
+        guard let id = selection else { return }
+        guard layer?.kind != .group else { message = "Open the group's members to split them."; return }
+        let t = time
+        var right: UUID?
+        edit { right = $0.split(id, at: t) }
+        if let right { selection = right } else { message = "Move the playhead inside the layer to split it." }
+    }
+    func delete(ripple: Bool = false) {
+        guard let id = selection else { return }
+        guard layer?.locked == false else { message = "This layer is locked."; return }
+        edit { ripple ? $0.rippleDelete(id) : $0.remove(id) }
+        selection = nil
+    }
+    func copy() { if let id = selection { Self.clipboard = project.copy(id); message = "Copied" } }
+    func paste(at t: Double? = nil, _ layers: [Layer]? = nil) {
+        do {
+            let items = try (layers ?? Self.clipboard).map { l in var l = l; l.cutout = try l.cutout.map(MatteStore.duplicate); return l }
+            var new: UUID?
+            let at = t ?? time
+            edit { new = $0.paste(items, at: at) }
+            if let new { selection = new }
+        } catch { message = error.localizedDescription }
+    }
+    func duplicate() { if let id = selection, let l = layer { paste(at: l.start, project.copy(id)) } }
+    func reorder(_ step: Int) {
+        guard let id = selection else { return }
+        edit { p in
+            guard let i = p.layers.firstIndex(where: { $0.id == id }) else { return }
+            let peers = p.layers.indices.filter { p.layers[$0].group == p.layers[i].group }
+            guard let at = peers.firstIndex(of: i), peers.indices.contains(at + step) else { return }
+            p.layers.swapAt(i, peers[at + step])
+        }
+    }
+
+    func extractAudio() {
+        guard let l = layer, l.kind == .video else { return }
+        var a = l
+        a.id = UUID()
+        a.kind = .audio
+        a.name = l.name + " sound"
+        a.effects = []
+        a.wires = [Wire(from: Wire.source, to: Wire.output)]
+        a.cutout = nil
+        a.parent = nil
+        edit { p in
+            p.layers.insert(a, at: 0)
+            p[l.id]?[.volume] = Animated(0)
+        }
+        selection = a.id
+    }
+
+    func freeze() async {
+        guard let l = layer, l.kind == .video, let name = l.media, local >= 0, local < l.duration else { message = "Move the playhead over a video first."; return }
+        do {
+            let image = try await Self.still(name, l.sourceTime(local))
+            guard let data = UIImage(cgImage: image).pngData() else { return }
+            let temp = URL.temporaryDirectory.appending(path: UUID().uuidString + ".png")
+            try data.write(to: temp)
+            defer { try? FileManager.default.removeItem(at: temp) }
+            var f = Layer(name: "Freeze", kind: .image)
+            f.media = try Files.importMedia(temp)
+            f.duration = 1
+            f.props = l.props
+            f.shiftKeys(by: -local)
+            f.start = time
+            f.parent = l.parent
+            f.group = l.group
+            let t = time
+            edit { p in
+                let right = p.split(l.id, at: t)
+                // Make room so the clip continues after the held frame.
+                if let right { p.move(right, to: t + f.duration) }
+                p.layers.insert(f, at: (p.layers.firstIndex { $0.id == l.id } ?? 0) + 1)
+            }
+            selection = f.id
+        } catch { message = error.localizedDescription }
+    }
+
+    static func still(_ name: String, _ t: Double) async throws -> CGImage {
+        let g = AVAssetImageGenerator(asset: AVURLAsset(url: Files.media(name)))
+        g.appliesPreferredTrackTransform = true
+        g.requestedTimeToleranceBefore = .zero
+        g.requestedTimeToleranceAfter = .zero
+        return try await g.image(at: cm(t)).image
+    }
+
+    func findBeats() async {
+        guard let l = layer, l.hasSpeed, let name = l.media else { message = "Select a song or a clip with sound."; return }
+        busy = "Finding beats"
+        defer { busy = nil }
+        do {
+            let hits = try await Task.detached { try await Beats.find(in: Files.media(name)) }.value
+            var out: [Double] = []
+            for s in l.segments() { out += hits.filter { $0 >= s.source && $0 < s.source + s.length * s.rate }.map { l.start + s.local + ($0 - s.source) / s.rate } }
+            edit { $0.beats = out }
+            message = out.isEmpty ? "No clear beats found. Tap the marker button to add your own." : "\(out.count) beats marked"
+        } catch { message = error.localizedDescription }
+    }
+    func toggleBeat() {
+        let t = time, tol = tolerance
+        edit { p in if let i = p.beats.firstIndex(where: { abs($0 - t) <= tol }) { p.beats.remove(at: i) } else { p.beats = (p.beats + [t]).sorted() } }
+    }
+    func cutToBeats() {
+        guard let id = selection else { return }
+        var n = 0
+        edit { n = $0.splitAtBeats(id) }
+        message = n == 0 ? "No beat markers fall inside this layer." : "Split at \(n) beats"
+    }
+
+    func caption() async {
+        guard let l = layer else { return }
+        busy = "Listening on this device"
+        defer { busy = nil }
+        do {
+            let lines = try await Captions.make(for: l)
+            edit { p in
+                for line in lines {
+                    var t = Layer(name: line.text, kind: .text)
+                    t.text = line.text
+                    t.size = 84
+                    t.start = line.start
+                    t.duration = line.end - line.start
+                    t[.y] = Animated(p.canvas.height * 0.34)
+                    p.layers.append(t)
+                }
+            }
+            message = "Added \(lines.count) captions"
+        } catch { message = error.localizedDescription }
+    }
+
+    func saveFrame() async {
+        do {
+            let t = try await Timeline.build(project)
+            let g = AVAssetImageGenerator(asset: t.composition)
+            g.videoComposition = t.video(project, height: project.height, final: true)
+            g.requestedTimeToleranceBefore = .zero
+            g.requestedTimeToleranceAfter = .zero
+            let image = UIImage(cgImage: try await g.image(at: cm(time)).image)
+            try await Exporter.saveToPhotos { PHAssetChangeRequest.creationRequestForAsset(from: image) }
+            message = "Frame saved to Photos"
+        } catch { message = error.localizedDescription }
+    }
+
+    // MARK: Playback
+
+    private struct Timing: Equatable { var id: UUID; var a, b, c, d: Double; var media: String?; var slow: SlowMotion; var speed, volume: Animated }
+    private static func timing(_ p: Project) -> [Timing] {
+        [Timing(id: p.id, a: p.duration, b: 0, c: 0, d: 0, slow: .off, speed: Animated(1), volume: Animated(1))]
+            + p.layers.filter { $0.hasSpeed && !$0.hidden }.map {
+                Timing(id: $0.id, a: $0.start, b: $0.duration, c: $0.trim, d: $0.mediaFPS, media: $0.media, slow: $0.slowMotion, speed: $0[.speed], volume: $0[.volume])
+            }
+    }
+
+    private func refresh() {
+        if Self.timing(project) != built { rebuild() } else { redraw() }
+    }
+
+    /// Swapping the video composition redraws the paused frame without touching the decoders.
+    func redraw() {
+        guard let timeline, let item = player.currentItem else { return }
+        item.videoComposition = timeline.video(project, height: min(project.height, 540), final: !playing)
+    }
+
+    private func rebuild() {
+        building?.cancel()
+        loading = true
+        building = Task {
+            try? await Task.sleep(for: .milliseconds(built.isEmpty ? 0 : 120))   // let a drag settle
+            guard !Task.isCancelled else { return }
+            let snapshot = project
+            do {
+                let t = try await Timeline.build(snapshot)
+                guard !Task.isCancelled else { return }
+                let resume = playing
+                timeline = t
+                built = Self.timing(snapshot)
+                let item = AVPlayerItem(asset: t.composition)
+                item.videoComposition = t.video(project, height: min(project.height, 540), final: !resume)
+                item.audioMix = t.audioMix
+                item.audioTimePitchAlgorithm = .spectral
+                player.replaceCurrentItem(with: item)
+                seeking = false
+                await player.seek(to: cm(min(time, project.duration - project.frame)), toleranceBefore: .zero, toleranceAfter: .zero)
+                if resume { player.play() }
+            } catch { if !(error is CancellationError) { message = "Preview failed. \(error.localizedDescription)" } }
+            loading = false
+        }
+    }
+
+    private func tick(_ t: Double) {
+        guard playing, !seeking, t.isFinite else { return }
+        time = t
+        if t >= project.duration - project.frame { pause() }
+    }
+
+    func toggle() { playing ? pause() : play() }
+    func play() {
+        if time >= project.duration - project.frame * 1.5 { scrub(0) }
+        playing = true
+        redraw()
+        try? AVAudioSession.sharedInstance().setCategory(.playback)
+        try? AVAudioSession.sharedInstance().setActive(true)
+        player.play()
+    }
+    func pause() {
+        guard playing else { return }
+        playing = false
+        player.pause()
+        redraw()
+    }
+
+    /// Always stops playback first, so moving the timeline can never start sound.
+    func scrub(_ t: Double) {
+        pause()
+        time = min(max(t, 0), project.duration)
+        wanted = time
+        chase()
+    }
+    private func chase() {
+        guard !seeking, let t = wanted else { return }
+        wanted = nil
+        seeking = true
+        player.seek(to: cm(min(t, project.duration - project.frame)), toleranceBefore: .zero, toleranceAfter: .zero) { [weak self] _ in
+            Task { @MainActor in self?.seeking = false; self?.chase() }
+        }
+    }
+    func step(_ frames: Int) { scrub(((time * Double(project.fps)).rounded() + Double(frames)) / Double(project.fps)) }
+    func jumpKey(_ direction: Int) {
+        guard let l = layer else { return }
+        let keys = l.keyTimes.map { $0 + l.start }
+        if let t = direction > 0 ? keys.first(where: { $0 > time + tolerance }) : keys.last(where: { $0 < time - tolerance }) { scrub(t) }
+    }
+}

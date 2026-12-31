@@ -1,0 +1,218 @@
+import SwiftUI
+
+/// Mark, then Render. Nothing runs until Render is tapped, and Stop keeps every finished frame.
+struct CutoutScreen: View {
+    var model: EditorModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var job = CutoutJob()
+    @State private var frame = 0
+    @State private var picture: UIImage?
+    @State private var size = CGSize(width: 16, height: 9)
+    @State private var keep = true
+    @State private var radius = 0.03
+    @State private var stroke: [Cutout.Point] = []
+    @State private var confirmClear = false
+
+    private var layer: Layer { model.layer ?? Layer(name: "", kind: .image) }
+    private var cut: Cutout { layer.cutout ?? Cutout() }
+    private var range: ClosedRange<Int> {
+        guard layer.kind == .video else { return 0...0 }
+        let a = layer.sourceFrame(0)
+        return a...max(a, layer.sourceFrame(max(layer.duration - 0.001, 0)))
+    }
+    private var strokes: [Cutout.Stroke] { cut.marks.first { $0.frame == frame }?.strokes ?? [] }
+    private var running: Bool { job.state == .running }
+
+    var body: some View {
+        VStack(spacing: 10) {
+            HStack {
+                Button("Done") { job.pause(); model.redraw(); dismiss() }.buttonStyle(Chip())
+                Spacer()
+                Text("Cutout").font(.headline)
+                Spacer()
+                Toggle("On", isOn: Binding(get: { cut.enabled }, set: { v in change { $0.enabled = v } })).labelsHidden().tint(.coral).accessibilityLabel("Use cutout")
+            }
+            image
+            status
+            if range.count > 1 { frames }
+            brush
+            HStack {
+                if running {
+                    Button { job.pause() } label: { Label("Stop here", systemImage: "stop.fill").frame(maxWidth: .infinity) }.buttonStyle(Chip(on: true)).accessibilityIdentifier("stop")
+                } else {
+                    if range.count > 1 {
+                        Button { start(.backward) } label: { Label("Render back", systemImage: "backward.fill").frame(maxWidth: .infinity) }.buttonStyle(Chip()).accessibilityIdentifier("render back")
+                    }
+                    Button { start(.forward) } label: { Label(range.count > 1 && frame > range.lowerBound ? "Render from here" : "Render", systemImage: "play.fill").frame(maxWidth: .infinity) }
+                        .buttonStyle(Chip(on: true)).accessibilityIdentifier("render")
+                }
+            }
+            edge
+        }
+        .padding(14)
+        .background(Color.ink.ignoresSafeArea())
+        .foregroundStyle(.white)
+        .task {
+            job.show(layer)
+            frame = min(max(layer.kind == .video ? layer.sourceFrame(model.local) : 0, range.lowerBound), range.upperBound)
+        }
+        .task(id: Shown(frame: frame, cut: cut, ready: job.ready.contains(frame))) { await load() }
+        .onChange(of: job.frame) { _, f in if running { frame = f } }
+        .confirmationDialog("Remove this cutout and its rendered frames?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Remove cutout", role: .destructive) { clear() }
+        }
+    }
+
+    private struct Shown: Equatable { var frame: Int; var cut: Cutout; var ready: Bool }
+
+    private var image: some View {
+        GeometryReader { geo in
+            let s = min(geo.size.width / size.width, geo.size.height / size.height), w = size.width * s, h = size.height * s
+            ZStack {
+                if let picture { Image(uiImage: picture).resizable() } else { ProgressView() }
+                Canvas { ctx, box in
+                    for k in strokes + (stroke.isEmpty ? [] : [Cutout.Stroke(keep: keep, radius: radius, points: stroke)]) {
+                        let color = GraphicsContext.Shading.color((k.keep ? Color.lilac : .coral).opacity(0.6))
+                        if k.isTap, let p = k.points.first {
+                            ctx.stroke(Path(ellipseIn: CGRect(x: p.x * box.width - 11, y: p.y * box.height - 11, width: 22, height: 22)), with: color, lineWidth: 4)
+                        } else {
+                            var path = Path()
+                            path.addLines(k.points.map { CGPoint(x: $0.x * box.width, y: $0.y * box.height) })
+                            ctx.stroke(path, with: color, style: StrokeStyle(lineWidth: k.radius * 2 * box.width, lineCap: .round, lineJoin: .round))
+                        }
+                    }
+                }
+            }
+            .frame(width: w, height: h)
+            .contentShape(Rectangle())
+            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+                guard !running else { return }
+                stroke.append(.init(x: min(max(v.location.x / w, 0), 1), y: min(max(v.location.y / h, 0), 1)))
+            }.onEnded { _ in finishStroke() })
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .accessibilityLabel("Frame \(frame). Tap a subject to select it, or drag to paint.")
+        .accessibilityIdentifier("cutout image")
+    }
+
+    private var status: some View {
+        VStack(spacing: 3) {
+            let done = job.ready.filter(range.contains).count, all = range.count
+            Text(message(done, all)).font(.footnote).multilineTextAlignment(.center).foregroundStyle(failed ? Color.coral : .white)
+            Text("Tap a subject to \(keep ? "keep" : "drop") all of it. Drag to paint \(keep ? "parts back in" : "parts away").").font(.caption).foregroundStyle(.secondary)
+        }.accessibilityIdentifier("cutout status")
+    }
+    private var failed: Bool { if case .failed = job.state { true } else { false } }
+    private func message(_ done: Int, _ all: Int) -> String {
+        switch job.state {
+        case .running:
+            let left = job.perFrame.map { " · " + Exporter.clock($0 * Double(max(all - done, 1))) } ?? ""
+            return "Rendering frame \(job.frame - range.lowerBound + 1) of \(all)\(left)"
+        case .paused(let f): return "Stopped at frame \(f - range.lowerBound + 1). \(done) of \(all) are kept. Fix this frame, then render from here."
+        case .failed(let why): return "Stopped: \(why) Finished frames are kept."
+        case .done, .idle: return done == 0 ? "Nothing rendered yet" : done >= all ? "All \(all) frames rendered" : "\(done) of \(all) frames rendered"
+        }
+    }
+
+    private var frames: some View {
+        VStack(spacing: 2) {
+            Canvas { ctx, box in
+                let n = Double(range.count)
+                ctx.fill(Path(CGRect(origin: .zero, size: box)), with: .color(.raised))
+                for f in job.ready where range.contains(f) { ctx.fill(Path(CGRect(x: Double(f - range.lowerBound) / n * box.width, y: 0, width: max(box.width / n, 1) + 0.5, height: box.height)), with: .color(.lilac)) }
+                for m in cut.marks where range.contains(m.frame) { ctx.fill(Path(CGRect(x: Double(m.frame - range.lowerBound) / n * box.width - 1, y: 0, width: 3, height: box.height)), with: .color(.coral)) }
+            }.frame(height: 8).clipShape(Capsule()).accessibilityHidden(true)
+            HStack {
+                IconButton(symbol: "chevron.left", label: "Previous frame") { frame = max(frame - 1, range.lowerBound) }
+                Slider(value: Binding(get: { Double(frame) }, set: { frame = Int($0.rounded()) }), in: Double(range.lowerBound)...Double(range.upperBound), step: 1).accessibilityLabel("Frame")
+                IconButton(symbol: "chevron.right", label: "Next frame") { frame = min(frame + 1, range.upperBound) }
+            }
+        }.disabled(running)
+    }
+
+    private var brush: some View {
+        HStack(spacing: 8) {
+            Button("Keep") { keep = true }.buttonStyle(Chip(on: keep))
+            Button("Remove") { keep = false }.buttonStyle(Chip(on: !keep))
+            Slider(value: $radius, in: 0.005...0.12).accessibilityLabel("Brush size")
+            IconButton(symbol: "arrow.uturn.backward", label: "Undo stroke") {
+                change { c in
+                    guard let i = c.marks.firstIndex(where: { $0.frame == frame }) else { return }
+                    c.marks[i].strokes.removeLast()
+                    if c.marks[i].strokes.isEmpty { c.marks.remove(at: i) }
+                }
+            }.disabled(strokes.isEmpty)
+            IconButton(symbol: "trash", label: "Remove cutout") { confirmClear = true }.disabled(layer.cutout == nil)
+        }.disabled(running)
+    }
+
+    private var edge: some View {
+        VStack(spacing: 0) {
+            slider("Soften", cut.feather, 0...20) { v in change("feather") { $0.feather = v } }
+            slider("Grow", cut.grow, -20...20) { v in change("grow") { $0.grow = v } }
+        }
+    }
+    private func slider(_ t: String, _ v: Double, _ r: ClosedRange<Double>, _ set: @escaping (Double) -> Void) -> some View {
+        HStack { Text(t).font(.footnote).frame(width: 60, alignment: .leading); Slider(value: Binding(get: { v }, set: set), in: r).accessibilityLabel(t); Text(String(format: "%.1f", v)).font(.footnote.monospacedDigit()).frame(width: 40) }
+    }
+
+    private func change(_ tag: String? = nil, _ body: (inout Cutout) -> Void) {
+        var c = cut
+        body(&c)
+        model.editLayer(tag.map { "cut" + $0 }) { $0.cutout = c }
+    }
+
+    private func finishStroke() {
+        guard !stroke.isEmpty, !running else { stroke = []; return }
+        var s = Cutout.Stroke(keep: keep, radius: radius, points: stroke)
+        // A tap wobbles by a few points; store one so it reads as a tap.
+        if s.isTap { s.points = [s.points[0]] }
+        stroke = []
+        change { c in
+            if let i = c.marks.firstIndex(where: { $0.frame == frame }) { c.marks[i].strokes.append(s) }
+            else { c.marks = (c.marks + [.init(frame: frame, strokes: [s])]).sorted { $0.frame < $1.frame } }
+        }
+    }
+
+    private func start(_ d: CutoutJob.Direction) {
+        if layer.cutout == nil { change { _ in } }
+        job.render(layer, from: frame, d)
+    }
+
+    private func clear() {
+        let id = cut.id
+        let shared = model.project.layers.contains { $0.id != layer.id && $0.cutout?.id == id }
+        model.editLayer { $0.cutout = nil }
+        // Undo can bring the cutout back, so its frames stay until the next launch tidies up.
+        if !shared { job.show(layer) }
+    }
+
+    private func load() async {
+        guard let name = layer.media else { return }
+        let l = layer, f = frame
+        do {
+            let source: CIImage
+            if l.kind == .image {
+                guard let i = CIImage(contentsOf: Files.media(name), options: [.applyOrientationProperty: true]) else { return }
+                source = i
+            } else {
+                source = CIImage(cgImage: try await EditorModel.still(name, (Double(f) + 0.25) / l.mediaFPS))
+            }
+            guard !Task.isCancelled else { return }
+            picture = await Task.detached { Self.show(source, l, f) }.value
+            size = source.extent.size
+        } catch { if !(error is CancellationError), !Task.isCancelled { model.message = error.localizedDescription } }
+    }
+
+    /// The subject at full brightness, everything the cutout drops dimmed.
+    nonisolated private static func show(_ source: CIImage, _ l: Layer, _ frame: Int) -> UIImage? {
+        let s = min(1000 / source.extent.width, 1), image = source.transformed(by: CGAffineTransform(scaleX: s, y: s))
+        var out = image
+        if let c = l.cutout, let m = MatteStore(c.id).load(frame) {
+            let mask = m.transformed(by: CGAffineTransform(scaleX: image.extent.width / m.extent.width, y: image.extent.height / m.extent.height))
+            let dim = image.applyingFilter("CIColorControls", parameters: ["inputSaturation": 0.15, "inputBrightness": -0.35])
+            out = image.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: dim, kCIInputMaskImageKey: mask])
+        }
+        return Renderer.shared.context.createCGImage(out, from: image.extent).map(UIImage.init)
+    }
+}
