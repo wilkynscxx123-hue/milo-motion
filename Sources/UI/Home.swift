@@ -107,12 +107,12 @@ struct HomeView: View {
             }.padding(.horizontal, Gap.two).padding(.top, Gap.one).padding(.bottom, Gap.two)
         }
         .scrollDismissesKeyboard(.immediately)
-        .background(Color.ink.ignoresSafeArea())
+        .background(Backdrop(still: social || creating || storage))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             (wide ? AnyLayout(HStackLayout(spacing: Gap.two)) : AnyLayout(VStackLayout(spacing: Gap.one))) {
                 Button { creating = true } label: { Text("New project") }.buttonStyle(BigButton()).accessibilityIdentifier("New project")
                 SearchField(prompt: "Search projects", text: $search)
-            }.padding(.horizontal, Gap.two).padding(.top, Gap.one).padding(.bottom, Gap.two).background(Color.ink.ignoresSafeArea(edges: .bottom)).hairline(.top)
+            }.padding(.horizontal, Gap.two).padding(.top, Gap.one).padding(.bottom, Gap.two).bar()
         }
         .sheet(isPresented: $creating) { NewProjectSheet { p in attempt { try library.create(p); open(p) } }.preferredColorScheme(.dark) }
         .sheet(isPresented: $storage) { DriveSheet(drive: drive, library: library).preferredColorScheme(.dark) }

@@ -40,13 +40,13 @@ struct CommunityView: View {
 
 extension View {
     func screen(_ title: String) -> some View {
-        frame(maxWidth: 680, maxHeight: .infinity).frame(maxWidth: .infinity).background(Color.ink.ignoresSafeArea())
+        frame(maxWidth: 680, maxHeight: .infinity).frame(maxWidth: .infinity).background(Backdrop())
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbarBackground(Color.ink, for: .navigationBar)
             .toolbar { ToolbarItem(placement: .principal) { Text(title).font(.sheetTitle).foregroundStyle(Color.paper).accessibilityAddTraits(.isHeader) } }
     }
     func notices(_ community: Community) -> some View { modifier(Notices(community: community)) }
     func dock<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        let inside = content().padding(.horizontal, Gap.two).padding(.vertical, Gap.one).background(Color.ink.ignoresSafeArea(edges: .bottom)).hairline(.top)
+        let inside = content().padding(.horizontal, Gap.two).padding(.vertical, Gap.one).bar()
         return safeAreaInset(edge: .bottom, spacing: 0) { inside }
     }
 }

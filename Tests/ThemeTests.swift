@@ -20,6 +20,19 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(Fader.moved(3, by: 0.26, in: 0...10, step: 1), 6)
     }
 
+    func testFloatingLightsStayAroundTheScreenAndMoveSlowly() {
+        XCTAssertGreaterThan(Mote.all.count, 40)
+        let now = Date().timeIntervalSinceReferenceDate
+        for m in Mote.all {
+            for s in stride(from: 0.0, to: 600, by: 7) {
+                let a = m.place(now + s), b = m.place(now + s + 1 / 30)
+                XCTAssertTrue((-0.1...1.1).contains(a.x) && (-0.1...1.1).contains(a.y))
+                XCTAssertTrue(abs(a.y - b.y) < 0.002 || abs(a.y - b.y) > 1.1, "drifts, or comes back in from below")
+                XCTAssertTrue((0...0.7).contains(m.light(now + s)), "never bright enough to fight with text")
+            }
+        }
+    }
+
     func testNumbersSayOnlyWhatMatters() {
         for (v, s) in [(0, "0"), (-0.001, "0"), (100, "100"), (300, "300"), (0.25, "0.25"), (0.5, "0.5"), (12.5, "12.5"), (-7, "-7"), (10, "10"), (99.96, "100"), (1200.4, "1200")] as [(Double, String)] { XCTAssertEqual(short(v), s) }
     }
