@@ -13,7 +13,11 @@ enum Files {
     static var projects: URL { root.appending(path: "Projects") }
     static var unsaved: URL { root.appending(path: "Unsaved") }
     static var mattes: URL { root.appending(path: "Mattes") }
-    static func media(_ name: String) -> URL { root.appending(path: "Media").appending(path: name) }
+    /// Names come from project files, so nothing in one may point outside the media folder.
+    static func media(_ name: String) -> URL {
+        let last = (name as NSString).lastPathComponent
+        return root.appending(path: "Media").appending(path: last.isEmpty || last.hasPrefix(".") || last == "/" ? "missing" : last)
+    }
 
     /// Copies a file in under its content hash, so the same clip is stored once and matches across devices.
     static func importMedia(_ url: URL) throws -> String {

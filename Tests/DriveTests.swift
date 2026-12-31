@@ -12,8 +12,9 @@ final class FakeDrive: URLProtocol {
     nonisolated(unsafe) static var failures: [Int] = []
     nonisolated(unsafe) static var refuseRefresh = false
     nonisolated(unsafe) static var offline = false
+    nonisolated(unsafe) static var slowRefresh = false
 
-    static func reset() { items = [:]; uploads = [:]; log = []; valid = "good"; refreshes = 0; failures = []; refuseRefresh = false; offline = false }
+    static func reset() { items = [:]; uploads = [:]; log = []; valid = "good"; refreshes = 0; failures = []; refuseRefresh = false; offline = false; slowRefresh = false }
     static var session: URLSession { let c = URLSessionConfiguration.ephemeral; c.protocolClasses = [FakeDrive.self]; c.httpMaximumConnectionsPerHost = 1; return URLSession(configuration: c) }
     override class func canInit(with request: URLRequest) -> Bool { true }
     override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
@@ -41,6 +42,7 @@ final class FakeDrive: URLProtocol {
         Self.log.append("\(method) \(url.path)")
         if url.host == "oauth2.googleapis.com" {
             Self.refreshes += 1
+            if Self.slowRefresh { Thread.sleep(forTimeInterval: 0.4) }
             if Self.refuseRefresh { return (400, [:], json(["error": "invalid_grant"])) }
             Self.valid = "fresh\(Self.refreshes)"
             return (200, [:], json(["access_token": Self.valid, "expires_in": 3600]))
@@ -113,6 +115,30 @@ final class FakeDrive: URLProtocol {
         await s.sync()
         XCTAssertFalse(s.connected); XCTAssertEqual(s.state, .failed(DriveError.signedOut.localizedDescription))
         XCTAssertEqual(lib.projects.count, 1)
+    }
+
+    func testDisconnectingDuringARenewalStaysDisconnected() async throws {
+        final class Box: @unchecked Sendable { var kept: DriveToken?; var saves = 0 }
+        let box = Box(), token = DriveToken(access: "stale", refresh: "r", expires: Date().addingTimeInterval(999))
+        box.kept = token
+        FakeDrive.slowRefresh = true
+        let c = DriveClient(clientID: "test", token: token, session: FakeDrive.session, pause: 0.01) { box.kept = $0; box.saves += 1 }
+        let s = sync(try library(), c), running = Task { await s.sync() }
+        for _ in 0..<200 where FakeDrive.refreshes == 0 { try await Task.sleep(for: .milliseconds(10)) }
+        XCTAssertEqual(FakeDrive.refreshes, 1)
+        s.disconnect()
+        await running.value
+        XCTAssertNil(box.kept, "the renewed sign-in must not come back"); XCTAssertEqual(box.saves, 1)
+        XCTAssertEqual(s.state, .off); XCTAssertFalse(s.connected)
+    }
+
+    func testMediaNamesCannotLeaveTheirFolder() {
+        let home = Files.media("clip.mov").deletingLastPathComponent().standardizedFileURL.path
+        for bad in ["../Projects/x.json", "../../secret", "/etc/hosts", "..", ".", "", "/", ".hidden", "a/../../b"] {
+            let u = Files.media(bad).standardizedFileURL
+            XCTAssertEqual(u.deletingLastPathComponent().path, home, bad); XCTAssertFalse(u.lastPathComponent.hasPrefix("."), bad)
+        }
+        XCTAssertEqual(Files.media("ab12.mov").lastPathComponent, "ab12.mov")
     }
 
     func testBusyServerIsRetried() async throws {

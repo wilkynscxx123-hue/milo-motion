@@ -10,7 +10,7 @@ jobs:
       fail-fast: false
       matrix: { part: [ipa, tests, ui1, ui2, ui3, ui4] }
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Set up
         run: |
           brew install xcodegen
@@ -48,6 +48,6 @@ jobs:
         run: |
           mkdir -p out && cp log.txt out/ || true
           [ -d out.xcresult ] && xcrun xcresulttool export attachments --path out.xcresult --output-path out/shots || true
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
         with: { name: "${{ matrix.part }}", path: out, retention-days: 14 }

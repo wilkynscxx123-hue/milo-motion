@@ -21,7 +21,7 @@ final class Community {
         if client == nil, ProcessInfo.processInfo.arguments.contains("-demo") { self.client = FakeCommunity.client(); return }
         #endif
         // This key is made to be public. The rules in supabase/migrations decide what each person may do.
-        self.client = client ?? CommunityClient(base: URL(string: "https://jwwnljprchezrigsnmjj.supabase.co")!, key: "sb_publishable_G2RQvL0oJ_ncE2-_j11yUA_Dv03hxSa", session: Keychain.load("milo.community")) { Keychain.save("milo.community", $0) }
+        self.client = client ?? CommunityClient(base: URL(string: "https://jwwnljprchezrigsnmjj.supabase.co")!, key: "sb_publishable_G2RQvL0oJ_ncE2-_j11yUA_Dv03hxSa", session: Keychain.load("milo.community"), net: .unsaved) { Keychain.save("milo.community", $0) }
     }
 
     var canWrite: Bool { me?.banned == false }
@@ -51,7 +51,7 @@ final class Community {
     }
     func signOut() async { await client.signOut(); leave() }
     func deleteAccount() async { if await attempt({ try await client.deleteAccount() }) { leave(); notice = "Your account and posts are deleted." } }
-    private func leave() { me = nil; posts = [:]; stage = .signedOut }
+    private func leave() { me = nil; posts = [:]; stage = .signedOut; URLCache.shared.removeAllCachedResponses() }
 
     /// Runs something that can fail and says so in words. True when it worked.
     @discardableResult

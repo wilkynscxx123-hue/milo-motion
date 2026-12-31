@@ -14,7 +14,7 @@ enum CommunityError: LocalizedError, Equatable {
         case .weakPassword: "Pick a longer password, at least 8 characters."
         case .confirmEmail: "Open the link we sent to your email, then sign in."
         case .handleTaken: "That username is taken."
-        case .refused: "You can't do that. The post may be gone, or your account may be suspended."
+        case .refused: "You can't do that. The post may be gone, your account may be suspended, or you have shared a lot today."
         case .tooBig: "That file is over 50 MB. Try a shorter clip."
         case .server(let code, let text): text.isEmpty ? "The community server had a problem (\(code)). Try again." : text
         }
@@ -92,12 +92,13 @@ actor CommunityClient {
                 defer { renewing = nil }
                 do {
                     let fresh = try await grant("auth/v1/token", ["grant_type": "refresh_token"], ["refresh_token": session.refresh])
+                    guard self.session == session else { throw CommunityError.signedOut }   // signed out meanwhile
                     set(fresh)
                     return fresh
                 } catch let e as CommunityError {
                     if case .offline = e { throw e }
                     if case .server(let code, _) = e, code == 429 || code >= 500 { throw e }
-                    set(nil)
+                    if self.session == session { set(nil) }
                     throw CommunityError.signedOut
                 }
             }

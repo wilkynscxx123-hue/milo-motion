@@ -101,8 +101,17 @@ struct LiveCheck {
         await refused("banning without being a moderator") { try await bob.ban(annID, true) }
         await refused("changing a post") { try await bob.call("PATCH", "rest/v1/posts", ["id": "eq.\(first)"], json: ["body": "changed"]) }
         await refused("using someone else's file") { try await bob.call("POST", "rest/v1/posts", json: ["body": "x", "media": shot.media!, "media_type": "image"]) }
-        await refused("uploading into someone else's folder") { try await bob.upload("\(annID)/evil.jpg", jpeg, "image/jpeg") }
-        await refused("uploading a web page") { try await bob.upload("\(bobID)/page.html", Data("<script>".utf8), "text/html") }
+        await refused("uploading into someone else's folder") { try await bob.upload("\(annID)/\(new()).jpg", jpeg, "image/jpeg") }
+        await refused("reaching someone else's file through a path") { try await bob.call("POST", "rest/v1/posts", json: ["body": "x", "media": "\(bobID)/../\(shot.media!)", "media_type": "image"]) }
+        await refused("uploading under an odd name") { try await bob.upload("\(bobID)/note.jpg", jpeg, "image/jpeg") }
+        await refused("an official-sounding username") { try await copy.makeProfile(handle: "milo_support", name: "Copy") }
+        await refused("a name that flips direction") { try await copy.makeProfile(handle: "copy", name: "Ann\u{202E}nimda") }
+        try await copy.makeProfile(handle: "copy", name: "Zoë 👩‍🎨")
+        check("ordinary names still work", try await copy.myself()?.name == "Zoë 👩‍🎨")
+        try await expired.like(first, true); try await expired.follow(modID, true)
+        let likes = try await bob.call("GET", "rest/v1/likes"), follows = try await copy.call("GET", "rest/v1/follows"), total = try await bob.post(first)!.likes, fans = try await bob.person(modID)!.followers
+        check("who liked and who follows whom is private, totals are not", String(decoding: likes, as: UTF8.self) == "[]" && String(decoding: follows, as: UTF8.self) == "[]" && total == 1 && fans == 1)
+        await refused("uploading a web page") { try await bob.upload("\(bobID)/\(new()).jpg", Data("<script>".utf8), "text/html") }
         _ = try? await bob.call("DELETE", "rest/v1/posts", ["id": "eq.\(first)"])
         _ = try? await bob.call("DELETE", "storage/v1/object/media", json: ["prefixes": [shot.media!]])
         _ = try? await bob.call("PATCH", "rest/v1/profiles", ["id": "eq.\(annID)"], json: ["name": "Hacked"])
@@ -132,13 +141,20 @@ struct LiveCheck {
         let hidden = try await bob.posts(.everyone)
         check("a ban hides the person's posts", hidden.isEmpty)
         await refused("posting while banned") { try await expired.publish(id: new(), body: "still here", replyTo: nil, attachment: nil) }
-        await refused("uploading while banned") { try await expired.upload("\(annID)/late.jpg", jpeg, "image/jpeg") }
+        await refused("uploading while banned") { try await expired.upload("\(annID)/\(new()).jpg", jpeg, "image/jpeg") }
         try await mod.ban(annID, false)
         try await mod.delete(shot)
         let gone = try await expired.post(picture), file = try await fetch(bob.link(shot.media!)).1
         check("a moderator can remove a post and its file", gone == nil && file >= 400)
 
         // Flooding, then leaving
+        try sql("insert into public.posts (author, body, created_at) select '\(modID)', 'old ' || n, now() - interval '1 day' from generate_series(1, 25) n")
+        var told = 0
+        for p in try await bob.posts(.person(modID)) { do { try await bob.report(p.id, "Spam"); told += 1 } catch { break } }
+        check("report flooding is stopped", told > 5 && told <= 20)
+        let day = (0..<60).map { _ in "('media', '\(bobID)/\(new()).jpg')" }.joined(separator: ",")
+        try sql("insert into storage.objects (bucket_id, name) values \(day)")
+        await refused("uploading more than a day's worth") { try await bob.upload("\(bobID)/\(new()).jpg", jpeg, "image/jpeg") }
         var sent = 0
         for _ in 0..<14 { do { try await bob.publish(id: new(), body: "flood", replyTo: nil, attachment: nil); sent += 1 } catch { break } }
         check("flooding is stopped", sent < 11)

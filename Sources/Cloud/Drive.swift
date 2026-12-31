@@ -38,6 +38,11 @@ enum Keychain {
     }
 }
 
+extension URLSession {
+    /// Keeps nothing on disk. The shared session writes answers, and the sign-in sent with them, to an unencrypted cache.
+    static let unsaved = URLSession(configuration: .ephemeral)
+}
+
 /// Talks to Google: signs requests, renews the token once for everyone who is waiting, retries what is worth retrying.
 actor DriveClient {
     struct File: Codable, Equatable {
@@ -62,7 +67,10 @@ actor DriveClient {
         self.store = store
     }
 
-    private func set(_ t: DriveToken?) { token = t; store(t) }
+    private var closed = false
+    private func set(_ t: DriveToken?) { if !closed { token = t; store(t) } }
+    /// Forgets the sign-in for good, even if a renewal is still on its way.
+    func close() { set(nil); closed = true }
 
     // MARK: Token
 
@@ -96,6 +104,7 @@ actor DriveClient {
         let job = renewing!
         defer { renewing = nil }
         let fresh = try await job.value
+        if closed { throw DriveError.notConnected }
         set(fresh)
         return fresh.access
     }
@@ -257,7 +266,7 @@ final class DriveSync {
         clientID = UserDefaults.standard.string(forKey: "drive.client") ?? ""
         links = UserDefaults.standard.data(forKey: linksKey).flatMap { try? JSONDecoder().decode([UUID: Link].self, from: $0) } ?? [:]
         trash = UserDefaults.standard.stringArray(forKey: "drive.trash") ?? []
-        if let client { use(client) } else if !clientID.isEmpty, let token: DriveToken = Keychain.load("milo.drive") { use(DriveClient(clientID: clientID, token: token) { Keychain.save("milo.drive", $0) }) }
+        if let client { use(client) } else if !clientID.isEmpty, let token: DriveToken = Keychain.load("milo.drive") { use(DriveClient(clientID: clientID, token: token, session: .unsaved) { Keychain.save("milo.drive", $0) }) }
         monitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
             Task { @MainActor in if online, self?.state == .offline { await self?.sync() } }
@@ -287,7 +296,7 @@ final class DriveSync {
             let items = URLComponents(url: reply, resolvingAgainstBaseURL: false)?.queryItems ?? []
             func item(_ n: String) -> String? { items.first { $0.name == n }?.value }
             guard item("state") == check, let code = item("code") else { throw DriveError.cancelled }
-            let c = DriveClient(clientID: id, token: nil) { Keychain.save("milo.drive", $0) }
+            let c = DriveClient(clientID: id, token: nil, session: .unsaved) { Keychain.save("milo.drive", $0) }
             try await c.exchange(code: code, verifier: verifier, redirect: redirect)
             use(c)
             await sync()
@@ -297,6 +306,7 @@ final class DriveSync {
     /// Leaves every file where it is, on both sides.
     func disconnect() {
         Keychain.save("milo.drive", nil as DriveToken?)
+        if let client { Task { await client.close() } }
         client = nil
         connected = false
         state = .off
@@ -328,9 +338,11 @@ final class DriveSync {
         state = .syncing("Checking Drive")
         do {
             repeat { again = false; try await pass(client) } while again
+            guard self.client === client else { return }   // disconnected meanwhile
             state = .idle
             lastSync = Date()
             library.retryUnsaved()
+        } catch where self.client !== client {   // disconnected meanwhile
         } catch DriveError.offline { state = .offline
         } catch DriveError.signedOut {
             self.client = nil
