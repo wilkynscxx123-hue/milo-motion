@@ -10,6 +10,12 @@ final class Thumbs {
 
     func image(_ id: UUID) -> UIImage? { images[id] }
 
+    /// The pictures belong to the projects, so they leave with them.
+    func clear() {
+        images = [:]
+        for f in (try? FileManager.default.contentsOfDirectory(at: .cachesDirectory, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent.hasPrefix("thumb-") { try? FileManager.default.removeItem(at: f) }
+    }
+
     func load(_ p: Project) async {
         guard images[p.id] == nil else { return }
         if let saved = UIImage(contentsOfFile: Self.file(p.id).path) { images[p.id] = saved } else { await draw(p) }
@@ -92,9 +98,15 @@ struct HomeView: View {
                     Text("Milo Motion").font(.screen).tracking(-0.4).foregroundStyle(Color.paper).accessibilityAddTraits(.isHeader)
                     Spacer()
                     round("bubble.left.and.bubble.right", "Community") { social = true }.accessibilityIdentifier("Community")
-                    round(driveSymbol, "Storage and Google Drive") { storage = true }.accessibilityIdentifier("Storage")
+                    round(driveSymbol, "Account and storage") { storage = true }.accessibilityIdentifier("Storage")
                 }
                 if library.unreadable > 0 { Label("\(library.unreadable) project file could not be read. It was left untouched.", systemImage: "exclamationmark.triangle").font(.note).foregroundStyle(Color.danger) }
+                if drive.account != nil, !drive.connected {
+                    HStack(spacing: Gap.two) {
+                        Text("Your Google sign-in ran out. New edits are only on this device.").font(.note).foregroundStyle(Color.sand).frame(maxWidth: .infinity, alignment: .leading)
+                        Button("Sign in") { Task { await drive.signIn() } }.buttonStyle(Chip(on: true, height: 40))
+                    }
+                }
                 if let latest { resume(latest).arrive(place(1)) }
                 HStack(spacing: Gap.one) {
                     Tabs(items: Shelf.allCases, selection: $shelf) { $0.rawValue }
@@ -115,12 +127,12 @@ struct HomeView: View {
             }.padding(.horizontal, Gap.two).padding(.top, Gap.one).padding(.bottom, Gap.two).bar()
         }
         .sheet(isPresented: $creating) { NewProjectSheet { p in attempt { try library.create(p); open(p) } }.preferredColorScheme(.dark) }
-        .sheet(isPresented: $storage) { DriveSheet(drive: drive, library: library).preferredColorScheme(.dark) }
-        .fullScreenCover(isPresented: $social) { CommunityView(community: community).preferredColorScheme(.dark).tint(.accent) }
+        .sheet(isPresented: $storage) { AccountSheet(drive: drive, library: library, community: community).preferredColorScheme(.dark) }
+        .fullScreenCover(isPresented: $social) { CommunityView(community: community, drive: drive).preferredColorScheme(.dark).tint(.accent) }
         .alert("Delete “\(doomed?.name ?? "")”?", isPresented: Binding(get: { doomed != nil }, set: { if !$0 { doomed = nil } }), presenting: doomed) { p in
             Button("Delete", role: .destructive) { drive.delete(p) }
             Button("Cancel", role: .cancel) {}
-        } message: { p in Text(library.inDrive.contains(p.id) ? "It is removed from this device and moved to the trash in Google Drive." : "This cannot be undone.") }
+        } message: { p in Text(library.inDrive.contains(p.id) ? "It is removed from this device and moved to the trash in your Google Drive." : "This cannot be undone.") }
         .alert("New folder", isPresented: Binding(get: { filing != nil }, set: { if !$0 { filing = nil } }), presenting: filing) { p in
             TextField("Folder name", text: $folderName)
             Button("Move") { let n = folderName.trimmingCharacters(in: .whitespaces); if !n.isEmpty { file(p, n) } }
@@ -167,7 +179,9 @@ struct HomeView: View {
                 }
             }
         }
-        if library.projects.isEmpty {
+        if library.projects.isEmpty, case .syncing = drive.state {
+            Blank("Getting your projects", symbol: "icloud.and.arrow.down", hint: "They appear here as they arrive from your account.", inset: 0)
+        } else if library.projects.isEmpty {
             Blank("Make something move", symbol: "film", hint: "Tap New project to start.", inset: 0)
         } else if shown.isEmpty, latest == nil {
             Blank("Nothing here", symbol: "folder", hint: "Try another folder or search.", inset: 0)
@@ -261,6 +275,6 @@ struct HomeView: View {
     }
     private func attempt(_ f: () throws -> Void) { do { try f() } catch { problem = error.localizedDescription } }
     private var driveSymbol: String {
-        switch drive.state { case .off: "externaldrive"; case .failed: "exclamationmark.icloud"; case .offline: "icloud.slash"; case .syncing: "arrow.triangle.2.circlepath.icloud"; case .idle: "checkmark.icloud" }
+        switch drive.state { case .off: "person.crop.circle"; case .failed: "exclamationmark.icloud"; case .offline: "icloud.slash"; case .syncing: "arrow.triangle.2.circlepath.icloud"; case .idle: "checkmark.icloud" }
     }
 }

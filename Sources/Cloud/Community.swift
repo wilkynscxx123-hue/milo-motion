@@ -36,9 +36,8 @@ final class Community {
         catch CommunityError.signedOut { leave() }
         catch { stage = .unreachable(error.localizedDescription) }
     }
-    func enter(email: String, password: String, new: Bool) async {
-        let email = email.trimmingCharacters(in: .whitespacesAndNewlines)
-        if await attempt({ new ? try await client.signUp(email: email, password: password) : try await client.signIn(email: email, password: password) }) { await open() }
+    func enter(_ who: @MainActor () async throws -> Google.Identity) async {
+        if await attempt({ let g = try await who(); try await client.signIn(google: g.token, nonce: g.nonce) }) { await open() }
     }
     func join(handle: String, name: String) async {
         if await attempt({ try await client.makeProfile(handle: handle, name: name) }) { await open() }
@@ -50,14 +49,14 @@ final class Community {
         return true
     }
     func signOut() async { await client.signOut(); leave() }
-    func deleteAccount() async { if await attempt({ try await client.deleteAccount() }) { leave(); notice = "Your account and posts are deleted." } }
+    func deleteAccount() async { if await attempt({ try await client.deleteAccount() }) { leave(); notice = "Your community account and posts are deleted." } }
     private func leave() { me = nil; posts = [:]; stage = .signedOut; URLCache.shared.removeAllCachedResponses() }
 
     /// Runs something that can fail and says so in words. True when it worked.
     @discardableResult
     func attempt(_ f: @MainActor () async throws -> Void) async -> Bool {
         do { try await f(); return true } catch {
-            if Self.stopped(error) { return false }
+            if Self.stopped(error) || error as? DriveError == .cancelled { return false }
             if error as? CommunityError == .signedOut { leave() }
             notice = error.localizedDescription
             return false

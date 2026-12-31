@@ -1,88 +1,8 @@
 import XCTest
 @testable import MiloMotion
 
-/// A small in-memory Drive.
-final class FakeDrive: URLProtocol {
-    struct Item { var id, name: String; var props: [String: String]; var data: Data; var md5: String { "\(data.hashValue)" } }
-    nonisolated(unsafe) static var items: [String: Item] = [:]
-    nonisolated(unsafe) static var uploads: [String: (id: String?, meta: [String: Any], data: Data)] = [:]
-    nonisolated(unsafe) static var log: [String] = []
-    nonisolated(unsafe) static var valid = "good"
-    nonisolated(unsafe) static var refreshes = 0
-    nonisolated(unsafe) static var failures: [Int] = []
-    nonisolated(unsafe) static var refuseRefresh = false
-    nonisolated(unsafe) static var offline = false
-    nonisolated(unsafe) static var slowRefresh = false
-
-    static func reset() { items = [:]; uploads = [:]; log = []; valid = "good"; refreshes = 0; failures = []; refuseRefresh = false; offline = false; slowRefresh = false }
-    static var session: URLSession { let c = URLSessionConfiguration.ephemeral; c.protocolClasses = [FakeDrive.self]; c.httpMaximumConnectionsPerHost = 1; return URLSession(configuration: c) }
-    override class func canInit(with request: URLRequest) -> Bool { true }
-    override class func canonicalRequest(for request: URLRequest) -> URLRequest { request }
-    override func stopLoading() {}
-
-    override func startLoading() {
-        if Self.offline { client?.urlProtocol(self, didFailWithError: URLError(.notConnectedToInternet)); return }
-        let (code, headers, body) = answer()
-        client?.urlProtocol(self, didReceive: HTTPURLResponse(url: request.url!, statusCode: code, httpVersion: nil, headerFields: headers)!, cacheStoragePolicy: .notAllowed)
-        client?.urlProtocol(self, didLoad: body)
-        client?.urlProtocolDidFinishLoading(self)
-    }
-    private func json(_ o: Any) -> Data { try! JSONSerialization.data(withJSONObject: o) }
-    private func show(_ i: Item) -> [String: Any] { ["id": i.id, "name": i.name, "md5Checksum": i.md5, "appProperties": i.props] }
-    private var sent: Data {
-        guard let s = request.httpBodyStream else { return request.httpBody ?? Data() }
-        s.open(); defer { s.close() }
-        var d = Data(), b = [UInt8](repeating: 0, count: 65536)
-        while true { let n = s.read(&b, maxLength: b.count); if n <= 0 { break }; d.append(contentsOf: b[0..<n]) }
-        return d
-    }
-
-    private func answer() -> (Int, [String: String], Data) {
-        let url = request.url!, method = request.httpMethod!, last = url.lastPathComponent
-        Self.log.append("\(method) \(url.path)")
-        if url.host == "oauth2.googleapis.com" {
-            Self.refreshes += 1
-            if Self.slowRefresh { Thread.sleep(forTimeInterval: 0.4) }
-            if Self.refuseRefresh { return (400, [:], json(["error": "invalid_grant"])) }
-            Self.valid = "fresh\(Self.refreshes)"
-            return (200, [:], json(["access_token": Self.valid, "expires_in": 3600]))
-        }
-        guard request.value(forHTTPHeaderField: "Authorization") == "Bearer \(Self.valid)" else { return (401, [:], Data()) }
-        if !Self.failures.isEmpty { return (Self.failures.removeFirst(), [:], json(["error": ["message": "busy"]])) }
-        if url.host == "upload.test" {
-            var u = Self.uploads[last]!
-            u.data += sent
-            Self.uploads[last] = u
-            let total = Int(request.value(forHTTPHeaderField: "Content-Range")!.split(separator: "/").last!)!
-            if u.data.count < total { return (308, ["Range": "bytes=0-\(u.data.count - 1)"], Data()) }
-            let id = u.id ?? UUID().uuidString, i = Item(id: id, name: u.meta["name"] as! String, props: u.meta["appProperties"] as! [String: String], data: u.data)
-            Self.items[id] = i
-            return (200, [:], json(show(i)))
-        }
-        if url.path.hasPrefix("/upload") {
-            let key = UUID().uuidString
-            Self.uploads[key] = (method == "PATCH" ? last : nil, try! JSONSerialization.jsonObject(with: sent) as! [String: Any], Data())
-            return (200, ["Location": "https://upload.test/\(key)"], Data())
-        }
-        if method == "POST" {
-            let m = try! JSONSerialization.jsonObject(with: sent) as! [String: Any], i = Item(id: UUID().uuidString, name: m["name"] as! String, props: m["appProperties"] as! [String: String], data: Data())
-            Self.items[i.id] = i
-            return (200, [:], json(show(i)))
-        }
-        if last == "files" { return (200, [:], json(["files": Self.items.values.map(show)])) }
-        guard let i = Self.items[last] else { return (404, [:], Data()) }
-        if method == "PATCH" { Self.items[last] = nil; return (200, [:], json(show(i))) }
-        guard url.query?.contains("alt=media") == true else { return (200, [:], json(show(i))) }
-        if let r = request.value(forHTTPHeaderField: "Range") {
-            let p = r.dropFirst(6).split(separator: "-").map { Int($0)! }
-            return p[0] >= i.data.count ? (416, [:], Data()) : (206, [:], i.data[p[0]...min(p[1], i.data.count - 1)])
-        }
-        return (200, [:], i.data)
-    }
-}
-
 @MainActor final class DriveTests: XCTestCase {
-    override func setUp() async throws { FakeDrive.reset(); for k in ["drive.trash", "t.links"] { UserDefaults.standard.removeObject(forKey: k) } }
+    override func setUp() async throws { FakeDrive.reset(); for k in ["drive.trash", "t.links", "t.phone"] { UserDefaults.standard.removeObject(forKey: k) } }
     private func client(_ access: String = "good") -> DriveClient {
         DriveClient(clientID: "test", token: DriveToken(access: access, refresh: "r", expires: Date().addingTimeInterval(999)), session: FakeDrive.session, pause: 0.01) { _ in }
     }
@@ -139,6 +59,114 @@ final class FakeDrive: URLProtocol {
             XCTAssertEqual(u.deletingLastPathComponent().path, home, bad); XCTAssertFalse(u.lastPathComponent.hasPrefix("."), bad)
         }
         XCTAssertEqual(Files.media("ab12.mov").lastPathComponent, "ab12.mov")
+    }
+
+    private func door(_ lib: Library, _ key: String = "t.phone", presets: Presets? = nil, delay: Double = 99) -> DriveSync { DriveSync(lib, linksKey: key, google: FakeDrive.door, presets: presets, delay: delay, pause: 0.01) }
+    private func until(_ what: String, _ f: () -> Bool) async throws {
+        for _ in 0..<500 where !f() { try await Task.sleep(for: .milliseconds(20)) }
+        XCTAssertTrue(f(), what)
+    }
+
+    func testDeletingTheAppLosesNothing() async throws {
+        let clip = try temp().appending(path: "c.mov"), bytes = Data("pretend clip".utf8); try bytes.write(to: clip)
+        let name = try Files.importMedia(clip); defer { try? FileManager.default.removeItem(at: Files.media(name)) }
+        let disk = UserDefaults(suiteName: "t.presets")!; disk.removePersistentDomain(forName: "t.presets")
+        let looks = Presets(disk); looks.looks = [Look(name: "Mine")]; looks.favorites = ["Shake"]
+        let phone = try library(), s = door(phone, presets: looks, delay: 0.05)
+        XCTAssertTrue(s.welcome)
+        let entered = await s.signIn(); XCTAssertTrue(entered); XCTAssertFalse(s.welcome); XCTAssertEqual(s.account?.email, "ada@example.com")
+        await s.settle()
+        // Nobody presses anything: making and changing a project is enough.
+        var p = Project(), l = Layer(name: "v", kind: .video); l.media = name; p.layers = [l]; p.name = "Trip"
+        try phone.create(p)
+        try await until("a new project saves by itself") { self.stored.count == 1 && s.waiting == 0 }
+        p.beats = [1, 2]; p.updated = Date().addingTimeInterval(1); try phone.save(p)
+        try await until("so does a change") { (try? Project.read(self.stored[0].data))?.beats == [1, 2] }
+        await s.settle()
+
+        // The app is deleted: no projects, clips, looks or settings left.
+        try FileManager.default.removeItem(at: Files.media(name)); UserDefaults.standard.removeObject(forKey: "t.phone"); disk.removePersistentDomain(forName: "t.presets")
+        let fresh = try library(), again = Presets(disk), t = door(fresh, presets: again)
+        XCTAssertTrue(t.welcome); XCTAssertTrue(fresh.projects.isEmpty); XCTAssertTrue(again.looks.isEmpty)
+        await t.signIn(); await t.settle()
+        XCTAssertEqual(t.state, .idle); XCTAssertEqual(fresh.projects.map(\.name), ["Trip"]); XCTAssertEqual(fresh.projects.first?.beats, [1, 2])
+        XCTAssertEqual(try Data(contentsOf: Files.media(name)), bytes)
+        XCTAssertEqual(again.looks.map(\.name), ["Mine"]); XCTAssertEqual(again.favorites, ["Shake"]); XCTAssertFalse(again.dirty)
+    }
+
+    func testSigningOutSavesFirstAndTakesTheProjectsAway() async throws {
+        let lib = try library(), s = door(lib)
+        await s.signIn(); await s.settle()
+        try lib.create(Project())
+        FakeDrive.offline = true
+        let refused = await s.signOut(); XCTAssertFalse(refused); XCTAssertEqual(lib.projects.count, 1, "nothing may leave before it is saved"); XCTAssertNotNil(s.account)
+        FakeDrive.offline = false
+        let left = await s.signOut(); XCTAssertTrue(left); XCTAssertTrue(lib.projects.isEmpty); XCTAssertEqual(stored.count, 1); XCTAssertNil(s.account); XCTAssertTrue(s.welcome)
+        await s.signIn(); await s.settle()
+        XCTAssertEqual(lib.projects.count, 1, "and they come back")
+    }
+
+    func testAnotherAccountCannotTakeOverADevice() async throws {
+        let lib = try library(), s = door(lib)
+        await s.signIn(); await s.settle(); try lib.create(Project()); await s.sync()
+        FakeDrive.refuseRefresh = true; FakeDrive.valid = "other"; await s.sync()
+        XCTAssertFalse(s.connected); XCTAssertEqual(lib.used, 0, "a sign-in that ran out must not fill the built-in storage")
+        FakeDrive.refuseRefresh = false; FakeDrive.who = "eve@example.com"
+        let eve = await s.signIn(); XCTAssertFalse(eve); XCTAssertFalse(s.connected); XCTAssertEqual(s.account?.email, "ada@example.com")
+        FakeDrive.who = "ada@example.com"
+        let ada = await s.signIn(); XCTAssertTrue(ada); await s.settle(); XCTAssertEqual(s.state, .idle); XCTAssertEqual(lib.projects.count, 1)
+    }
+
+    func testUntrustworthyAnswersFromGoogleAreRefused() async throws {
+        for (what, twist) in [("another app", { $0["aud"] = "other" }), ("an old answer", { $0["nonce"] = "replayed" }), ("another issuer", { $0["iss"] = "https://evil.example" })] as [(String, (inout [String: Any]) -> Void)] {
+            FakeDrive.twist = twist
+            let s = door(try library()), ok = await s.signIn()
+            XCTAssertFalse(ok, what); XCTAssertNil(s.account, what); XCTAssertEqual(s.state, .failed(DriveError.badReply.localizedDescription), what)
+        }
+        FakeDrive.reset(); FakeDrive.granted = "openid"
+        let s = door(try library()), ok = await s.signIn()
+        XCTAssertFalse(ok); XCTAssertEqual(s.state, .failed(DriveError.noPermission.localizedDescription))
+    }
+
+    func testDeletingWhileItUploadsStaysDeleted() async throws {
+        let lib = try library(), p = Project(); try lib.create(p)
+        let s = sync(lib)
+        FakeDrive.during = { what in
+            guard what == "PUT upload.test" else { return }
+            FakeDrive.during = nil
+            DispatchQueue.main.sync { MainActor.assumeIsolated { s.delete(p) } }
+        }
+        await s.settle(); await s.settle()
+        XCTAssertTrue(lib.projects.isEmpty); XCTAssertTrue(stored.isEmpty, "neither here nor in Drive"); XCTAssertEqual(s.state, .idle)
+    }
+
+    func testEditingWhileANewerVersionArrivesKeepsBoth() async throws {
+        let lib = try library(); var p = Project(); try lib.create(p)
+        let s = sync(lib); await s.settle()
+        var theirs = p; theirs.beats = [2]; theirs.updated = Date().addingTimeInterval(9); FakeDrive.items[stored[0].id]!.data = try JSONEncoder().encode(theirs)
+        p.beats = [1]; p.updated = Date().addingTimeInterval(5); let mine = p
+        FakeDrive.during = { what in
+            guard what.hasSuffix(" media") else { return }
+            FakeDrive.during = nil
+            DispatchQueue.main.sync { MainActor.assumeIsolated { try! lib.save(mine) } }
+        }
+        await s.settle()
+        XCTAssertEqual(Set(lib.projects.map(\.beats)), [[1], [2]])
+    }
+
+    func testOneBrokenFileDoesNotStopTheOthers() async throws {
+        FakeDrive.items["bad"] = .init(id: "bad", name: "bad.milo", props: ["milo": "1", "kind": "project", "project": UUID().uuidString], data: Data("nonsense".utf8))
+        let lib = try library(); for _ in 0..<4 { try lib.create(Project()) }
+        let s = sync(lib); await s.sync()
+        XCTAssertEqual(stored.count, 5); XCTAssertEqual(s.waiting, 0)
+        if case .failed = s.state {} else { XCTFail("the broken one is still reported") }
+        XCTAssertNotNil(FakeDrive.items["bad"], "and left alone")
+    }
+
+    func testCommunityProofIsRenewedWhenItIsGone() async throws {
+        let s = door(try library())
+        let first = try await s.identity(); XCTAssertNotNil(first.nonce); XCTAssertEqual(Google.claims(first.token)?.nonce, first.nonce.map(Google.hash))
+        let later = try await client("stale").identity(); XCTAssertNil(later.nonce); XCTAssertEqual(Google.claims(later.token)?.email, "ada@example.com")
     }
 
     func testBusyServerIsRetried() async throws {

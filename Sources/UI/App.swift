@@ -4,9 +4,11 @@ import SwiftUI
 struct MiloMotionApp: App {
     @State private var library: Library
     @State private var drive: DriveSync
-    @State private var community = Community()
+    @State private var community: Community
+    @Environment(\.scenePhase) private var phase
 
     init() {
+        Keychain.forgetAfterReinstall()
         let l = Library()
         l.cleanUp()
         Files.clearTemporary()
@@ -14,11 +16,30 @@ struct MiloMotionApp: App {
         UINavigationBar.appearance().titleTextAttributes = [.font: UIFont.archivo(16, 680, width: 114), .foregroundColor: UIColor(Color.paper)]
         for state in [UIControl.State.normal, .highlighted, .disabled] { UIBarButtonItem.appearance().setTitleTextAttributes([.font: UIFont.archivo(15, 600, width: 100)], for: state) }
         _library = State(initialValue: l)
-        _drive = State(initialValue: DriveSync(l))
+        var d: DriveSync?
+        #if DEBUG
+        let args = ProcessInfo.processInfo.arguments
+        if args.contains("-demo") {
+            for k in ["demo.links", "drive.trash"] { UserDefaults.standard.removeObject(forKey: k) }
+            FakeDrive.who = ProcessInfo.processInfo.environment["GOOGLE"] ?? FakeDrive.who
+            d = DriveSync(l, linksKey: "demo.links", google: FakeDrive.door)
+            if !args.contains("-welcome") { d?.skip() }
+        }
+        #endif
+        _drive = State(initialValue: d ?? DriveSync(l, presets: .shared))
+        _community = State(initialValue: Community())
     }
 
     var body: some Scene {
-        WindowGroup { HomeView(library: library, drive: drive, community: community).font(.text).preferredColorScheme(.dark).tint(.accent) }
+        WindowGroup {
+            ZStack {
+                if drive.welcome { WelcomeView(drive: drive).transition(.opacity).zIndex(1) }
+                else { HomeView(library: library, drive: drive, community: community) }
+            }
+            .motion(Motion.settle, value: drive.welcome)
+            .font(.text).preferredColorScheme(.dark).tint(.accent)
+        }
+        .onChange(of: phase) { _, p in if p == .background { drive.finishInBackground() } }
     }
 }
 

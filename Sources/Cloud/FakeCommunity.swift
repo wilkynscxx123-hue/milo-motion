@@ -9,7 +9,7 @@ final class FakeCommunity: URLProtocol {
     private static let lock = NSLock()
     nonisolated(unsafe) static var offline = false
     nonisolated(unsafe) static var files: [String: Data] = [:]
-    nonisolated(unsafe) private static var accounts: [String: (password: String, id: String)] = [:]
+    nonisolated(unsafe) private static var accounts: [String: String] = [:]   // email: id
     nonisolated(unsafe) private static var profiles: [String: Row] = [:]
     nonisolated(unsafe) private static var posts: [Row] = []
     nonisolated(unsafe) private static var pairs: [String: Set<String>] = [:]   // "likes": ["post|person"]
@@ -25,7 +25,7 @@ final class FakeCommunity: URLProtocol {
     private static func seed() {
         offline = false; files = [:]; accounts = [:]; profiles = [:]; posts = []; pairs = [:]; reports = []
         for (id, name, bio, mod) in [("nova", "Nova", "Velocity edits and too much glow.", false), ("kai", "Kai", "Learning null rigs.", false), ("mia", "Mia", "Looks after this place.", true)] {
-            accounts["\(id)@example.com"] = ("password1", id)
+            accounts["\(id)@example.com"] = id
             profiles[id] = ["id": id, "handle": id, "name": name, "bio": bio, "moderator": mod, "banned": false]
         }
         clock = Date().addingTimeInterval(-7200)
@@ -119,19 +119,16 @@ final class FakeCommunity: URLProtocol {
         let query = Dictionary(uniqueKeysWithValues: (URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []).map { ($0.name, $0.value ?? "") })
         let raw = sent, body = (try? JSONSerialization.jsonObject(with: raw)) as? Row ?? [:]
         if path.hasPrefix("storage/v1/object/public/media/") { return Self.files[String(path.dropFirst(31))].map { (200, $0) } ?? (400, Data()) }
-        if path == "auth/v1/signup" {
-            let email = body["email"] as! String, password = body["password"] as! String, id = UUID().uuidString.lowercased()
-            if Self.accounts[email] != nil { return problem(422, "user_already_exists") }
-            if password.count < 6 { return problem(422, "weak_password") }
-            Self.accounts[email] = (password, id)
-            return session(id)
-        }
         if path == "auth/v1/token" {
             if let old = body["refresh_token"] as? String { return session(old) }
-            guard let a = Self.accounts[body["email"] as! String], a.password == body["password"] as? String else { return problem(400, "invalid_credentials") }
-            return session(a.id)
+            // As the real server does: the token and the request must agree on the nonce.
+            guard query["grant_type"] == "id_token", let c = (body["id_token"] as? String).flatMap(Google.claims), let email = c.email,
+                  c.nonce == (body["nonce"] as? String).map(Google.hash) else { return problem(400, "bad_id_token", "Nonces mismatch") }
+            let id = Self.accounts[email] ?? UUID().uuidString.lowercased()
+            Self.accounts[email] = id
+            return session(id)
         }
-        guard let me = request.value(forHTTPHeaderField: "Authorization")?.dropFirst(7).description, Self.accounts.values.contains(where: { $0.id == me }) else { return (401, json([:])) }
+        guard let me = request.value(forHTTPHeaderField: "Authorization")?.dropFirst(7).description, Self.accounts.values.contains(me) else { return (401, json([:])) }
         if path == "auth/v1/logout" { return (204, Data()) }
         if path == "storage/v1/object/list/media" { return (200, json(Self.files.keys.filter { $0.hasPrefix(me + "/") }.map { ["name": String($0.dropFirst(me.count + 1))] })) }
         if path == "storage/v1/object/media" { (body["prefixes"] as! [String]).forEach { Self.files[$0] = nil }; return (200, json([])) }
@@ -169,7 +166,7 @@ final class FakeCommunity: URLProtocol {
             guard moderator else { return refused }
             Self.profiles[body["person"] as! String]?["banned"] = body["banned"]
         case ("POST", "delete_account"):
-            Self.accounts = Self.accounts.filter { $0.value.id != me }
+            Self.accounts = Self.accounts.filter { $0.value != me }
             Self.profiles[me] = nil
             Self.posts.removeAll { $0["author"] as? String == me }
         default: return (404, json([:]))

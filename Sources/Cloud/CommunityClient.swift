@@ -4,7 +4,7 @@ import FoundationNetworking   // Tools/livecheck.swift runs this same file on Li
 #endif
 
 enum CommunityError: LocalizedError, Equatable {
-    case offline, signedOut, wrongPassword, emailTaken, weakPassword, confirmEmail, handleTaken, refused, tooBig, server(Int, String)
+    case offline, signedOut, wrongPassword, emailTaken, weakPassword, confirmEmail, handleTaken, refused, tooBig, notReady, server(Int, String)
     var errorDescription: String? {
         switch self {
         case .offline: "You are offline. Try again when you are back."
@@ -16,6 +16,7 @@ enum CommunityError: LocalizedError, Equatable {
         case .handleTaken: "That username is taken."
         case .refused: "You can't do that. The post may be gone, your account may be suspended, or you have shared a lot today."
         case .tooBig: "That file is over 50 MB. Try a shorter clip."
+        case .notReady: "Google sign-in is not turned on for the community yet."
         case .server(let code, let text): text.isEmpty ? "The community server had a problem (\(code)). Try again." : text
         }
     }
@@ -68,8 +69,17 @@ actor CommunityClient {
 
     // MARK: Account
 
+    /// The server checks Google's signature itself, so a made-up token gets nobody in.
+    func signIn(google token: String, nonce: String?) async throws {
+        var body = ["provider": "google", "id_token": token]
+        body["nonce"] = nonce
+        set(try await grant("auth/v1/token", ["grant_type": "id_token"], body))
+    }
+    #if DEBUG || canImport(FoundationNetworking)
+    // Only for Tools/livecheck.swift, whose practice server has no Google. The app itself has no passwords.
     func signUp(email: String, password: String) async throws { set(try await grant("auth/v1/signup", [:], ["email": email, "password": password])) }
     func signIn(email: String, password: String) async throws { set(try await grant("auth/v1/token", ["grant_type": "password"], ["email": email, "password": password])) }
+    #endif
     func signOut() async {
         _ = try? await call("POST", "auth/v1/logout", ["scope": "local"])
         set(nil)
@@ -239,8 +249,10 @@ actor CommunityClient {
         case "user_already_exists", "email_exists": return .emailTaken
         case "weak_password": return .weakPassword
         case "email_not_confirmed": return .confirmEmail
+        case "provider_disabled": return .notReady
         default: break
         }
+        if text.contains("audience in id_token") { return .notReady }
         if r?.statusCode == "409" { return .server(409, "Duplicate") }
         if text.contains("profiles_handle_key") { return .handleTaken }
         if r?.statusCode == "413" || code == 413 { return .tooBig }

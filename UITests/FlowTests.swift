@@ -7,7 +7,12 @@ final class FlowTests: XCTestCase {
         continueAfterFailure = true
         app = XCUIApplication()
         app.launchArguments = ["-demo"]
-        app.launch()
+        app.launchEnvironment["GOOGLE"] = name.contains("Moderator") ? "mia@example.com" : "ada@example.com"
+        if name.contains("Welcome") {
+            app.launchArguments.append("-welcome"); app.launch()
+            XCTAssertTrue(app.buttons["google"].waitForExistence(timeout: 60)); sleep(1); shot("welcome")
+            app.buttons["google"].tap()
+        } else { app.launch() }
         let began = Date(), ready = app.buttons["Export"].waitForExistence(timeout: 240)   // a cold test machine once needed more than 90 s
         print("FLOW opened \(ready) after \(Int(Date().timeIntervalSince(began))) s")
         if !ready { shot("did not open") }
@@ -169,6 +174,17 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '1920 × 1080'")).firstMatch.exists, "the finished size is shown")
     }
 
+    func testWelcomeSignInSavesAndSignOut() {
+        app.buttons["Close project"].tap()
+        XCTAssertTrue(app.buttons["Storage"].waitForExistence(timeout: 8)); app.buttons["Storage"].tap()
+        let saved = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'All projects saved'")).firstMatch
+        XCTAssertTrue(saved.waitForExistence(timeout: 60), "the project saves without being asked"); shot("account")
+        app.buttons["Sign out"].firstMatch.tap(); XCTAssertTrue(app.alerts.buttons["Sign out"].waitForExistence(timeout: 5)); app.alerts.buttons["Sign out"].tap()
+        XCTAssertTrue(app.buttons["google"].waitForExistence(timeout: 30)); sleep(1)
+        app.buttons["google"].firstMatch.tap()
+        XCTAssertTrue(app.buttons["project-Demo"].waitForExistence(timeout: 60), "signing in again brings the project back"); sleep(3); shot("projects are back")
+    }
+
     func testHomeNewProjectAndStorage() {
         app.buttons["Close project"].tap()
         XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(5); shot("home")
@@ -185,18 +201,16 @@ final class FlowTests: XCTestCase {
         app.buttons["Close project"].tap()
         XCTAssertTrue(app.buttons["Community"].waitForExistence(timeout: 5)); sleep(1)
         app.buttons["Community"].tap()
-        XCTAssertTrue(app.textFields["email"].waitForExistence(timeout: 10)); shot("community sign in")
+        XCTAssertTrue(app.buttons["enter"].waitForExistence(timeout: 10)); shot("community sign in"); app.buttons["enter"].tap()
     }
-    private func fill(_ id: String, _ text: String, secure: Bool = false) {
-        let f = secure ? app.secureTextFields[id] : app.textFields[id]
+    private func fill(_ id: String, _ text: String) {
+        let f = app.textFields[id]
         XCTAssertTrue(f.waitForExistence(timeout: 8)); f.tap(); f.typeText(text)
     }
     private func seen(_ text: String) -> Bool { app.staticTexts[text].firstMatch.waitForExistence(timeout: 8) }
 
     func testCommunityJoinPostAndReply() {
         openCommunity()
-        fill("email", "ada@example.com"); fill("password", "password1", secure: true)
-        app.buttons["enter"].tap()
         fill("handle", "Ada Lee"); fill("display name", "Ada\n")
         app.buttons["agree"].tap(); shot("community profile setup"); app.buttons["Join"].tap()
         XCTAssertTrue(app.buttons["New post"].waitForExistence(timeout: 10)); sleep(2); shot("community feed")
@@ -214,15 +228,13 @@ final class FlowTests: XCTestCase {
 
     func testCommunityModerator() {
         openCommunity()
-        app.buttons["I have an account"].tap()
-        fill("email", "mia@example.com"); fill("password", "password1", secure: true); app.buttons["enter"].tap()
         XCTAssertTrue(app.buttons["Reports"].waitForExistence(timeout: 10)); app.buttons["Reports"].tap()
         XCTAssertTrue(app.buttons["remove-p3"].waitForExistence(timeout: 8)); shot("community reports")
         app.buttons["remove-p3"].tap(); XCTAssertTrue(seen("No reports"))
         app.navigationBars.buttons.firstMatch.tap()
         XCTAssertTrue(app.buttons["Your profile"].waitForExistence(timeout: 5)); app.buttons["Your profile"].tap()
         XCTAssertTrue(app.buttons["Edit profile"].waitForExistence(timeout: 8)); shot("community your profile")
-        app.buttons["profile menu"].tap(); app.buttons["Sign out"].tap()
-        XCTAssertTrue(app.textFields["email"].waitForExistence(timeout: 8))
+        app.buttons["profile menu"].tap(); app.buttons["Sign out of the community"].tap()
+        XCTAssertTrue(app.buttons["enter"].waitForExistence(timeout: 8))
     }
 }

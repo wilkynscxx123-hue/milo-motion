@@ -4,6 +4,7 @@ enum Place: Hashable { case thread(String), person(String), blocked, queue }
 
 struct CommunityView: View {
     var community: Community
+    var drive: DriveSync
     @State private var path: [Place] = []
     @Environment(\.dismiss) private var dismiss
 
@@ -16,7 +17,7 @@ struct CommunityView: View {
                     Blank(title: "Can't reach the community", symbol: "wifi.slash", hint: why) {
                         Button("Try again") { Task { await community.open() } }.buttonStyle(Chip(on: true, height: 44))
                     }
-                case .signedOut: SignInView(community: community)
+                case .signedOut: SignInView(community: community, drive: drive)
                 case .newcomer: JoinView(community: community)
                 case .ready: FeedView(community: community) { path.append($0) }
                 }
@@ -82,32 +83,21 @@ private struct Notices: ViewModifier {
 
 private struct SignInView: View {
     var community: Community
-    @State private var new = true
-    @State private var email = ""
-    @State private var password = ""
+    var drive: DriveSync
     @State private var busy = false
 
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Gap.two) {
-                Text(new ? "Join the community" : "Welcome back").font(.screen).foregroundStyle(Color.paper).accessibilityAddTraits(.isHeader)
+                Text("Join the community").font(.screen).foregroundStyle(Color.paper).accessibilityAddTraits(.isHeader)
                 Text("Share edits, ask questions and follow people whose work you like.").font(.text).foregroundStyle(Color.soft)
-                Tabs(items: [true, false], selection: $new) { $0 ? "New here" : "I have an account" }
-                TextField("Email", text: $email, prompt: .hint("Email")).keyboardType(.emailAddress).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().field(height: 48).accessibilityIdentifier("email")
-                SecureField("Password", text: $password, prompt: .hint("Password")).textContentType(.password).onSubmit(go).field(height: 48).accessibilityIdentifier("password")
-                Button(new ? "Create account" : "Sign in", action: go)
-                    .buttonStyle(BigButton(busy: busy)).disabled(!ready).accessibilityIdentifier("enter")
-                Text(new ? "Use at least 8 characters and keep the password somewhere safe. It can't be reset by email yet. Other people never see your email." : "Forgot your password? It can't be reset by email yet.")
-                    .font(.note).foregroundStyle(Color.muted)
+                Button(drive.account.map { "Continue as \($0.email)" } ?? "Continue with Google", action: go).lineLimit(1).minimumScaleFactor(0.7)
+                    .buttonStyle(BigButton(busy: busy)).disabled(busy).accessibilityIdentifier("enter")
+                Text("Other people never see your email. They see the username you pick next.").font(.note).foregroundStyle(Color.muted)
             }.padding(Gap.two).frame(maxWidth: 480).frame(maxWidth: .infinity)
-        }.scrollDismissesKeyboard(.interactively)
+        }
     }
-    private var ready: Bool { !busy && email.contains("@") && password.count >= (new ? 8 : 1) }
-    private func go() {
-        guard ready else { return }
-        busy = true
-        Task { await community.enter(email: email, password: password, new: new); busy = false }
-    }
+    private func go() { busy = true; Task { await community.enter { try await drive.identity() }; busy = false } }
 }
 
 private struct JoinView: View {
@@ -137,7 +127,7 @@ private struct JoinView: View {
                 }.accessibilityIdentifier("agree").accessibilityAddTraits(agreed ? .isSelected : [])
                 Button("Join", action: join)
                     .buttonStyle(BigButton(busy: busy)).disabled(busy || !agreed || handle.count < 3 || !name.trimmed.fits(40)).accessibilityIdentifier("Join")
-                Button("Sign out") { Task { await community.signOut() } }.font(.label).foregroundStyle(Color.muted).frame(maxWidth: .infinity, minHeight: 44)
+                Button("Not now") { Task { await community.signOut() } }.font(.label).foregroundStyle(Color.muted).frame(maxWidth: .infinity, minHeight: 44)
             }.padding(Gap.two).frame(maxWidth: 480).frame(maxWidth: .infinity)
         }.scrollDismissesKeyboard(.interactively)
     }

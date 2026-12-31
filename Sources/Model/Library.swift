@@ -53,7 +53,7 @@ final class Library {
 
     enum Problem: LocalizedError {
         case full
-        var errorDescription: String? { "Built-in storage is full (500 KB). Connect Google Drive or delete a project. Your latest edits are kept on this device." }
+        var errorDescription: String? { "Built-in storage is full (500 KB). Sign in with Google or delete a project. Your latest edits are kept on this device." }
     }
 
     private(set) var projects: [Project] = []
@@ -61,6 +61,8 @@ final class Library {
     /// Ids that live in Drive. Set by DriveSync.
     var inDrive: Set<UUID> = [] { didSet { refresh() } }
     private(set) var unsaved: Set<UUID> = []
+    /// Called after every save, so the account can catch up.
+    var onSave: () -> Void = {}
     private let folder: URL, spare: URL
 
     init(folder: URL = Files.projects, spare: URL = Files.unsaved) {
@@ -102,6 +104,7 @@ final class Library {
         try data.write(to: file(project.id, fits ? folder : spare), options: .atomic)
         if fits { try? FileManager.default.removeItem(at: file(project.id, spare)) }
         refresh()
+        onSave()
         if !fits { throw Problem.full }
     }
 
@@ -165,17 +168,57 @@ final class Presets {
     var recent: [String] { didSet { store(recent, "effects.recent") } }
     var favorites: [String] { didSet { store(favorites, "effects.favorites") } }
 
-    init() {
+    /// What travels with the account.
+    struct Kept: Codable, Equatable { var looks: [Look], curves: [NamedEase], workspaces: [Workspace], recent: [String], favorites: [String] }
+    var kept: Kept { Kept(looks: looks, curves: curves, workspaces: workspaces, recent: recent, favorites: favorites) }
+    var onChange: () -> Void = {}
+    private(set) var dirty = false { didSet { disk.set(dirty, forKey: "presets.dirty") } }           // changed here since it was last saved
+    private(set) var stamp: String? { didSet { disk.set(stamp, forKey: "presets.stamp") } }         // the version this device has seen
+    private var quiet = false
+    private let disk: UserDefaults
+
+    /// Takes the account's version. Changes made here as well are kept next to it.
+    func take(_ theirs: Kept, _ stamp: String) {
+        let mine = kept, both = dirty
+        var k = theirs
+        if both {
+            k.looks += mine.looks.filter { m in !theirs.looks.contains { $0.id == m.id } }
+            k.curves += mine.curves.filter { m in !theirs.curves.contains { $0.id == m.id } }
+            k.workspaces += mine.workspaces.filter { m in !theirs.workspaces.contains { $0.name == m.name } }
+            k.recent = mine.recent + theirs.recent.filter { !mine.recent.contains($0) }
+            k.favorites += mine.favorites.filter { !theirs.favorites.contains($0) }
+        }
+        set(k)
+        self.stamp = stamp
+        dirty = both && k != theirs
+    }
+    func sent(_ k: Kept, _ stamp: String) { self.stamp = stamp; dirty = kept != k }
+    func clear() { set(Kept(looks: [], curves: [], workspaces: [], recent: [], favorites: [])); stamp = nil; dirty = false }
+    private func set(_ k: Kept) {
+        quiet = true
+        defer { quiet = false }
+        looks = k.looks; curves = k.curves; workspaces = k.workspaces; recent = k.recent; favorites = k.favorites
+    }
+
+    init(_ disk: UserDefaults = .standard) {
+        self.disk = disk
+        let was = disk.object(forKey: "presets.dirty") as? Bool
         func load<T: Decodable>(_ key: String) -> [T] {
-            UserDefaults.standard.data(forKey: key).flatMap { try? JSONDecoder().decode([T].self, from: $0) } ?? []
+            disk.data(forKey: key).flatMap { try? JSONDecoder().decode([T].self, from: $0) } ?? []
         }
         looks = load("looks")
         curves = load("curves")
         workspaces = load("workspaces")
         recent = load("effects.recent")
         favorites = load("effects.favorites")
+        stamp = disk.string(forKey: "presets.stamp")
+        // Versions before accounts never marked anything as changed.
+        dirty = was ?? !(looks.isEmpty && curves.isEmpty && workspaces.isEmpty && favorites.isEmpty)
     }
-    private func store<T: Encodable>(_ v: T, _ key: String) { UserDefaults.standard.set(try? JSONEncoder().encode(v), forKey: key) }
+    private func store<T: Encodable>(_ v: T, _ key: String) {
+        disk.set(try? JSONEncoder().encode(v), forKey: key)
+        if !quiet { dirty = true; onChange() }
+    }
 
     /// Built-in transitions are ordinary keyframes and effects, so they can be edited after applying.
     static let builtIn: [Look] = {

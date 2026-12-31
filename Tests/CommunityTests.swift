@@ -6,17 +6,28 @@ import XCTest
 
 @MainActor
 final class CommunityTests: XCTestCase {
+    private func proof(_ who: String) -> Google.Identity { Google.Identity(token: FakeDrive.token(who + "@example.com", nonce: Google.hash("n")), nonce: "n") }
+
+    func testOnlyMatchingGoogleProofGetsIn() async {
+        let c = Community(FakeCommunity.client())
+        await c.enter { var p = self.proof("nova"); p.nonce = "someone else's"; return p }
+        XCTAssertEqual(c.stage, .starting); XCTAssertNil(c.me); XCTAssertNotNil(c.notice)
+        c.notice = nil
+        await c.enter { throw DriveError.cancelled }
+        XCTAssertNil(c.notice, "changing your mind is not an error")
+    }
+
     private func signedIn(_ who: String = "nova") async -> Community {
         let c = Community(FakeCommunity.client())
         await c.open(); XCTAssertEqual(c.stage, .signedOut)
-        await c.enter(email: " \(who)@example.com ", password: "password1", new: false)
+        await c.enter { self.proof(who) }
         XCTAssertEqual(c.stage, .ready); XCTAssertEqual(c.me?.handle, who)
         return c
     }
 
     func testJoinPostReplyAndLikeStayInStepEverywhere() async throws {
         let c = Community(FakeCommunity.client())
-        await c.enter(email: "ada@example.com", password: "password1", new: true)
+        await c.enter { self.proof("ada") }
         XCTAssertEqual(c.stage, .newcomer)
         await c.join(handle: "nova", name: "Ada")
         XCTAssertEqual(c.stage, .newcomer); XCTAssertEqual(c.notice, CommunityError.handleTaken.localizedDescription)

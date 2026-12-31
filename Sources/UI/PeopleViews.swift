@@ -75,7 +75,7 @@ struct PersonView: View {
         Menu {
             if mine {
                 Button("Blocked people", systemImage: "hand.raised") { open(.blocked) }
-                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right") { change { await community.signOut() } }
+                Button("Sign out of the community", systemImage: "rectangle.portrait.and.arrow.right") { change { await community.signOut() } }
                 Button("Delete account", systemImage: "trash", role: .destructive) { leaving = true }
             } else if let p = person {
                 if !p.blocked { Button("Block @\(p.handle)", systemImage: "hand.raised", role: .destructive) { change { if await community.block(id, p.handle, true) { await load() } } } }

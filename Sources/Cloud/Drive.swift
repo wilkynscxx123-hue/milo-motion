@@ -1,4 +1,3 @@
-import AuthenticationServices
 import CryptoKit
 import Foundation
 import Network
@@ -7,13 +6,16 @@ import Security
 import UIKit
 
 enum DriveError: LocalizedError, Equatable {
-    case notConnected, signedOut, cancelled, badClient, full, offline, server(Int, String)
+    case notConnected, signedOut, cancelled, badClient, noPermission, otherAccount(String), badReply, full, offline, server(Int, String)
     var errorDescription: String? {
         switch self {
-        case .notConnected: "Google Drive is not connected."
-        case .signedOut: "Google ended the sign-in. Connect again; your projects are still on this device."
+        case .notConnected: "Sign in with Google first."
+        case .signedOut: "Google ended the sign-in. Sign in again; your projects are still on this device."
         case .cancelled: "Sign-in was cancelled."
-        case .badClient: "That does not look like an iOS client ID. It ends in .apps.googleusercontent.com."
+        case .badClient: "Google sign-in is not set up in this version of Milo Motion."
+        case .noPermission: "Milo Motion needs permission to save in your Google Drive. Sign in again and leave that box ticked."
+        case .otherAccount(let email): "This device belongs to \(email). Sign out of that account before using another one."
+        case .badReply: "Google sent an answer Milo Motion could not trust. Try again."
         case .full: "Your Google Drive is full. Free some space there and sync again."
         case .offline: "You are offline. Changes are kept here and sync when you are back."
         case .server(let code, let text): "Google Drive answered with an error (\(code)). \(text)"
@@ -21,9 +23,15 @@ enum DriveError: LocalizedError, Equatable {
     }
 }
 
-struct DriveToken: Codable, Equatable { var access: String; var refresh: String; var expires: Date }
+struct DriveToken: Codable, Equatable { var access: String; var refresh: String; var expires: Date; var nonce: String? }
 
 enum Keychain {
+    /// iOS keeps these after an app is deleted. Whoever installs it again has to sign in again.
+    static func forgetAfterReinstall() {
+        guard !UserDefaults.standard.bool(forKey: "installed") else { return }
+        for s in ["milo.drive", "milo.google", "milo.account", "milo.community"] { SecItemDelete(base(s) as CFDictionary) }
+        UserDefaults.standard.set(true, forKey: "installed")
+    }
     private static func base(_ service: String) -> [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "token"] }
     static func load<T: Decodable>(_ service: String) -> T? {
         var out: CFTypeRef?
@@ -55,6 +63,7 @@ actor DriveClient {
     private let session: URLSession
     private let clientID: String
     private var token: DriveToken?
+    private var idToken: String?   // short-lived, so only ever in memory
     private var renewing: Task<DriveToken, Error>?
     private let store: @Sendable (DriveToken?) -> Void
     private let pause: Double
@@ -74,11 +83,28 @@ actor DriveClient {
 
     // MARK: Token
 
-    func exchange(code: String, verifier: String, redirect: String) async throws {
-        set(try await grant(["grant_type": "authorization_code", "code": code, "code_verifier": verifier, "redirect_uri": redirect], keep: nil))
+    private struct Reply: Decodable { var access_token, refresh_token, id_token, scope, error: String?; var expires_in: Double? }
+
+    /// Nothing is kept until the answer proves to be for this app, this attempt and, if `only` is given, that account.
+    func exchange(code: String, verifier: String, redirect: String, nonce: String, only: Google.Account?) async throws -> Google.Account {
+        var (fresh, reply) = try await grant(["grant_type": "authorization_code", "code": code, "code_verifier": verifier, "redirect_uri": redirect], keep: nil)
+        guard let raw = reply.id_token, let c = Google.claims(raw), c.aud == clientID, c.nonce == Google.hash(nonce), ["https://accounts.google.com", "accounts.google.com"].contains(c.iss) else { throw DriveError.badReply }
+        if let only, only.id != c.sub { throw DriveError.otherAccount(only.email) }
+        guard (reply.scope ?? "").split(separator: " ").contains(Substring(Google.drive)) else { throw DriveError.noPermission }   // Google lets people untick it
+        fresh.nonce = nonce
+        idToken = raw
+        set(fresh)
+        return Google.Account(id: c.sub, email: c.email ?? "", name: c.name ?? "")
     }
 
-    private func grant(_ fields: [String: String], keep refresh: String?) async throws -> DriveToken {
+    func identity() async throws -> Google.Identity {
+        func good() -> (String, Google.Claims)? { idToken.flatMap { raw in Google.claims(raw).flatMap { $0.exp > Date().timeIntervalSince1970 + 60 ? (raw, $0) : nil } } }
+        if good() == nil { _ = try await access(rejected: token?.access) }   // renewing brings a new one
+        guard let (raw, c) = good() else { throw DriveError.signedOut }
+        return Google.Identity(token: raw, nonce: c.nonce == nil ? nil : token?.nonce)
+    }
+
+    private func grant(_ fields: [String: String], keep refresh: String?) async throws -> (DriveToken, Reply) {
         var r = URLRequest(url: URL(string: "https://oauth2.googleapis.com/token")!)
         r.httpMethod = "POST"
         r.setValue("application/x-www-form-urlencoded", forHTTPHeaderField: "Content-Type")
@@ -86,20 +112,23 @@ actor DriveClient {
         form.queryItems = fields.merging(["client_id": clientID]) { $1 }.map { URLQueryItem(name: $0, value: $1) }
         r.httpBody = form.percentEncodedQuery?.replacingOccurrences(of: "+", with: "%2B").data(using: .utf8)
         let (data, response) = try await send(r)
-        struct Reply: Decodable { var access_token: String?; var refresh_token: String?; var expires_in: Double?; var error: String? }
         let reply = try? JSONDecoder().decode(Reply.self, from: data)
         if reply?.error == "invalid_grant" { set(nil); throw DriveError.signedOut }
         guard response.statusCode == 200, let reply, let access = reply.access_token, let renew = reply.refresh_token ?? refresh else {
             throw DriveError.server(response.statusCode, reply?.error ?? "")
         }
-        return DriveToken(access: access, refresh: renew, expires: Date().addingTimeInterval((reply.expires_in ?? 3600) - 60))
+        return (DriveToken(access: access, refresh: renew, expires: Date().addingTimeInterval((reply.expires_in ?? 3600) - 60), nonce: token?.nonce), reply)
     }
 
     private func access(rejected: String? = nil) async throws -> String {
         guard let token else { throw DriveError.notConnected }
         if token.access != rejected, token.expires > Date() { return token.access }
         if renewing == nil {
-            renewing = Task { try await grant(["grant_type": "refresh_token", "refresh_token": token.refresh], keep: token.refresh) }
+            renewing = Task {
+                let (fresh, reply) = try await grant(["grant_type": "refresh_token", "refresh_token": token.refresh], keep: token.refresh)
+                if let id = reply.id_token { idToken = id }
+                return fresh
+            }
         }
         let job = renewing!
         defer { renewing = nil }
@@ -237,7 +266,7 @@ actor DriveClient {
     }
 }
 
-/// Keeps projects on this device and in the user's Drive the same.
+/// Who is signed in, and keeping the projects on this device and in that account's Drive the same.
 @MainActor @Observable
 final class DriveSync {
     struct Link: Codable, Equatable { var file: String; var md5: String; var synced: Date }
@@ -246,27 +275,48 @@ final class DriveSync {
 
     private(set) var state = State.off
     private(set) var lastSync: Date?
-    var clientID: String { didSet { UserDefaults.standard.set(clientID, forKey: "drive.client") } }
+    private(set) var account: Google.Account? { didSet { countDrive() } }
+    private var skipped: Bool { didSet { if google.keeps { UserDefaults.standard.set(skipped, forKey: "welcome.skipped") } } }
 
     private let library: Library
-    private var links: [UUID: Link] { didSet { UserDefaults.standard.set(try? JSONEncoder().encode(links), forKey: linksKey); library.inDrive = connected ? Set(links.keys) : [] } }
+    private var links: [UUID: Link] { didSet { UserDefaults.standard.set(try? JSONEncoder().encode(links), forKey: linksKey); countDrive() } }
     private var trash: [String] { didSet { UserDefaults.standard.set(trash, forKey: "drive.trash") } }
     private let linksKey: String
     private var client: DriveClient?
     private var again = false
     private let monitor = NWPathMonitor()
-    private let web = WebSignIn()
+    private let google: Google.Door
+    private let presets: Presets?
+    private let delay: Double, pause: Double
+    private var timer: Task<Void, Never>?
+    private var quiet = false   // a save that came from Drive must not start another sync
+    private static let key = "milo.google", who = "milo.account"
     private(set) var connected = false
+    /// Saved in the account, even while the sign-in has run out.
+    private func countDrive() { library.inDrive = connected || account != nil ? Set(links.keys) : [] }
     /// The project open in the editor; pulling over it would fight the user's edits.
     var editing: UUID?
 
-    init(_ library: Library, client: DriveClient? = nil, linksKey: String = "drive.links") {
+    init(_ library: Library, client: DriveClient? = nil, linksKey: String = "drive.links", google: Google.Door? = nil, presets: Presets? = nil, delay: Double = 8, pause: Double = 1) {
+        let google = google ?? .real
+        self.google = google
+        self.presets = presets
+        self.delay = delay
+        self.pause = pause
         self.library = library
         self.linksKey = linksKey
-        clientID = UserDefaults.standard.string(forKey: "drive.client") ?? ""
+        skipped = google.keeps && UserDefaults.standard.bool(forKey: "welcome.skipped")
+        account = google.keeps && client == nil ? Keychain.load(Self.who) : nil
         links = UserDefaults.standard.data(forKey: linksKey).flatMap { try? JSONDecoder().decode([UUID: Link].self, from: $0) } ?? [:]
         trash = UserDefaults.standard.stringArray(forKey: "drive.trash") ?? []
-        if let client { use(client) } else if !clientID.isEmpty, let token: DriveToken = Keychain.load("milo.drive") { use(DriveClient(clientID: clientID, token: token, session: .unsaved) { Keychain.save("milo.drive", $0) }) }
+        if let client { use(client) }
+        else if account != nil {
+            if let token: DriveToken = Keychain.load(Self.key) { use(DriveClient(clientID: google.clientID, token: token, session: google.session) { Keychain.save(Self.key, $0) }) }
+            else { state = .failed(DriveError.signedOut.localizedDescription) }
+        }
+        countDrive()
+        library.onSave = { [weak self] in self?.saveSoon() }
+        presets?.onChange = { [weak self] in self?.saveSoon() }
         monitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
             Task { @MainActor in if online, self?.state == .offline { await self?.sync() } }
@@ -278,34 +328,104 @@ final class DriveSync {
         client = c
         connected = true
         state = .idle
-        library.inDrive = Set(links.keys)
+        countDrive()
     }
 
-    func connect() async {
-        let id = clientID.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard id.hasSuffix(".apps.googleusercontent.com") else { state = .failed(DriveError.badClient.localizedDescription); return }
-        clientID = id
-        do {
-            let scheme = id.split(separator: ".").reversed().joined(separator: "."), redirect = scheme + ":/oauth"
-            let verifier = Self.random(), check = Self.random()
-            var url = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
-            url.queryItems = ["client_id": id, "redirect_uri": redirect, "response_type": "code", "scope": "https://www.googleapis.com/auth/drive.file",
-                              "code_challenge": Data(SHA256.hash(data: Data(verifier.utf8))).urlSafe, "code_challenge_method": "S256", "state": check]
-                .map { URLQueryItem(name: $0, value: $1) }
-            let reply = try await web.open(url.url!, scheme: scheme)
-            let items = URLComponents(url: reply, resolvingAgainstBaseURL: false)?.queryItems ?? []
-            func item(_ n: String) -> String? { items.first { $0.name == n }?.value }
-            guard item("state") == check, let code = item("code") else { throw DriveError.cancelled }
-            let c = DriveClient(clientID: id, token: nil, session: .unsaved) { Keychain.save("milo.drive", $0) }
-            try await c.exchange(code: code, verifier: verifier, redirect: redirect)
-            use(c)
-            await sync()
-        } catch { state = .failed(error.localizedDescription) }
+    // MARK: Signing in
+
+    /// First start, or after signing out: ask before anything else.
+    var welcome: Bool { google.ready && account == nil && !skipped }
+    func skip() { skipped = true; state = .off }
+
+    @discardableResult
+    func signIn() async -> Bool {
+        do { try await enter() }
+        catch DriveError.cancelled { return false }
+        catch { state = .failed(error.localizedDescription); return false }
+        Task { await sync() }   // projects arrive while the person can already look around
+        return true
     }
+
+    private func enter() async throws {
+        guard google.ready else { throw DriveError.badClient }
+        let id = google.clientID, scheme = id.split(separator: ".").reversed().joined(separator: "."), redirect = scheme + ":/oauth"
+        let verifier = Google.random(), check = Google.random(), nonce = Google.random()
+        var url = URLComponents(string: "https://accounts.google.com/o/oauth2/v2/auth")!
+        var ask = ["client_id": id, "redirect_uri": redirect, "response_type": "code", "scope": "openid email profile " + Google.drive,
+                   "code_challenge": Data(SHA256.hash(data: Data(verifier.utf8))).urlSafe, "code_challenge_method": "S256", "state": check, "nonce": Google.hash(nonce)]
+        if let account { ask["login_hint"] = account.email } else { ask["prompt"] = "select_account" }
+        url.queryItems = ask.map { URLQueryItem(name: $0, value: $1) }
+        let reply = try await google.open(url.url!, scheme)
+        let items = URLComponents(url: reply, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        func item(_ n: String) -> String? { items.first { $0.name == n }?.value }
+        guard item("state") == check, let code = item("code") else { throw DriveError.cancelled }
+        let keeps = google.keeps
+        let c = DriveClient(clientID: id, token: nil, session: google.session, pause: pause) { if keeps { Keychain.save(Self.key, $0) } }
+        let who = try await c.exchange(code: code, verifier: verifier, redirect: redirect, nonce: nonce, only: account)
+        account = who
+        if keeps { Keychain.save(Self.who, who) }
+        skipped = false
+        use(c)
+    }
+
+    /// Proof of who is signed in, asking first if nobody is.
+    func identity() async throws -> Google.Identity {
+        if client == nil { try await enter(); Task { await sync() } }
+        guard let client else { throw DriveError.notConnected }
+        return try await client.identity()
+    }
+
+    /// Projects whose latest version is not in the account yet.
+    var waiting: Int { library.projects.filter { p in links[p.id].map { p.updated > $0.synced } ?? true }.count }
+
+    /// Saves everything first, then takes this account's projects off the device. False, with nothing changed, if saving did not work.
+    /// `anyway` signs out regardless and leaves every project here.
+    func signOut(anyway: Bool = false) async -> Bool {
+        if !anyway {
+            await settle()
+            guard client != nil, state == .idle, waiting == 0 else { return false }
+            for p in library.projects where links[p.id] != nil { library.delete(p.id) }
+            presets?.clear()
+            library.cleanUp()
+        }
+        disconnect()
+        account = nil
+        skipped = false
+        if google.keeps { Keychain.save(Self.who, nil as Google.Account?) }
+        return true
+    }
+
+    /// Syncs, and waits for a sync that was already running.
+    func settle() async {
+        await sync()
+        while case .syncing = state { try? await Task.sleep(for: .milliseconds(100)) }
+    }
+
+    /// Keeps the app alive a little longer when it is left with work still to save.
+    func finishInBackground() {
+        guard connected, waiting > 0 || state != .idle else { return }
+        var job = UIBackgroundTaskIdentifier.invalid
+        func end() { UIApplication.shared.endBackgroundTask(job); job = .invalid }
+        job = UIApplication.shared.beginBackgroundTask { end() }
+        Task { await settle(); end() }
+    }
+
+    /// Soon after a change, and at most this often while someone keeps editing.
+    private func saveSoon() {
+        guard connected, !quiet, timer == nil else { return }
+        timer = Task { [weak self, delay] in
+            try? await Task.sleep(for: .seconds(delay))
+            self?.timer = nil
+            await self?.sync()
+        }
+    }
+    private func keep(_ p: Project) throws { quiet = true; defer { quiet = false }; try library.save(p) }
 
     /// Leaves every file where it is, on both sides.
     func disconnect() {
-        Keychain.save("milo.drive", nil as DriveToken?)
+        if google.keeps { Keychain.save(Self.key, nil as DriveToken?) }
+        timer?.cancel()
+        timer = nil
         if let client { Task { await client.close() } }
         client = nil
         connected = false
@@ -341,7 +461,9 @@ final class DriveSync {
             guard self.client === client else { return }   // disconnected meanwhile
             state = .idle
             lastSync = Date()
+            quiet = true   // or a project that still does not fit would start the next sync, forever
             library.retryUnsaved()
+            quiet = false
         } catch where self.client !== client {   // disconnected meanwhile
         } catch DriveError.offline { state = .offline
         } catch DriveError.signedOut {
@@ -358,7 +480,7 @@ final class DriveSync {
         let mediaIDs = Dictionary(files.filter { $0.appProperties?["kind"] == "media" }.map { ($0.name, $0.id) }) { a, _ in a }
         let remote = Dictionary(files.compactMap { f in f.appProperties?["project"].flatMap(UUID.init(uuidString:)).map { ($0, f) } }) { a, _ in a }
 
-        func push(_ p: Project, over file: DriveClient.File?) async throws {
+        func push(_ p: Project, over file: DriveClient.File?, copy: Bool = false) async throws {
             state = .syncing("Saving \(p.name)")
             // Media first: a project never appears in Drive before the clips it needs.
             for name in Set(p.layers.compactMap(\.media)) where !media.contains(name) && FileManager.default.fileExists(atPath: Files.media(name).path) {
@@ -371,6 +493,8 @@ final class DriveSync {
             defer { try? FileManager.default.removeItem(at: temp) }
             try JSONEncoder().encode(p).write(to: temp)
             let saved = try await client.put(temp, name: p.name + ".milo", type: "application/json", properties: ["kind": "project", "project": p.id.uuidString], folder: folder, replacing: file?.id)
+            // Deleted here while it was on its way: it must not come back.
+            guard copy || library.projects.contains(where: { $0.id == p.id }) else { trash.append(saved.id); again = true; return }
             links[p.id] = Link(file: saved.id, md5: saved.md5Checksum ?? "", synced: p.updated)
         }
         func fetch(_ f: DriveClient.File) async throws -> Project {
@@ -384,58 +508,54 @@ final class DriveSync {
             return p
         }
 
-        for id in Set(library.projects.map(\.id)).union(remote.keys) {
+        // One project that cannot be read must not stop the others from being saved.
+        var trouble: Error?
+        func each(_ f: () async throws -> Void) async throws {
+            do { try await f() }
+            catch let e as DriveError { if case .server = e { trouble = e } else { throw e } }
+            catch let e as CancellationError { throw e }
+            catch { trouble = error }
+        }
+        try await each { try await self.pass(presets: client, files, folder) }
+
+        for id in Set(library.projects.map(\.id)).union(remote.keys) { try await each {
             let local = library.projects.first { $0.id == id }, file = remote[id]
+            if let file, trash.contains(file.id) { again = true; return }   // deleted since the list was made
             switch Self.decide(local: local?.updated, remote: file.map { $0.md5Checksum ?? "" }, link: links[id]) {
             case .nothing: break
             case .push: try await push(local!, over: file)
             case .pull:
-                guard id != editing else { continue }
+                guard id != editing else { return }
                 let p = try await fetch(file!)
+                // Opened, changed or deleted here while it was coming down.
+                guard id != editing, !trash.contains(file!.id), library.projects.first(where: { $0.id == id })?.updated == local?.updated else { again = true; return }
                 links[id] = Link(file: file!.id, md5: file!.md5Checksum ?? "", synced: p.updated)
-                try library.save(p)
+                try keep(p)
             case .conflict:
                 // Both sides changed. Keep both: Drive's version becomes a separate copy.
                 var theirs = try await fetch(file!)
                 if let local, local.layers != theirs.layers || local.beats != theirs.beats {
                     theirs.id = UUID()
                     theirs.name += " (from Drive)"
-                    try await push(theirs, over: nil)
-                    try library.save(theirs)
+                    try await push(theirs, over: nil, copy: true)
+                    try keep(theirs)
                 }
                 try await push(local!, over: file)
             }
-        }
+        } }
+        if let trouble { throw trouble }
     }
 
-    private static func random() -> String {
-        var b = [UInt8](repeating: 0, count: 32)
-        _ = SecRandomCopyBytes(kSecRandomDefault, 32, &b)
-        return Data(b).urlSafe
-    }
-}
-
-private extension Data {
-    var urlSafe: String { base64EncodedString().replacing("+", with: "-").replacing("/", with: "_").replacing("=", with: "") }
-}
-
-@MainActor
-private final class WebSignIn: NSObject, ASWebAuthenticationPresentationContextProviding {
-    private var session: ASWebAuthenticationSession?
-
-    func open(_ url: URL, scheme: String) async throws -> URL {
-        try await withCheckedThrowingContinuation { c in
-            let s = ASWebAuthenticationSession(url: url, callbackURLScheme: scheme) { reply, error in
-                if let reply { c.resume(returning: reply) }
-                else if (error as? ASWebAuthenticationSessionError)?.code == .canceledLogin { c.resume(throwing: DriveError.cancelled) }
-                else { c.resume(throwing: error ?? DriveError.cancelled) }
-            }
-            s.presentationContextProvider = self
-            session = s
-            s.start()
-        }
-    }
-    func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
-        UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first ?? ASPresentationAnchor()
+    /// Saved looks, curves, workspaces and favorite effects travel as one small file.
+    private func pass(presets client: DriveClient, _ files: [DriveClient.File], _ folder: String) async throws {
+        guard let presets else { return }
+        let file = files.first { $0.appProperties?["kind"] == "presets" }, stamp = file?.appProperties?["stamp"]
+        if let file, let stamp, stamp != presets.stamp { presets.take(try JSONDecoder().decode(Presets.Kept.self, from: try await client.download(file.id)), stamp) }
+        guard presets.dirty else { return }
+        let kept = presets.kept, new = UUID().uuidString, temp = URL.temporaryDirectory.appending(path: new)
+        defer { try? FileManager.default.removeItem(at: temp) }
+        try JSONEncoder().encode(kept).write(to: temp)
+        _ = try await client.put(temp, name: "Saved looks and curves", type: "application/json", properties: ["kind": "presets", "stamp": new], folder: folder, replacing: file?.id)
+        presets.sent(kept, new)
     }
 }
