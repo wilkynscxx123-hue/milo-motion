@@ -130,11 +130,12 @@ struct BigButton: ButtonStyle {
 struct Chip: ButtonStyle {
     var on = false
     var height: CGFloat = 32
+    var tint = Color.accent
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.font(.label).lineLimit(1).padding(.horizontal, Gap.two).frame(minHeight: height)
             .foregroundStyle(on ? Color.ink : enabled ? .paper : .faint)
-            .surface(on ? .accent : configuration.isPressed ? .pressed : .raised, line: on ? .clear : .line)
+            .surface(on ? tint : configuration.isPressed ? .pressed : .raised, line: on ? .clear : .line)
             .contentShape(Rectangle()).pressable(configuration.isPressed).motion(Motion.press, value: on)
     }
 }

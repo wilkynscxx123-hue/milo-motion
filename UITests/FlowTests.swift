@@ -29,7 +29,7 @@ final class FlowTests: XCTestCase {
             let f = picture.frame, format = UIGraphicsImageRendererFormat()
             format.scale = 1
             let raw = XCUIScreen.main.screenshot().image
-            let dot = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { _ in raw.draw(at: CGPoint(x: -(f.minX + f.width * 0.1), y: -(f.minY + f.height * 0.2))) }
+            let dot = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { _ in raw.draw(at: CGPoint(x: -f.midX, y: -(f.minY + f.height * 0.2))) }
             var px = [UInt8](repeating: 0, count: 4)
             let c = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             if let cg = dot.cgImage { c?.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1)) }

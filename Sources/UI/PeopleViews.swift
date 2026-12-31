@@ -177,7 +177,7 @@ struct QueueView: View {
             PostCard(community: community, post: p, open: open)
             HStack(spacing: Gap.one) {
                 Button("Keep post") { act { if await community.attempt({ try await community.client.close(reportsOn: p.id) }) { cases?.removeAll { $0.post == p.id } } } }.buttonStyle(Chip(height: 44)).accessibilityIdentifier("keep-\(p.id)")
-                Button("Delete post") { act { await community.delete(p) } }.buttonStyle(Chip(on: true, height: 44)).accessibilityIdentifier("remove-\(p.id)")
+                Button("Delete post") { act { await community.delete(p) } }.buttonStyle(Chip(on: true, height: 44, tint: .danger)).accessibilityIdentifier("remove-\(p.id)")
                 Spacer()
             }.disabled(busy)
         }

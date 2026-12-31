@@ -20,15 +20,15 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(Fader.moved(3, by: 0.26, in: 0...10, step: 1), 6)
     }
 
-    func testFloatingLightsStayAroundTheScreenAndMoveSlowly() {
-        XCTAssertGreaterThan(Mote.all.count, 40)
-        let now = Date().timeIntervalSinceReferenceDate
-        for m in Mote.all {
-            for s in stride(from: 0.0, to: 600, by: 7) {
-                let a = m.place(now + s), b = m.place(now + s + 1 / 30)
-                XCTAssertTrue((-0.1...1.1).contains(a.x) && (-0.1...1.1).contains(a.y))
-                XCTAssertTrue(abs(a.y - b.y) < 0.002 || abs(a.y - b.y) > 1.1, "drifts, or comes back in from below")
-                XCTAssertTrue((0...0.7).contains(m.light(now + s)), "never bright enough to fight with text")
+    @MainActor func testFloatingLightsFillTheScreenAndLeaveBeforeTheyEnd() {
+        for size in [CGSize(width: 402, height: 874), CGSize(width: 874, height: 402), CGSize(width: 820, height: 1180)] {
+            let sky = FloatingLights.Sky(frame: CGRect(origin: .zero, size: size))
+            sky.layoutIfNeeded()
+            let live = sky.cells.reduce(0) { $0 + Double($1.birthRate * $1.lifetime) }
+            XCTAssertTrue((30...180).contains(live), "\(live) lights at \(size)")
+            for c in sky.cells {
+                XCTAssertNotNil(c.contents)
+                XCTAssertGreaterThan(Double(c.lifetime) * Double(c.velocity - c.velocityRange), size.height + FloatingLights.Sky.margin * 2 - 1, "none may vanish in view")
             }
         }
     }
