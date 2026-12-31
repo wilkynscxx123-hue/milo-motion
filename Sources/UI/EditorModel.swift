@@ -26,12 +26,21 @@ enum Panel: String, CaseIterable, Identifiable {
     }
 }
 
+/// What the Add panel offers.
+enum Source: String, CaseIterable {
+    case media = "Media", audio = "Audio", shape = "Shapes", text = "Text", object = "Objects"
+    var symbol: String {
+        switch self { case .media: "photo.on.rectangle"; case .audio: "waveform"; case .shape: "square.on.circle"; case .text: "textformat"; case .object: "scope" }
+    }
+}
+
 /// The one editing session behind all workspace layouts.
 @MainActor @Observable
 final class EditorModel {
     private(set) var project: Project
     var selection: UUID? { didSet { if selection != oldValue { node = nil; param = .prop(Prop.allCases.first { layer?[$0].keys.isEmpty == false } ?? .x); if selection == nil { panel = .add } else if oldValue == nil || !panel.fits(layer) { panel = .tools } } } }
     var panel = Panel.add
+    var source = Source.media
     var param = ParamRef.prop(.x)
     var node: UUID?
     var message: String?
@@ -55,6 +64,7 @@ final class EditorModel {
     @ObservationIgnored private var seeking = false
     @ObservationIgnored private var wanted: Double?
     @ObservationIgnored private var observer: Any?
+    @ObservationIgnored private var stops: [Any] = []
 
     var layer: Layer? { selection.flatMap { project[$0] } }
     /// Playhead inside the selected layer.
@@ -68,6 +78,13 @@ final class EditorModel {
         observer = player.addPeriodicTimeObserver(forInterval: CMTime(value: 1, timescale: 30), queue: .main) { [weak self] t in
             MainActor.assumeIsolated { self?.tick(t.seconds) }
         }
+        // A call or unplugged headphones stop the sound, so the play button has to follow.
+        for name in [AVAudioSession.interruptionNotification, AVAudioSession.routeChangeNotification] {
+            stops.append(NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] note in
+                guard Self.stopsSound(note) else { return }
+                MainActor.assumeIsolated { self?.pause() }
+            })
+        }
         rebuild()
     }
 
@@ -77,6 +94,8 @@ final class EditorModel {
         saveNow()
         if let observer { player.removeTimeObserver(observer) }
         observer = nil
+        stops.forEach(NotificationCenter.default.removeObserver)
+        stops = []
         player.replaceCurrentItem(with: nil)
     }
 
@@ -409,6 +428,11 @@ final class EditorModel {
         guard playing, !seeking, t.isFinite else { return }
         time = t
         if t >= project.duration - project.frame { pause() }
+    }
+
+    nonisolated static func stopsSound(_ n: Notification) -> Bool {
+        if n.name == AVAudioSession.interruptionNotification { return n.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt == AVAudioSession.InterruptionType.began.rawValue }
+        return n.userInfo?[AVAudioSessionRouteChangeReasonKey] as? UInt == AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue
     }
 
     func toggle() { playing ? pause() : play() }

@@ -176,7 +176,7 @@ struct NodePanel: View {
                     linking = nil
                     var ok = false
                     model.editLayer { ok = $0.connect(from, to: id, port: n) }
-                    if !ok { model.message = "That would make a loop." }
+                    if !ok, !l.locked { model.message = "That would make a loop." }
                 }.offset(x: -Self.size.width / 2, y: offset(id, n, l))
             }
         }

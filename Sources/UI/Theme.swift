@@ -72,6 +72,11 @@ extension Font {
     static func icon(_ size: CGFloat) -> Font { .system(size: size, weight: .medium) }
 }
 
+extension Text {
+    /// Placeholder text. The system's own is too dim to read on dark surfaces.
+    static func hint(_ s: String) -> Text { Text(s).foregroundStyle(Color.muted) }
+}
+
 extension View {
     func surface(_ color: Color = .raised, radius: CGFloat = Round.control, line: Color = .line) -> some View {
         background(color, in: RoundedRectangle(cornerRadius: radius)).overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(line, lineWidth: 1).allowsHitTesting(false) }
@@ -79,7 +84,7 @@ extension View {
     /// Text boxes outside of forms.
     func field(height: CGFloat = 40) -> some View { modifier(FieldLook(height: height)) }
     /// Forms and lists shown as sheets.
-    func sheetStyle() -> some View { font(.text).foregroundStyle(Color.paper).scrollContentBackground(.hidden).background(Color.panel).presentationCornerRadius(Round.sheet).presentationDragIndicator(.visible).presentationBackground(Color.panel) }
+    func sheetStyle() -> some View { contentMargins(.top, Gap.one, for: .scrollContent).font(.text).foregroundStyle(Color.paper).scrollContentBackground(.hidden).background(Color.panel).presentationCornerRadius(Round.sheet).presentationDragIndicator(.visible).presentationBackground(Color.panel) }
     func hairline(_ edge: VerticalEdge) -> some View { overlay(alignment: edge == .top ? .top : .bottom) { Color.line.frame(height: 1).allowsHitTesting(false) } }
 }
 
@@ -101,7 +106,7 @@ struct SearchField: View {
     var body: some View {
         HStack(spacing: Gap.one) {
             Image(systemName: "magnifyingglass").font(.icon(14)).foregroundStyle(typing ? Color.coral : .muted)
-            TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Color.muted)).font(.text).focused($typing).autocorrectionDisabled().submitLabel(.search).accessibilityLabel(prompt)
+            TextField("", text: $text, prompt: .hint(prompt)).font(.text).focused($typing).autocorrectionDisabled().submitLabel(.search).accessibilityLabel(prompt)
             if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark").font(.icon(12)).foregroundStyle(Color.soft).frame(width: height, height: height).contentShape(Rectangle()) }.buttonStyle(Press()).accessibilityLabel("Clear search") }
         }.padding(.leading, Gap.two).padding(.trailing, text.isEmpty ? Gap.two : 0).frame(height: height).surface(line: typing ? .coral : .line).motion(Motion.press, value: typing)
     }
@@ -167,7 +172,7 @@ struct Tabs<T: Hashable>: View {
                         .overlay(alignment: .bottom) { if on { Color.coral.frame(height: 2).matchedGeometryEffect(id: "line", in: line) } }.contentShape(Rectangle())
                 }.buttonStyle(Press()).accessibilityAddTraits(on ? .isSelected : [])
             }
-        }.motion(Motion.slide, value: selection)
+        }.motion(Motion.slide, value: selection).sensoryFeedback(.selection, trigger: selection)
     }
 }
 extension Tabs where T == String {

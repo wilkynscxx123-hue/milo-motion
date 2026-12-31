@@ -28,7 +28,7 @@ struct LayoutSheet: View {
                     Toggle("Node canvas", isOn: bind(\.nodes))
                     Toggle("Presets and beat bar", isOn: bind(\.quickBar))
                     HStack {
-                        TextField("Name this workspace", text: $name)
+                        TextField("Name this workspace", text: $name, prompt: .hint("Name this workspace"))
                         Button("Save") {
                             var w = work
                             w.name = name
@@ -101,6 +101,7 @@ struct ExportSheet: View {
     @State private var fps = 30
     @State private var hevc = true
     @State private var note: String?
+    @State private var saved = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -115,10 +116,7 @@ struct ExportSheet: View {
                     } footer: { Text("Keep Milo Motion open. If you leave, the export starts again when you return.") }
                 case .done(let url):
                     Section {
-                        Label("Export finished", systemImage: "checkmark.circle.fill").foregroundStyle(Color.coral).accessibilityIdentifier("export done")
-                        Button("Save to Photos") {
-                            Task { do { try await Exporter.saveToPhotos { PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url) }; note = "Saved to Photos" } catch { note = error.localizedDescription } }
-                        }
+                        Label("Export finished", systemImage: "checkmark.circle.fill").foregroundStyle(Color.good).accessibilityIdentifier("export done")
                         ShareLink(item: url)
                         Button("Export again") { exporter.cancel() }
                         if let note { Text(note).font(.note).foregroundStyle(Color.muted) }
@@ -131,17 +129,34 @@ struct ExportSheet: View {
                         Toggle("Smaller file (HEVC)", isOn: $hevc)
                     } footer: { if let w = warning { Text(w).foregroundStyle(Color.sand) } }
                     Section {
-                        Button("Export video") { note = nil; exporter.start(project, height: height, fps: fps, hevc: hevc) }.accessibilityIdentifier("export start")
                         Button("Save this frame to Photos") { dismiss(); saveFrame() }
                     }
                 }
-            }.listRowBackground(Color.raised) }.sheetStyle().navigationTitle("Export").navigationBarTitleDisplayMode(.inline).tint(.coral)
+            }.listRowBackground(Color.raised) }.sheetStyle()
+            // Always in reach, whatever the height of the sheet.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                Group {
+                    switch exporter.state {
+                    case .running: EmptyView()
+                    case .done(let url): Button("Save to Photos") { save(url) }.disabled(saved)
+                    case .idle, .failed: Button("Export video") { note = nil; saved = false; exporter.start(project, height: height, fps: fps, hevc: hevc) }.accessibilityIdentifier("export start")
+                    }
+                }.buttonStyle(BigButton()).padding(.horizontal, Gap.two).padding(.vertical, Gap.one).background(Color.panel.ignoresSafeArea(edges: .bottom))
+            }
+            .navigationTitle("Export").navigationBarTitleDisplayMode(.inline).tint(.coral)
         }
         .interactiveDismissDisabled(running)
         .onAppear { short = min(project.width, project.height); fps = project.fps }
         .onDisappear { exporter.cancel() }
     }
 
+    private func save(_ url: URL) {
+        saved = true   // one tap, one copy in Photos
+        Task {
+            do { try await Exporter.saveToPhotos { PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url) }; note = "Saved to Photos" }
+            catch { note = error.localizedDescription; saved = false }
+        }
+    }
     private var running: Bool { if case .running = exporter.state { true } else { false } }
     private var height: Int { project.height <= project.width ? short : Int((Double(short) * Double(project.height) / Double(project.width) / 2).rounded()) * 2 }
 
@@ -175,7 +190,7 @@ struct DriveSheet: View {
                         Button("Sync now") { Task { await drive.sync() } }
                         Button("Disconnect", role: .destructive) { drive.disconnect() }
                     } else {
-                        TextField("iOS client ID", text: $drive.clientID).textInputAutocapitalization(.never).autocorrectionDisabled()
+                        TextField("iOS client ID", text: $drive.clientID, prompt: .hint("iOS client ID")).textInputAutocapitalization(.never).autocorrectionDisabled()
                         Button("Connect Google Drive") { Task { await drive.connect() } }.disabled(drive.clientID.isEmpty)
                         DisclosureGroup("How to get a client ID", isExpanded: $help) {
                             Text("1. Open console.cloud.google.com and make a project.\n2. Turn on the Google Drive API.\n3. Set up the consent screen and add yourself as a test user.\n4. Create credentials: OAuth client ID, type iOS, bundle ID app.milomotion.ios.\n5. Paste the client ID here.").font(.note)

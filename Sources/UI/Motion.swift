@@ -49,6 +49,12 @@ struct Press: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View { configuration.label.pressable(configuration.isPressed) }
 }
 
+private struct Dim: ViewModifier { var to: Double; func body(content: Content) -> some View { content.opacity(to) } }
+extension AnyTransition {
+    /// Stays in full view underneath while the next screen fades in on top, so nothing dips to black.
+    static let stay = AnyTransition.modifier(active: Dim(to: 0.99), identity: Dim(to: 1))
+}
+
 extension View {
     func motion<V: Equatable>(_ a: Animation, value: V) -> some View { modifier(Moves(animation: a, value: value)) }
     func arrive(_ index: Int = 0) -> some View { modifier(Arrive(index: index)) }

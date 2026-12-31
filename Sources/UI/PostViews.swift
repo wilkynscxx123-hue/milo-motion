@@ -53,6 +53,7 @@ struct PostCard: View {
         .padding(.vertical, Gap.two).hairline(.bottom)
         .contentShape(Rectangle()).onTapGesture { if !main { open(.thread(post.id)) } }
         .accessibilityElement(children: .contain)
+        .sensoryFeedback(.impact(weight: .light), trigger: post.liked)
         .fullScreenCover(isPresented: $viewing) { if let m = post.media { MediaView(url: community.client.link(m), video: post.media_type == "video").zoomed(from: "media", in: frame) } }
         .alert("Delete this post?", isPresented: $deleting) {
             Button("Delete", role: .destructive) { Task { await community.delete(post) } }
@@ -69,7 +70,7 @@ struct PostCard: View {
             HStack(spacing: Gap.one) {
                 Image(systemName: symbol).font(.icon(15)).contentTransition(.symbolEffect(.replace))
                 if n > 0 { Text(n.formatted(.number.notation(.compactName))).font(.label).contentTransition(.numericText(value: Double(n))) }
-            }.foregroundStyle(on ? Color.coral : .muted).padding(.horizontal, Gap.one).frame(minWidth: 44, minHeight: 44).contentShape(Rectangle()).motion(Motion.slide, value: n)
+            }.foregroundStyle(on ? Color.coral : .muted).padding(.horizontal, Gap.one).frame(minWidth: 52, minHeight: 44, alignment: .leading).contentShape(Rectangle()).motion(Motion.slide, value: n)
         }.buttonStyle(Press())
     }
     private func picture(_ path: String) -> some View {

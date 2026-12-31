@@ -101,6 +101,30 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(Double(wave.count), 100, accuracy: 2); XCTAssertLessThan(wave[10], 0.05); XCTAssertEqual(wave[80], 0.5, accuracy: 0.05)
     }
 
+    @MainActor func testACallOrUnpluggedHeadphonesStopPlayback() throws {
+        var p = Project(); p.layers = [star()]
+        let m = EditorModel(p, library: Library(folder: try temp(), spare: try temp())), center = NotificationCenter.default
+        func call(_ t: AVAudioSession.InterruptionType) { center.post(name: AVAudioSession.interruptionNotification, object: nil, userInfo: [AVAudioSessionInterruptionTypeKey: t.rawValue]) }
+        m.play(); call(.ended); XCTAssertTrue(m.playing)
+        call(.began); XCTAssertFalse(m.playing)
+        m.play(); center.post(name: AVAudioSession.routeChangeNotification, object: nil, userInfo: [AVAudioSessionRouteChangeReasonKey: AVAudioSession.RouteChangeReason.oldDeviceUnavailable.rawValue])
+        XCTAssertFalse(m.playing)
+        m.close()
+    }
+
+    @MainActor func testCancellingAnExportStaysCancelled() async throws {
+        var p = Project(); p.width = 640; p.height = 360; p.layers = [star()]
+        let e = Exporter()
+        for wait in [0, 30, 300] {   // while preparing, while starting, while running
+            e.start(p, height: 360, fps: 30, hevc: false)
+            try await Task.sleep(for: .milliseconds(wait))
+            if case .done = e.state { continue }
+            e.cancel()
+            try await Task.sleep(for: .milliseconds(700))
+            XCTAssertEqual(e.state, .idle, "after \(wait) ms")
+        }
+    }
+
     @MainActor func testLockedLayersRefuseEveryCut() throws {
         var l = star(); l.locked = true
         var p = Project(); p.layers = [l]; p.beats = [1, 2]

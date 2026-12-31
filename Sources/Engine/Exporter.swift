@@ -31,6 +31,7 @@ final class Exporter {
         let url = URL.temporaryDirectory.appending(path: "\(project.name.replacing("/", with: "-"))-\(height)p.mp4")
         do {
             let timeline = try await Timeline.build(project)
+            try Task.checkCancellation()
             for attempt in 0..<3 {
                 try? FileManager.default.removeItem(at: url)
                 guard let s = AVAssetExportSession(asset: timeline.composition, presetName: hevc ? AVAssetExportPresetHEVCHighestQuality : AVAssetExportPresetHighestQuality) else {
@@ -45,7 +46,7 @@ final class Exporter {
                 session = s
                 let began = Date()
                 let ticker = Task { [weak self] in
-                    while !Task.isCancelled {
+                    while !Task.isCancelled, self?.session === s {   // a cancelled export must not report again
                         let p = Double(s.progress)
                         self?.state = .running(p)
                         self?.remaining = p > 0.02 ? Self.clock(Date().timeIntervalSince(began) * (1 - p) / p) : nil

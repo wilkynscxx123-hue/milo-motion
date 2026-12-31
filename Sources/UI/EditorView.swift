@@ -61,7 +61,7 @@ struct EditorView: View {
         .onChange(of: phase) { _, p in if p != .active { model.pause(); model.saveNow() } }
     }
 
-    private var picture: some View { Preview(model: model).matchedGeometryEffect(id: from, in: stage) }
+    private var picture: some View { Preview(model: model, poster: Thumbs.shared.image(model.project.id)).matchedGeometryEffect(id: from, in: stage) }
 
     private var top: some View {
         HStack(spacing: 0) {
@@ -91,7 +91,7 @@ struct EditorView: View {
             IconButton(symbol: "forward.frame", label: "Forward one frame") { model.step(1) }
             Spacer(minLength: 0)
             IconButton(symbol: onKey ? "diamond.fill" : "diamond", label: "Keyframe", on: onKey, width: 32) { model.toggleKey(model.param) }.disabled(!canKey).opacity(canKey ? 1 : 0.35)
-            IconButton(symbol: "mappin.and.ellipse", label: "Beat marker", width: 32) { model.toggleBeat() }
+            IconButton(symbol: "metronome", label: "Beat marker", width: 32) { model.toggleBeat() }
             IconButton(symbol: "scissors", label: "Split at playhead", width: 32) { model.split() }.disabled(l == nil).opacity(l == nil ? 0.35 : 1)
             IconButton(symbol: "arrow.left.and.right.square", label: "Fit timeline", width: 32) { fit += 1 }
         }.padding(.horizontal, Gap.one).frame(height: 44).background(Color.panel).hairline(.top)
@@ -132,9 +132,15 @@ struct EditorView: View {
     private var tools: some View {
         let named = work.tools
         return HStack(spacing: Gap.one) {
-            Button { choose(.add) } label: { Tile(title: "Add", symbol: "plus", color: .coral, on: open && model.panel == .add, named: named, slide: tool).frame(width: 60) }.buttonStyle(Press()).accessibilityLabel("Add").accessibilityIdentifier("tool-Add")
+            if model.layer != nil { Button { choose(.add) } label: { Tile(title: "Add", symbol: "plus", color: .coral, on: open && model.panel == .add, named: named, slide: tool).frame(width: 60) }.buttonStyle(Press()).accessibilityLabel("Add").accessibilityIdentifier("tool-Add") }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Gap.one) {
+                    if model.layer == nil {   // nothing selected, so offer everything that can be added
+                        ForEach(Source.allCases, id: \.self) { s in
+                            let on = open && model.panel == .add && model.source == s
+                            Button { open = !on; model.source = s; model.panel = .add } label: { Tile(title: s.rawValue, symbol: s.symbol, on: on, named: named, slide: tool).frame(width: 64) }.buttonStyle(Press()).accessibilityLabel(s.rawValue).accessibilityIdentifier("tool-\(s.rawValue)")
+                        }
+                    }
                     ForEach(Panel.allCases.filter { $0 != .tools && $0 != .add && $0.fits(model.layer) }) { p in
                         Button { choose(p) } label: { Tile(title: p.rawValue, symbol: p.symbol, on: open && model.panel == p, named: named, slide: tool).frame(width: 60) }.buttonStyle(Press()).accessibilityLabel(p.rawValue).accessibilityIdentifier("tool-\(p.rawValue)")
                     }
@@ -145,7 +151,7 @@ struct EditorView: View {
                     }
                 }.padding(.trailing, Gap.one)
             }
-        }.padding(.leading, Gap.one).padding(.vertical, Gap.one).background(Color.panel.ignoresSafeArea(edges: .bottom)).hairline(.top).motion(Motion.slide, value: open ? model.panel : nil)
+        }.padding(.leading, Gap.one).padding(.vertical, Gap.one).background(Color.panel.ignoresSafeArea(edges: .bottom)).hairline(.top).motion(Motion.slide, value: open ? model.panel.rawValue + model.source.rawValue : "")
     }
     private func choose(_ p: Panel) { open = !(open && model.panel == p); model.panel = p }
     private func action(_ title: String, _ symbol: String, _ color: Color = .paper, _ run: @escaping () -> Void) -> some View {
@@ -177,6 +183,8 @@ struct EditorView: View {
 /// The picture, with direct dragging of the selected layer and its own zoom.
 struct Preview: View {
     var model: EditorModel
+    var poster: UIImage?   // stands in until the player has its first frame
+    @State private var ready = false
     @State private var zoom = 1.0
     @State private var pan = CGSize.zero
     private enum Hold { case move(x: Double, y: Double), size(scale: Double, turn: Double, pivot: CGPoint) }
@@ -189,7 +197,8 @@ struct Preview: View {
         GeometryReader { geo in
             let c = model.project.canvas, s = min(geo.size.width / c.width, geo.size.height / c.height), size = CGSize(width: c.width * s, height: c.height * s)
             ZStack {
-                PlayerSurface(player: model.player).accessibilityIdentifier("preview")
+                if !ready, let poster { Image(uiImage: poster).resizable().accessibilityHidden(true) }
+                PlayerSurface(player: model.player) { ready = true }.accessibilityIdentifier("preview")
                 Rectangle().strokeBorder(.white.opacity(0.1), lineWidth: 1 / zoom).allowsHitTesting(false)
                 if centred[0] { Color.coral.frame(width: 1 / zoom).allowsHitTesting(false) }
                 if centred[1] { Color.coral.frame(height: 1 / zoom).allowsHitTesting(false) }
@@ -316,10 +325,15 @@ private extension CGSize {
 
 struct PlayerSurface: UIViewRepresentable {
     var player: AVPlayer
+    var ready: () -> Void
     final class Surface: UIView {
+        var watch: NSKeyValueObservation?
         override static var layerClass: AnyClass { AVPlayerLayer.self }
         var video: AVPlayerLayer { layer as! AVPlayerLayer }
     }
-    func makeUIView(context: Context) -> Surface { let v = Surface(); v.video.player = player; v.video.videoGravity = .resizeAspect; v.backgroundColor = .black; return v }
+    func makeUIView(context: Context) -> Surface { let v = Surface(); v.video.player = player; v.video.videoGravity = .resizeAspect; v.backgroundColor = .clear
+        v.watch = v.video.observe(\.isReadyForDisplay, options: [.initial, .new]) { layer, _ in if layer.isReadyForDisplay { DispatchQueue.main.async(execute: ready) } }
+        return v
+    }
     func updateUIView(_ v: Surface, context: Context) { v.video.player = player }
 }

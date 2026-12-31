@@ -42,6 +42,7 @@ extension View {
     func screen(_ title: String) -> some View {
         frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.ink.ignoresSafeArea())
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbarBackground(Color.ink, for: .navigationBar)
+            .toolbar { ToolbarItem(placement: .principal) { Text(title).font(.sheetTitle).foregroundStyle(Color.paper).accessibilityAddTraits(.isHeader) } }
     }
     func notices(_ community: Community) -> some View { modifier(Notices(community: community)) }
     func dock<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
@@ -92,8 +93,8 @@ private struct SignInView: View {
                 Text(new ? "Join the community" : "Welcome back").font(.screen).foregroundStyle(Color.paper).accessibilityAddTraits(.isHeader)
                 Text("Share edits, ask questions and follow people whose work you like.").font(.text).foregroundStyle(Color.soft)
                 Tabs(items: [true, false], selection: $new) { $0 ? "New here" : "I have an account" }
-                TextField("Email", text: $email).keyboardType(.emailAddress).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().field(height: 48).accessibilityIdentifier("email")
-                SecureField("Password", text: $password).textContentType(.password).onSubmit(go).field(height: 48).accessibilityIdentifier("password")
+                TextField("Email", text: $email, prompt: .hint("Email")).keyboardType(.emailAddress).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().field(height: 48).accessibilityIdentifier("email")
+                SecureField("Password", text: $password, prompt: .hint("Password")).textContentType(.password).onSubmit(go).field(height: 48).accessibilityIdentifier("password")
                 Button(new ? "Create account" : "Sign in", action: go)
                     .buttonStyle(BigButton(busy: busy)).disabled(!ready).accessibilityIdentifier("enter")
                 Text(new ? "Use at least 8 characters and keep the password somewhere safe. It can't be reset by email yet. Other people never see your email." : "Forgot your password? It can't be reset by email yet.")
@@ -120,10 +121,10 @@ private struct JoinView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: Gap.two) {
                 Text("Set up your profile").font(.screen).foregroundStyle(Color.paper).accessibilityAddTraits(.isHeader)
-                TextField("Username", text: $handle).textInputAutocapitalization(.never).autocorrectionDisabled().field(height: 48).accessibilityIdentifier("handle")
+                TextField("Username", text: $handle, prompt: .hint("Username")).textInputAutocapitalization(.never).autocorrectionDisabled().field(height: 48).accessibilityIdentifier("handle")
                     .onChange(of: handle) { _, h in handle = String(h.lowercased().replacing(" ", with: "_").filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }.prefix(20)) }
                 Text("3 to 20 letters, numbers or underscores. You can't change it later.").font(.note).foregroundStyle(Color.muted)
-                TextField("Name", text: $name).field(height: 48).accessibilityIdentifier("display name")
+                TextField("Name", text: $name, prompt: .hint("Name")).field(height: 48).accessibilityIdentifier("display name")
                 VStack(alignment: .leading, spacing: Gap.one) {
                     Text("Community rules").font(.section).foregroundStyle(Color.paper)
                     Text("Be kind. No harassment, hate, threats, nudity or spam.\nOnly post work you have the right to share.\nDon't share anyone's private details.\nModerators can remove posts and suspend accounts.").font(.note).foregroundStyle(Color.soft).lineSpacing(4)

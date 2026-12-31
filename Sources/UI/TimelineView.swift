@@ -31,10 +31,14 @@ struct EditorTimeline: View {
                             ForEach(rows, id: \.first?.id) { row in rowView(row, centre, geo.size.width) }
                         }.padding(.vertical, Gap.half)
                     }
-                    .overlay { if model.project.layers.isEmpty { Text("Tap Add to bring in a clip, text or shape").font(.note).foregroundStyle(Color.muted) } }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
                 Rectangle().fill(Color.coral).frame(width: 1.5).offset(x: centre - 0.75).allowsHitTesting(false)
                 Path { p in p.move(to: CGPoint(x: centre - 5, y: 0)); p.addLine(to: CGPoint(x: centre + 5, y: 0)); p.addLine(to: CGPoint(x: centre, y: 9)); p.closeSubpath() }.fill(Color.coral).allowsHitTesting(false)
+                if model.project.layers.isEmpty {
+                    Text("Add a clip, text or shape below to start").font(.note).foregroundStyle(Color.soft).padding(.horizontal, Gap.two).padding(.vertical, Gap.one).background(Color.ink)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, Gap.three).allowsHitTesting(false).arrive(4)
+                }
             }
             .contentShape(Rectangle())
             .simultaneousGesture(scrub)
@@ -101,21 +105,21 @@ struct EditorTimeline: View {
         .clipped()
     }
 
-    /// Three states at a glance. The whole 44 pt cell opens the choices, since each icon alone is too small to hit.
+    /// The kind of layer, and its state only when there is something to know. Tapping opens the choices.
     private func header(_ l: Layer) -> some View {
         Menu {
             Button(l.hidden ? "Show" : "Hide", systemImage: l.hidden ? "eye" : "eye.slash") { model.edit { $0[l.id]?.hidden.toggle() } }
             Button(l.locked ? "Unlock" : "Lock", systemImage: l.locked ? "lock.open" : "lock") { model.edit { $0[l.id]?.locked.toggle() } }
             if Panel.link.fits(l) { Button("Parent and group", systemImage: "link") { model.selection = l.id; model.panel = .link } }
         } label: {
-            HStack(spacing: 0) {
-                Image(systemName: l.hidden ? "eye.slash" : "eye").foregroundStyle(l.hidden ? Color.coral : .muted).frame(width: 15)
-                Image(systemName: l.locked ? "lock.fill" : "lock.open").foregroundStyle(l.locked ? Color.coral : .muted).frame(width: 14)
-                Image(systemName: l.parent != nil ? "link" : l.group != nil ? "arrow.turn.down.right" : l.kind.symbol).foregroundStyle(l.parent != nil ? Color.coral : .muted).frame(width: 14)
-            }.font(.icon(10)).frame(width: 44, height: rowHeight).contentShape(Rectangle())
+            let state: String? = l.locked ? "lock.fill" : l.hidden ? "eye.slash" : l.parent != nil ? "link" : l.group != nil ? "arrow.turn.down.right" : nil
+            HStack(spacing: Gap.hair) {
+                Image(systemName: l.kind.symbol).font(.icon(13)).foregroundStyle(l.kind.tint).opacity(l.hidden ? 0.5 : 1)
+                if let state { Image(systemName: state).font(.icon(10)).foregroundStyle(l.locked || l.hidden ? Color.coral : .soft) }
+            }.frame(width: 44, height: rowHeight).contentShape(Rectangle())
         }
         .overlay(alignment: .trailing) { Color.line.frame(width: 1) }
-        .accessibilityLabel("Options for \(l.name)")
+        .accessibilityLabel("Options for \(l.name)").accessibilityValue([l.locked ? "locked" : nil, l.hidden ? "hidden" : nil].compactMap { $0 }.joined(separator: ", "))
     }
 }
 

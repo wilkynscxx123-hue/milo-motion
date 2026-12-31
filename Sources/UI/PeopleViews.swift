@@ -101,7 +101,7 @@ private struct EditView: View {
         NavigationStack {
             Form { Group {
                 TextField("Name", text: $name)
-                Section { TextField("About you", text: $bio, axis: .vertical).lineLimit(3...6) } footer: { Text("\(bio.trimmed.unicodeScalars.count) of 160") }
+                Section { TextField("About you", text: $bio, prompt: .hint("About you"), axis: .vertical).lineLimit(3...6) } footer: { Text("\(bio.trimmed.unicodeScalars.count) of 160") }
             }.listRowBackground(Color.raised) }.sheetStyle()
             .navigationTitle("Edit profile").navigationBarTitleDisplayMode(.inline)
             .toolbar {

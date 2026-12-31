@@ -51,8 +51,11 @@ struct HomeView: View {
     @Environment(\.scenePhase) private var phase
 
     private var folders: [String] { Array(Set(library.projects.compactMap(\.folder))).sorted() }
+    /// The latest project gets the big picture, and is not repeated in the grid below it.
+    private var latest: Project? { search.isEmpty && shelf == .projects && order == .recent && folder == nil ? library.projects.first : nil }
     private var shown: [Project] {
-        let found = library.projects.filter { (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) && (folder == nil || $0.folder == folder) }
+        let top = latest?.id
+        let found = library.projects.filter { $0.id != top && (search.isEmpty || $0.name.localizedCaseInsensitiveContains(search)) && (folder == nil || $0.folder == folder) }
         switch order {
         case .recent: return found
         case .name: return found.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
@@ -74,7 +77,7 @@ struct HomeView: View {
                     Motion.run { self.editor = nil }
                     Task { await Thumbs.shared.draw(done); await drive.sync() }
                 }.id(editor.project.id).transition(.opacity).zIndex(1)
-            } else { home.transition(.opacity) }
+            } else { home.transition(.stay) }
         }
     }
 
@@ -88,7 +91,7 @@ struct HomeView: View {
                     round(driveSymbol, "Storage and Google Drive") { storage = true }.accessibilityIdentifier("Storage")
                 }
                 if library.unreadable > 0 { Label("\(library.unreadable) project file could not be read. It was left untouched.", systemImage: "exclamationmark.triangle").font(.note).foregroundStyle(Color.danger) }
-                if let last = library.projects.first, search.isEmpty, shelf == .projects { resume(last).arrive(place(1)) }
+                if let latest { resume(latest).arrive(place(1)) }
                 HStack(spacing: Gap.one) {
                     Tabs(items: Shelf.allCases, selection: $shelf) { $0.rawValue }
                     Spacer()
@@ -144,8 +147,9 @@ struct HomeView: View {
                     Text(clock(p.duration, p.fps)).font(.time).foregroundStyle(Color.soft)
                 }
                 Text("Pick up where you left off").font(.note).foregroundStyle(Color.muted)
+                overLimit(p)
             }.contentShape(Rectangle())
-        }.buttonStyle(Press()).accessibilityLabel("Continue \(p.name)").accessibilityIdentifier("continue")
+        }.buttonStyle(Press()).accessibilityLabel("Continue \(p.name)").accessibilityIdentifier("project-\(p.name)").contextMenu { options(p) }
     }
 
     @ViewBuilder private var projects: some View {
@@ -159,7 +163,7 @@ struct HomeView: View {
         }
         if library.projects.isEmpty {
             Blank("Make something move", symbol: "film", hint: "Tap New project to start.")
-        } else if shown.isEmpty {
+        } else if shown.isEmpty, latest == nil {
             Blank("Nothing here", symbol: "folder", hint: "Try another folder or search.")
         }
         ForEach(sections, id: \.title) { s in
@@ -176,29 +180,32 @@ struct HomeView: View {
         Button { open(p, from: "card-\(p.id)") } label: {
             VStack(alignment: .leading, spacing: Gap.half) {
                 framed(p, "card-\(p.id)").frame(height: 104).frame(maxWidth: .infinity)
-                    .overlay(alignment: .topTrailing) { if library.inDrive.contains(p.id) { Image(systemName: "checkmark.icloud.fill").font(.icon(15)).foregroundStyle(Color.good).padding(Gap.one).accessibilityLabel("In Google Drive") } }
                 Strip(project: p).padding(.vertical, Gap.half)
                 Text(p.name).font(.strong).foregroundStyle(Color.paper).lineLimit(1)
                 Text(verbatim: "\(clock(p.duration, p.fps)) · \(min(p.width, p.height))p · \(p.fps) fps").font(.micro).foregroundStyle(Color.muted)
-                if library.unsaved.contains(p.id) { Text("Over the 500 KB limit. Kept here until there is room.").font(.micro).foregroundStyle(Color.coral) }
+                overLimit(p)
             }.contentShape(Rectangle())
         }
         .buttonStyle(Press())
         .accessibilityLabel(p.name).accessibilityIdentifier("project-\(p.name)")
-        .contextMenu {
-            Button("Duplicate", systemImage: "plus.square.on.square") { attempt { try library.duplicate(p) } }
-            Menu("Move to folder", systemImage: "folder") {
-                ForEach(folders.filter { $0 != p.folder }, id: \.self) { f in Button(f) { file(p, f) } }
-                Button("New folder", systemImage: "folder.badge.plus") { folderName = ""; filing = p }
-                if p.folder != nil { Button("Take out of folder") { file(p, nil) } }
-            }
-            Button("Delete", systemImage: "trash", role: .destructive) { doomed = p }
+        .contextMenu { options(p) }
+    }
+    @ViewBuilder private func overLimit(_ p: Project) -> some View { if library.unsaved.contains(p.id) { Text("Over the 500 KB limit. Kept here until there is room.").font(.micro).foregroundStyle(Color.sand) } }
+    @ViewBuilder private func options(_ p: Project) -> some View {
+        Button("Duplicate", systemImage: "plus.square.on.square") { attempt { try library.duplicate(p) } }
+        Menu("Move to folder", systemImage: "folder") {
+            ForEach(folders.filter { $0 != p.folder }, id: \.self) { f in Button(f) { file(p, f) } }
+            Button("New folder", systemImage: "folder.badge.plus") { folderName = ""; filing = p }
+            if p.folder != nil { Button("Take out of folder") { file(p, nil) } }
         }
+        Button("Delete", systemImage: "trash", role: .destructive) { doomed = p }
     }
 
     /// The picture that travels between its place here and the editor.
     private func framed(_ p: Project, _ id: String) -> some View {
-        picture(p).clipShape(RoundedRectangle(cornerRadius: Round.card)).overlay { RoundedRectangle(cornerRadius: Round.card).strokeBorder(Color.line, lineWidth: 1) }.matchedGeometryEffect(id: id, in: stage)
+        picture(p).clipShape(RoundedRectangle(cornerRadius: Round.card)).overlay { RoundedRectangle(cornerRadius: Round.card).strokeBorder(Color.line, lineWidth: 1) }
+            .overlay(alignment: .topTrailing) { if library.inDrive.contains(p.id) { Image(systemName: "checkmark.icloud.fill").font(.icon(15)).foregroundStyle(Color.good).padding(Gap.one).accessibilityLabel("In Google Drive") } }
+            .matchedGeometryEffect(id: id, in: stage)
     }
     private func picture(_ p: Project) -> some View {
         Color.raised

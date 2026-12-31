@@ -2,6 +2,14 @@ import PhotosUI
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// 100, 12.5 or 0.25: no digits that say nothing.
+func short(_ v: Double) -> String {
+    let text = String(format: abs(v) < 10 ? "%.2f" : abs(v) < 100 ? "%.1f" : "%.0f", v)
+    guard text.contains(".") else { return text }
+    let cut = text.replacing(#/\.?0+$/#, with: "")
+    return cut == "-0" ? "0" : cut
+}
+
 /// One value: key button, slider, and a number you can tap to type.
 struct ParamRow: View {
     var model: EditorModel
@@ -22,7 +30,7 @@ struct ParamRow: View {
                 .foregroundStyle(model.param == ref ? Color.coral : .paper)
             Fader(value: Binding(get: { min(max(value, range.lowerBound), range.upperBound) }, set: { model.set(ref, $0) }), range: range, label: title)
             Button { text = String(format: "%g", (value * 100).rounded() / 100); typing = true } label: {
-                Text(String(format: abs(value) < 10 ? "%.2f" : "%.0f", value)).font(.label).frame(width: 52, height: 32).surface(radius: Round.control)
+                Text(short(value)).font(.label).frame(width: 52, height: 32).surface(radius: Round.control)
             }.foregroundStyle(Color.paper).accessibilityLabel("Type \(title)")
         }
         .alert(title, isPresented: $typing) {
@@ -90,7 +98,6 @@ struct PanelView: View {
     @Bindable var model: EditorModel
     @State private var picks: [PhotosPickerItem] = []
     @State private var files = false
-    @State private var source = Source.media
     @State private var cutout = false
     @State private var naming = false
     @State private var name = ""
@@ -148,12 +155,10 @@ struct PanelView: View {
         Button(action: action) { Label(title, systemImage: symbol) }.buttonStyle(Chip())
     }
 
-    enum Source: String, CaseIterable { case media = "Media", audio = "Audio", shape = "Shapes", text = "Text", object = "Objects" }
-
     private var add: some View {
         Group {
-            ScrollView(.horizontal, showsIndicators: false) { Tabs(items: Source.allCases, selection: $source) { $0.rawValue } }
-            switch source {
+            ScrollView(.horizontal, showsIndicators: false) { Tabs(items: Source.allCases, selection: Binding(get: { model.source }, set: { model.source = $0 })) { $0.rawValue } }
+            switch model.source {
             case .media:
                 LazyVGrid(columns: Self.tiles, spacing: Gap.one) {
                     PhotosPicker(selection: $picks, matching: .any(of: [.videos, .images])) { Tile(title: "Photos", symbol: "photo.on.rectangle") }
@@ -284,7 +289,7 @@ struct PanelView: View {
                 TextField("Text", text: Binding(get: { model.layer?.text ?? "" }, set: { v in model.editLayer("text") { $0.text = v; $0.name = v.isEmpty ? "Text" : String(v.prefix(24)) } }), axis: .vertical)
                     .lineLimit(1...4).field().accessibilityIdentifier("text field")
                 ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack { ForEach(Self.fonts, id: \.self) { f in Button { model.editLayer { $0.font = f } } label: { Text(f.split(separator: "-")[0]).font(.custom(f, size: 15)) }.buttonStyle(Chip(on: l.font == f)) } }
+                    LazyHStack { ForEach(Self.fonts, id: \.font) { f in Button { model.editLayer { $0.font = f.font } } label: { Text(f.name).font(.custom(f.font, size: 15)) }.buttonStyle(Chip(on: l.font == f.font)) } }
                 }.frame(height: 40)
             } else {
                 Flow { ForEach(ShapeKind.allCases, id: \.self) { s in Button(s.rawValue.capitalized) { model.editLayer { $0.shape = s } }.buttonStyle(Chip(on: l.shape == s)) } }
@@ -296,7 +301,12 @@ struct PanelView: View {
             }
         }
     }
-    private static let fonts: [String] = UIFont.familyNames.sorted().compactMap { f in let n = UIFont.fontNames(forFamilyName: f); return n.first { $0.hasSuffix("-Bold") } ?? n.first }
+    /// Title fonts that suit edits come first, then everything else on the phone.
+    private static let fonts: [(name: String, font: String)] = {
+        let first = ["Avenir Next", "Archivo", "Futura", "Avenir Next Condensed", "Helvetica Neue", "Impact", "DIN Condensed", "Didot", "Bodoni 72", "Georgia", "American Typewriter", "Marker Felt", "Courier New"]
+        let all = UIFont.familyNames, order = first.filter(all.contains) + all.filter { !first.contains($0) }.sorted()
+        return order.compactMap { f in let n = UIFont.fontNames(forFamilyName: f); return (n.first { $0.hasSuffix("-Bold") } ?? n.first).map { (f, $0) } }
+    }()
 
     private var speed: some View {
         Group {
