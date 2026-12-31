@@ -84,6 +84,13 @@ final class FlowTests: XCTestCase {
         app.buttons["Add layer"].tap(); sleep(1); shot("add media")
         app.buttons["Shapes"].firstMatch.tap(); sleep(1); shot("add shapes"); app.buttons["Hexagon"].tap(); sleep(1)
         XCTAssertTrue(app.descendants(matching: .any)["clip-Hexagon"].firstMatch.exists)
+        // Pull the new shape's corner away from the middle: 140 units each way on a canvas 1080 high.
+        let picture = app.descendants(matching: .any)["preview"].firstMatch
+        print("FLOW preview \(picture.exists) \(picture.frame)")
+        if picture.exists {
+            let u = picture.frame.height / 1080, mid = picture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
+            mid.withOffset(CGVector(dx: 140 * u, dy: 140 * u)).press(forDuration: 0.05, thenDragTo: mid.withOffset(CGVector(dx: 330 * u, dy: 330 * u))); sleep(1); shot("resized by its corner")
+        }
     }
 
     func testCutoutScreen() {

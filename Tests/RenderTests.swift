@@ -85,6 +85,32 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(size, CGSize(width: 640, height: 360))
     }
 
+    func testTimelineShowsWhatIsInAClip() async throws {
+        let name = try await Demo.clip(frames: 60), film = await Reel.film(Files.media(name), 2, most: 40), strip = try XCTUnwrap(film)
+        XCTAssertEqual(strip.frames.count, 4); XCTAssertEqual(strip.aspect, 16.0 / 9, accuracy: 0.05); XCTAssertEqual(strip.step, 0.5)
+        XCTAssertGreaterThan(gap(pixels(CIImage(cgImage: strip.frames[0]), 160, 90), pixels(CIImage(cgImage: strip.frames[3]), 160, 90)), 0.01, "frames come from different moments")
+        let silent = try await Reel.wave(Files.media(name))
+        XCTAssertTrue(silent.isEmpty)
+
+        let url = URL.temporaryDirectory.appending(path: UUID().uuidString + ".caf"), format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
+        defer { try? FileManager.default.removeItem(at: url) }
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 88200)); buffer.frameLength = 88200
+        for i in 0..<88200 { buffer.floatChannelData![0][i] = i < 44100 ? 0 : 0.5 * sin(Float(i) * 0.06) }   // quiet, then a tone
+        do { let file = try AVAudioFile(forWriting: url, settings: format.settings); try file.write(from: buffer) }
+        let wave = try await Reel.wave(url)
+        XCTAssertEqual(Double(wave.count), 100, accuracy: 2); XCTAssertLessThan(wave[10], 0.05); XCTAssertEqual(wave[80], 0.5, accuracy: 0.05)
+    }
+
+    @MainActor func testLockedLayersRefuseEveryCut() throws {
+        var l = star(); l.locked = true
+        var p = Project(); p.layers = [l]; p.beats = [1, 2]
+        let m = EditorModel(p, library: Library(folder: try temp(), spare: try temp()))
+        m.selection = l.id; m.scrub(1.5)
+        m.split(); m.cutToBeats(); m.delete()
+        XCTAssertEqual(m.project.layers, [l]); XCTAssertNotNil(m.message)
+        m.close()
+    }
+
     /// The picture on screen must be the source frame the model says it is, also inside a ramp.
     func testDecodedFramesMatchTheTimeMap() async throws {
         let name = try await Demo.clip(frames: 90)

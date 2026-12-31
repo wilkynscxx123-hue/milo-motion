@@ -91,8 +91,9 @@ struct EditorTimeline: View {
                 Rectangle().fill(Color.sand.opacity(0.3)).frame(width: 1).offset(x: centre + (b - model.time) * zoom)
             }
             ForEach(row) { l in
-                ClipView(model: model, layer: l, zoom: zoom, height: rowHeight - 4, dragging: $dragging)
-                    .offset(x: centre + (l.start - model.time) * zoom, y: 2)
+                let x = centre + (l.start - model.time) * zoom, long = l.duration * zoom, lo = min(max(-x, 0), long)
+                ClipView(model: model, layer: l, zoom: zoom, height: rowHeight - 4, window: lo...max(min(width - x, long), lo), dragging: $dragging)
+                    .offset(x: x, y: 2)
             }
             if head > 0, let l = row.first { header(l).frame(width: head, height: rowHeight).background(Color.panel) }
         }
@@ -123,19 +124,22 @@ private struct ClipView: View {
     var layer: Layer
     var zoom: Double
     var height: CGFloat
+    var window: ClosedRange<CGFloat>
     @Binding var dragging: Bool
     @State private var origin: Layer?
 
     private var selected: Bool { model.selection == layer.id }
 
     var body: some View {
-        let width = max(layer.duration * zoom, 6)
+        let width = max(layer.duration * zoom, 6), pictured = layer.isVisual && layer.media.map { Reel.shared.strips[$0] != nil } ?? false
         RoundedRectangle(cornerRadius: Round.clip).fill(Color.raised)
             .overlay { RoundedRectangle(cornerRadius: Round.clip).fill(layer.kind.tint.opacity(selected ? 0.55 : 0.34)) }
+            .overlay(alignment: .leading) { ClipArt(layer: layer, zoom: zoom, window: window) }
             .overlay(alignment: .leading) { layer.kind.tint.frame(width: 4) }
             .overlay(alignment: .leading) {
                 Label(width < 56 ? "" : layer.name, systemImage: layer.kind.symbol).font(.clip).lineLimit(1)
-                    .foregroundStyle(Color.paper).padding(.leading, selected ? Gap.two + Gap.half : Gap.one + Gap.half)
+                    .foregroundStyle(Color.paper).padding(.horizontal, Gap.half).padding(.vertical, Gap.hair)
+                    .background(Color.ink.opacity(pictured ? 0.7 : 0), in: RoundedRectangle(cornerRadius: 2)).padding(.leading, selected ? Gap.two + Gap.hair : Gap.one)
             }
             .overlay(alignment: .bottomLeading) { keys }
             .clipShape(RoundedRectangle(cornerRadius: Round.clip))
@@ -145,6 +149,7 @@ private struct ClipView: View {
             .overlay(alignment: .trailing) { if selected, !layer.locked { handle(false) } }
             .frame(width: width, height: height)
             .contentShape(Rectangle())
+            .task(id: layer.media) { Reel.shared.load(layer) }
             .onTapGesture { model.selection = selected ? nil : layer.id }
             .gesture(drag { p, from, d in
                 let snapped = model.snapping ? snap(from, d) : from.start + d

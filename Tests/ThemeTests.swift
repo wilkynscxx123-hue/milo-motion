@@ -20,6 +20,16 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(Fader.moved(3, by: 0.26, in: 0...10, step: 1), 6)
     }
 
+    func testCornerDragsResizeAndTurn() {
+        let p = CGPoint(x: 100, y: 100), a = CGPoint(x: 140, y: 100)
+        func pull(_ x: Double, _ y: Double, turn: Double = 0) -> (scale: Double, turn: Double) { Preview.resized(50, turn, around: p, from: a, to: CGPoint(x: x, y: y)) }
+        XCTAssertEqual(pull(180, 100).scale, 100, accuracy: 1e-9); XCTAssertEqual(pull(180, 100).turn, 0)
+        XCTAssertEqual(pull(180, 102).turn, 0, "a slightly crooked pull stays straight")
+        XCTAssertEqual(pull(101, 140).turn, 90, "right angles catch"); XCTAssertEqual(pull(128, 128).turn, 45, accuracy: 1e-6)
+        XCTAssertEqual(pull(100, 100).scale, 1, "never flips or vanishes"); XCTAssertEqual(pull(1e6, 100).scale, 2000)
+        XCTAssertEqual(pull(128, 128, turn: 20).turn, 65, accuracy: 1e-6)
+    }
+
     /// Reading text needs 4.5 to 1.
     func testTextIsReadableOnEverySurface() {
         func light(_ c: Color) -> Double {

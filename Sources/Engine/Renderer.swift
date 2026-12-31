@@ -111,21 +111,26 @@ final class Renderer {
         return image.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: CIImage.empty(), kCIInputMaskImageKey: m])
     }
 
+    /// The words as they are drawn, and the space they take. The editor's selection box uses the same measure.
+    static func text(_ layer: Layer, _ k: Double, room: Double) -> (NSAttributedString, CGSize) {
+        let style = NSMutableParagraphStyle(), c = layer.color
+        style.alignment = .center
+        let font = UIFont(name: layer.font, size: layer.size * k) ?? .systemFont(ofSize: layer.size * k, weight: .bold)
+        let s = NSAttributedString(string: layer.text.isEmpty ? " " : layer.text, attributes: [.font: font, .foregroundColor: UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a), .paragraphStyle: style])
+        return (s, s.boundingRect(with: CGSize(width: room * 0.94, height: 1e5), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).size)
+    }
+
     /// Text and shapes are redrawn at the size they appear, so they stay sharp when scaled up or exported at 4K.
     private func drawn(_ layer: Layer, _ local: Double, _ pass: Pass) -> CIImage? {
         let zoom = min(max(layer[.scale].at(local) / 100, 1).rounded(.up), 4), k = pass.u * zoom
         let c = layer.color
-        let key = "\(layer.kind)|\(layer.text)|\(layer.font)|\(layer.size)|\(layer.shape)|\(c)|\(k)" as NSString
+        let key = "\(layer.kind)|\(layer.text)|\(layer.font)|\(layer.size)|\(layer.shape)|\(c)|\(k)|\(pass.size.width)" as NSString
         if let hit = cache.object(forKey: key) { return hit.transformed(by: CGAffineTransform(scaleX: 1 / zoom, y: 1 / zoom)) }
 
         let color = UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a)
         var size: CGSize, draw: () -> Void
         if layer.kind == .text {
-            let style = NSMutableParagraphStyle()
-            style.alignment = .center
-            let font = UIFont(name: layer.font, size: layer.size * k) ?? .systemFont(ofSize: layer.size * k, weight: .bold)
-            let s = NSAttributedString(string: layer.text.isEmpty ? " " : layer.text, attributes: [.font: font, .foregroundColor: color, .paragraphStyle: style])
-            let box = s.boundingRect(with: CGSize(width: pass.size.width * zoom * 0.94, height: 1e5), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil)
+            let (s, box) = Self.text(layer, k, room: pass.size.width * zoom)
             let pad = layer.size * k * 0.25
             size = CGSize(width: box.width.rounded(.up) + pad * 2, height: box.height.rounded(.up) + pad * 2)
             draw = { s.draw(with: CGRect(x: pad, y: pad, width: box.width.rounded(.up), height: box.height.rounded(.up)), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil) }

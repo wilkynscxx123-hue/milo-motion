@@ -97,8 +97,7 @@ final class EditorModel {
     }
 
     func editLayer(_ tag: String? = nil, _ change: (inout Layer) -> Void) {
-        guard let id = selection, let l = project[id] else { return }
-        guard !l.locked else { message = "“\(l.name)” is locked. Unlock it in Edit."; return }
+        guard let id = selection, project[id] != nil, unlocked else { return }
         edit(tag.map { "\(id)\($0)" }) { p in if var l = p[id] { change(&l); p[id] = l } }
     }
 
@@ -210,8 +209,14 @@ final class EditorModel {
         } catch { message = "Could not add \(title). \(error.localizedDescription)" }
     }
 
+    private var unlocked: Bool {
+        guard let l = layer, l.locked else { return true }
+        message = "“\(l.name)” is locked. Unlock it in Edit."
+        return false
+    }
+
     func split() {
-        guard let id = selection else { return }
+        guard let id = selection, unlocked else { return }
         guard layer?.kind != .group else { message = "Open the group's members to split them."; return }
         let t = time
         var right: UUID?
@@ -219,8 +224,7 @@ final class EditorModel {
         if let right { selection = right } else { message = "Move the playhead inside the layer to split it." }
     }
     func delete(ripple: Bool = false) {
-        guard let id = selection else { return }
-        guard layer?.locked == false else { message = "This layer is locked."; return }
+        guard let id = selection, unlocked else { return }
         edit { ripple ? $0.rippleDelete(id) : $0.remove(id) }
         selection = nil
     }
@@ -246,7 +250,7 @@ final class EditorModel {
     }
 
     func extractAudio() {
-        guard let l = layer, l.kind == .video else { return }
+        guard let l = layer, l.kind == .video, unlocked else { return }
         var a = l
         a.id = UUID()
         a.kind = .audio
@@ -264,6 +268,7 @@ final class EditorModel {
 
     func freeze() async {
         guard let l = layer, l.kind == .video, let name = l.media, local >= 0, local < l.duration else { message = "Move the playhead over a video first."; return }
+        guard unlocked else { return }
         do {
             let image = try await Self.still(name, l.sourceTime(local))
             guard let data = UIImage(cgImage: image).pngData() else { return }
@@ -314,7 +319,7 @@ final class EditorModel {
         edit { p in if let i = p.beats.firstIndex(where: { abs($0 - t) <= tol }) { p.beats.remove(at: i) } else { p.beats = (p.beats + [t]).sorted() } }
     }
     func cutToBeats() {
-        guard let id = selection else { return }
+        guard let id = selection, unlocked else { return }
         var n = 0
         edit { n = $0.splitAtBeats(id) }
         message = n == 0 ? "No beat markers fall inside this layer." : "Split at \(n) beats"

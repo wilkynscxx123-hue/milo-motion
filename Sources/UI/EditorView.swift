@@ -179,7 +179,9 @@ struct Preview: View {
     var model: EditorModel
     @State private var zoom = 1.0
     @State private var pan = CGSize.zero
-    @State private var from: (x: Double, y: Double, scale: Double)?
+    private enum Hold { case move(x: Double, y: Double), size(scale: Double, turn: Double, pivot: CGPoint) }
+    @State private var hold: Hold?
+    @State private var centred = [false, false]   // shows the centre lines while a layer rests on them
     @State private var zoomFrom: Double?
     @State private var panFrom: CGSize?
 
@@ -189,6 +191,8 @@ struct Preview: View {
             ZStack {
                 PlayerSurface(player: model.player).accessibilityIdentifier("preview")
                 Rectangle().strokeBorder(.white.opacity(0.1), lineWidth: 1 / zoom).allowsHitTesting(false)
+                if centred[0] { Color.coral.frame(width: 1 / zoom).allowsHitTesting(false) }
+                if centred[1] { Color.coral.frame(height: 1 / zoom).allowsHitTesting(false) }
                 if let l = model.layer, l.kind != .audio, l.kind != .adjustment { outline(l, s, size) }
             }
             .frame(width: size.width, height: size.height)
@@ -198,14 +202,21 @@ struct Preview: View {
             .onTapGesture { p in pick(p, geo.size, s) }
             .gesture(DragGesture(minimumDistance: 5).onChanged { v in
                 if let l = model.layer, l.kind != .audio, l.kind != .adjustment {
-                    if from == nil { from = (model.value(.prop(.x)), model.value(.prop(.y)), 0) }
-                    let d = unparent(l, CGSize(width: v.translation.width / s / zoom, height: v.translation.height / s / zoom))
-                    move(from!.x + d.width, from!.y + d.height)
+                    if hold == nil { hold = grab(l, v.startLocation, geo.size, s) }
+                    switch hold! {
+                    case .move(let x, let y):
+                        let d = unparent(l, CGSize(width: v.translation.width / s / zoom, height: v.translation.height / s / zoom))
+                        move(x + d.width, y + d.height)
+                    case .size(let scale, let turn, let pivot):
+                        let new = Self.resized(scale, turn, around: pivot, from: v.startLocation, to: v.location), t = model.local, tol = model.tolerance
+                        model.editLayer("resize") { l in l[.scale].set(new.scale, at: t, tolerance: tol); if new.turn != turn || l[.rotation].at(t) != turn { l[.rotation].set(new.turn, at: t, tolerance: tol) } }
+                    }
                 } else {
                     if panFrom == nil { panFrom = pan }
                     pan = CGSize(width: panFrom!.width + v.translation.width, height: panFrom!.height + v.translation.height)
                 }
-            }.onEnded { _ in from = nil; panFrom = nil })
+            }.onEnded { _ in hold = nil; panFrom = nil; centred = [false, false] })
+            .sensoryFeedback(.alignment, trigger: centred) { _, now in now.contains(true) }
             .simultaneousGesture(MagnifyGesture().onChanged { v in
                 if zoomFrom == nil { zoomFrom = zoom }
                 zoom = min(max(zoomFrom! * v.magnification, 0.3), 8)
@@ -223,6 +234,7 @@ struct Preview: View {
         let t = model.local, tol = model.tolerance
         // Settle on the centre lines when close to them.
         let nx = abs(x) < 12 ? 0 : x, ny = abs(y) < 12 ? 0 : y
+        if model.layer?.parent == nil, model.layer?.locked == false { centred = [nx == 0, ny == 0] }
         model.editLayer("move") { l in l[.x].set(nx, at: t, tolerance: tol); l[.y].set(ny, at: t, tolerance: tol) }
     }
 
@@ -234,27 +246,53 @@ struct Preview: View {
         return d.applying(m.inverted())
     }
 
+    /// A corner resizes and turns, anywhere else moves. On small layers the corners give way, so there is always room to move.
+    private func grab(_ l: Layer, _ at: CGPoint, _ area: CGSize, _ s: Double) -> Hold {
+        let m = Renderer.matrix(l, model.time, model.project), t = model.local
+        func screen(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * s * zoom + area.width / 2 + pan.width, y: p.y * s * zoom + area.height / 2 + pan.height) }
+        let pivot = screen(CGPoint(x: l[.anchorX].at(t), y: l[.anchorY].at(t)).applying(m))
+        for c in corners(l, m).map(screen) where hypot(c.x - at.x, c.y - at.y) < min(28, hypot(c.x - pivot.x, c.y - pivot.y) / 2) {
+            return .size(scale: model.value(.prop(.scale)), turn: model.value(.prop(.rotation)), pivot: pivot)
+        }
+        return .move(x: model.value(.prop(.x)), y: model.value(.prop(.y)))
+    }
+    private func corners(_ l: Layer, _ m: CGAffineTransform) -> [CGPoint] {
+        let b = box(l)
+        return [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map { CGPoint(x: $0.0 * b.width, y: $0.1 * b.height).applying(m) }
+    }
+    /// Pulling away from the pivot grows, going around it turns. Small turns are ignored and right angles catch, so resizing stays straight.
+    nonisolated static func resized(_ scale: Double, _ turn: Double, around p: CGPoint, from a: CGPoint, to b: CGPoint) -> (scale: Double, turn: Double) {
+        let before = hypot(a.x - p.x, a.y - p.y), after = hypot(b.x - p.x, b.y - p.y)
+        guard before > 1 else { return (scale, turn) }
+        var d = (atan2(b.y - p.y, b.x - p.x) - atan2(a.y - p.y, a.x - p.x)) * 180 / .pi
+        d -= (d / 360).rounded() * 360
+        var new = abs(d) < 4 || after < 1 ? turn : turn + d
+        let square = (new / 90).rounded() * 90
+        if new != turn, abs(new - square) < 4 { new = square }
+        return (min(max(scale * after / before, 1), 2000), new)
+    }
+
+    /// The layer's size on the canvas before it is scaled, the same as it is drawn.
     private func box(_ l: Layer) -> CGSize {
+        let canvas = model.project.canvas
         switch l.kind {
-        case .text:
-            let lines = l.text.split(separator: "\n", omittingEmptySubsequences: false)
-            return CGSize(width: Double(max(lines.map(\.count).max() ?? 1, 2)) * l.size * 0.62, height: Double(max(lines.count, 1)) * l.size * 1.25)
+        case .text: return Renderer.text(l, 1, room: canvas.width).1
+        case .video, .image:
+            guard let a = l.media.flatMap({ Reel.shared.strips[$0]?.aspect }) else { return canvas }
+            let w = min(canvas.width, canvas.height * a)
+            return CGSize(width: w, height: w / a)
         case .shape: return CGSize(width: l.size * 2, height: l.size * 2)
         case .null: return CGSize(width: 120, height: 120)
-        default: return model.project.canvas
+        default: return canvas
         }
     }
 
     private func outline(_ l: Layer, _ s: Double, _ size: CGSize) -> some View {
-        let b = box(l), m = Renderer.matrix(l, model.time, model.project)
-        let corners = [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map { c -> CGPoint in
-            let p = CGPoint(x: c.0 * b.width, y: c.1 * b.height).applying(m)
-            return CGPoint(x: p.x * s + size.width / 2, y: p.y * s + size.height / 2)
-        }
-        let dot = 8 / zoom
+        let corners = corners(l, Renderer.matrix(l, model.time, model.project)).map { CGPoint(x: $0.x * s + size.width / 2, y: $0.y * s + size.height / 2) }
+        let dot = 11 / zoom
         return ZStack {
             Path { $0.addLines(corners); $0.closeSubpath() }.stroke(Color.coral, style: StrokeStyle(lineWidth: 1.5 / zoom, dash: l.kind == .null ? [5, 4] : []))
-            Path { p in for c in corners { p.addRoundedRect(in: CGRect(x: c.x - dot / 2, y: c.y - dot / 2, width: dot, height: dot), cornerSize: CGSize(width: dot / 4, height: dot / 4)) } }.fill(.white)
+            if !l.locked { Path { p in for c in corners { p.addRoundedRect(in: CGRect(x: c.x - dot / 2, y: c.y - dot / 2, width: dot, height: dot), cornerSize: CGSize(width: dot / 4, height: dot / 4)) } }.fill(Color.paper) }
         }.allowsHitTesting(false)
     }
 

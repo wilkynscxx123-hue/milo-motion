@@ -1,23 +1,32 @@
 import AVFoundation
 import Speech
 
-enum Beats {
-    static func find(in url: URL) async throws -> [Double] {
+enum Sound {
+    /// The first sound track as one channel, a piece at a time. Files without sound give nothing.
+    static func read(_ url: URL, rate: Double, _ each: ([Float]) -> Void) async throws {
         let asset = AVURLAsset(url: url)
-        guard let track = try await asset.loadTracks(withMediaType: .audio).first else { return [] }
-        let reader = try AVAssetReader(asset: asset), rate = 22050.0
+        guard let track = try await asset.loadTracks(withMediaType: .audio).first else { return }
+        let reader = try AVAssetReader(asset: asset)
         let output = AVAssetReaderTrackOutput(track: track, outputSettings: [
             AVFormatIDKey: kAudioFormatLinearPCM, AVSampleRateKey: rate, AVNumberOfChannelsKey: 1,
             AVLinearPCMBitDepthKey: 32, AVLinearPCMIsFloatKey: true, AVLinearPCMIsNonInterleaved: false, AVLinearPCMIsBigEndianKey: false])
         reader.add(output)
         guard reader.startReading() else { throw reader.error ?? CocoaError(.fileReadCorruptFile) }
-        var meter = Meter()
         while let sample = output.copyNextSampleBuffer() {
             guard let block = CMSampleBufferGetDataBuffer(sample) else { continue }
             var data = [Float](repeating: 0, count: CMBlockBufferGetDataLength(block) / 4)
             data.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!) }
-            data.forEach { meter.add($0) }
+            each(data)
         }
+        if reader.status == .failed { throw reader.error ?? CocoaError(.fileReadCorruptFile) }
+    }
+}
+
+enum Beats {
+    static func find(in url: URL) async throws -> [Double] {
+        let rate = 22050.0
+        var meter = Meter()
+        try await Sound.read(url, rate: rate) { $0.forEach { meter.add($0) } }
         return meter.beats(rate: rate)
     }
 
