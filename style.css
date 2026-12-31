@@ -1,0 +1,24 @@
+@font-face { font-family: Archivo; src: url(archivo.ttf) format("truetype"); font-weight: 100 900; font-stretch: 62% 125%; font-display: swap }
+:root { color-scheme: dark; --ink: #0a0f1a; --panel: #101827; --line: #dce7fa24; --paper: #eef3fb; --soft: #b2bed2; --accent: #6ba7ff }
+* { box-sizing: border-box; margin: 0 }
+body { background: linear-gradient(#142c58, var(--ink) 520px) no-repeat var(--ink); color: var(--soft); font: 420 17px/1.6 Archivo, system-ui, sans-serif; padding: 0 20px }
+header, main, footer { max-width: 1040px; margin: 0 auto }
+header { display: flex; justify-content: space-between; align-items: center; gap: 16px; padding: 22px 0; font-weight: 640 }
+header a { color: var(--paper); text-decoration: none; padding: 10px 0 }
+a { color: var(--accent); text-underline-offset: 3px }
+a:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px }
+h1, h2 { color: var(--paper); font-stretch: 120%; font-weight: 720; line-height: 1.15; text-wrap: balance }
+h1 { font-size: clamp(32px, 5.4vw, 54px) }
+h2 { font-size: 22px; margin: 44px 0 10px }
+.top { display: grid; grid-template-columns: 1fr auto; gap: 56px; align-items: center; padding: 40px 0 32px }
+.top p { margin-top: 20px; max-width: 46ch; font-size: 19px }
+.shots { display: flex; gap: 18px }
+.shots img { width: 216px; height: auto; border-radius: 26px; border: 1px solid var(--line); display: block }
+.text { max-width: 68ch }
+p + p, ul + p { margin-top: 14px }
+ul { padding-left: 20px; margin-top: 10px }
+li + li { margin-top: 8px }
+strong { color: var(--paper); font-weight: 640 }
+.page { padding-top: 32px }
+footer { border-top: 1px solid var(--line); margin-top: 64px; padding: 24px 0 40px; display: flex; flex-wrap: wrap; gap: 8px 24px }
+@media (max-width: 860px) { .top { grid-template-columns: 1fr; gap: 36px; padding-top: 20px } .shots img { width: min(216px, 44vw); border-radius: 20px } }
