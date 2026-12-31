@@ -23,17 +23,17 @@ struct NewProjectSheet: View {
     @Environment(\.dismiss) private var dismiss
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 TextField("Name", text: $project.name).accessibilityIdentifier("project name")
                 CanvasFields(width: $project.width, height: $project.height, fps: $project.fps)
                 Section("Workspace") {
                     ForEach(Workspace.Mode.allCases, id: \.self) { m in
                         Button { project.layout = .preset(m) } label: {
-                            HStack { VStack(alignment: .leading, spacing: 2) { Text(Workspace.preset(m).name).foregroundStyle(.white); Text(Workspace.hint(m)).font(.caption).foregroundStyle(Color.secondary) }; Spacer(); if project.layout.mode == m { Image(systemName: "checkmark").foregroundStyle(Color.coral) } }.contentShape(Rectangle())
+                            HStack { VStack(alignment: .leading, spacing: 2) { Text(Workspace.preset(m).name).foregroundStyle(.white); Text(Workspace.hint(m)).font(.micro).foregroundStyle(Color.muted) }; Spacer(); if project.layout.mode == m { Image(systemName: "checkmark").foregroundStyle(Color.coral) } }.contentShape(Rectangle())
                         }
                     }
                 }
-            }
+            }.listRowBackground(Color.raised) }.sheetStyle()
             .navigationTitle("New project").navigationBarTitleDisplayMode(.inline).tint(.coral)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel") { dismiss() } }

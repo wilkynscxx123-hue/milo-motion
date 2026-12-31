@@ -71,31 +71,36 @@ struct HomeView: View {
     }
 
     private var home: some View {
-        NavigationStack {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 16) {
-                    if library.unreadable > 0 { Label("\(library.unreadable) project file could not be read. It was left untouched.", systemImage: "exclamationmark.triangle").font(.footnote).foregroundStyle(Color.coral) }
-                    if let last = library.projects.first, search.isEmpty, shelf == .projects { resume(last) }
-                    HStack {
-                        ForEach(Shelf.allCases, id: \.self) { s in Button(s.rawValue) { shelf = s }.buttonStyle(Chip(on: shelf == s)) }
-                        Spacer()
-                        if shelf == .projects {
-                            Menu { Picker("Order", selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.rawValue) } } } label: { Label(order.rawValue, systemImage: "arrow.up.arrow.down") }.buttonStyle(Chip())
-                        }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                HStack {
+                    Text("Milo Motion").font(.screen).tracking(-0.48).foregroundStyle(.white).accessibilityAddTraits(.isHeader)
+                    Spacer()
+                    Button { storage = true } label: { Image(systemName: driveSymbol).font(.system(size: 15)).foregroundStyle(.white).frame(width: 36, height: 36).surface(radius: 18).frame(width: 44, height: 44).contentShape(Rectangle()) }
+                        .accessibilityLabel("Storage and Google Drive").accessibilityIdentifier("Storage")
+                }
+                if library.unreadable > 0 { Label("\(library.unreadable) project file could not be read. It was left untouched.", systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(Color.danger) }
+                if let last = library.projects.first, search.isEmpty, shelf == .projects { resume(last) }
+                HStack(spacing: 8) {
+                    ForEach(Shelf.allCases, id: \.self) { s in Button(s.rawValue) { shelf = s }.buttonStyle(Chip(on: shelf == s)) }
+                    Spacer()
+                    if shelf == .projects {
+                        Menu { Picker("Order", selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.rawValue) } } } label: { Label(order.rawValue, systemImage: "arrow.up.arrow.down") }.buttonStyle(Chip())
                     }
-                    if shelf == .projects { projects } else { saved }
-                }.padding(16)
-            }
-            .background(Color.ink)
-            .searchable(text: $search, prompt: "Search projects")
-            .navigationTitle("Milo Motion")
-            .toolbar {
-                ToolbarItem(placement: .topBarTrailing) { Button { storage = true } label: { Image(systemName: driveSymbol) }.accessibilityLabel("Storage and Google Drive").accessibilityIdentifier("Storage") }
-            }
-            .safeAreaInset(edge: .bottom) {
-                Button { creating = true } label: { Label("New project", systemImage: "plus").font(.headline).frame(maxWidth: .infinity, minHeight: 52).background(Color.coral, in: RoundedRectangle(cornerRadius: 16)).foregroundStyle(Color.ink) }
-                    .padding(.horizontal, 16).padding(.vertical, 8).accessibilityIdentifier("New project")
-            }
+                }
+                if shelf == .projects { projects } else { saved }
+            }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
+        }
+        .scrollDismissesKeyboard(.immediately)
+        .background(Color.ink.ignoresSafeArea())
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            VStack(spacing: 10) {
+                Button { creating = true } label: {
+                    Label("New project", systemImage: "plus").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 48).background(Color.coral, in: RoundedRectangle(cornerRadius: 14))
+                        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .top, endPoint: .center), lineWidth: 1) }
+                }.buttonStyle(Press()).accessibilityIdentifier("New project")
+                SearchField(prompt: "Search projects", text: $search)
+            }.padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 12).background(Color.ink.ignoresSafeArea(edges: .bottom)).hairline(.top)
         }
         .sheet(isPresented: $creating) { NewProjectSheet { p in attempt { try library.create(p); open(p) } }.preferredColorScheme(.dark) }
         .sheet(isPresented: $storage) { DriveSheet(drive: drive, library: library).preferredColorScheme(.dark) }
@@ -120,20 +125,21 @@ struct HomeView: View {
 
     private func resume(_ p: Project) -> some View {
         Button { open(p) } label: {
-            picture(p).frame(height: 176).frame(maxWidth: .infinity).clipped()
-                .overlay { LinearGradient(colors: [.clear, .ink.opacity(0.9)], startPoint: .center, endPoint: .bottom) }
-                .overlay(alignment: .bottomLeading) {
+            Color.clear.aspectRatio(16 / 9, contentMode: .fit).overlay { picture(p) }
+                .overlay { LinearGradient(stops: [.init(color: .ink.opacity(0.95), location: 0), .init(color: .ink.opacity(0.4), location: 0.55), .init(color: .clear, location: 1)], startPoint: .bottom, endPoint: .top) }
+                .overlay(alignment: .bottom) {
                     HStack(alignment: .bottom) {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text("Pick up where you left off").font(.caption).foregroundStyle(Color.sand)
-                            Text(p.name).font(.title3.weight(.bold)).foregroundStyle(.white).lineLimit(1)
+                        VStack(alignment: .leading, spacing: 3) {
+                            Text("Pick up where you left off").font(.micro).foregroundStyle(Color.soft)
+                            Text(p.name).font(.system(size: 18, weight: .bold)).foregroundStyle(.white).lineLimit(1)
                         }
                         Spacer()
-                        Image(systemName: "arrow.right").font(.headline).foregroundStyle(Color.ink).frame(width: 42, height: 42).background(Color.coral, in: Circle())
+                        Image(systemName: "arrow.right").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).frame(width: 38, height: 38).background(Color.coral, in: Circle()).shadow(color: .black.opacity(0.45), radius: 8, y: 3)
                     }.padding(14)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 22))
-        }.accessibilityLabel("Continue \(p.name)").accessibilityIdentifier("continue")
+                .clipShape(RoundedRectangle(cornerRadius: 16))
+                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.line, lineWidth: 1) }
+        }.buttonStyle(Press()).accessibilityLabel("Continue \(p.name)").accessibilityIdentifier("continue")
     }
 
     @ViewBuilder private var projects: some View {
@@ -153,7 +159,7 @@ struct HomeView: View {
         ForEach(sections, id: \.title) { s in
             if !s.items.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    if !s.title.isEmpty { Text(s.title).font(.footnote.weight(.semibold)).foregroundStyle(.secondary) }
+                    if !s.title.isEmpty { Text(s.title).font(.section).foregroundStyle(.white) }
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 14) { ForEach(s.items) { card($0) } }
                 }
             }
@@ -163,13 +169,15 @@ struct HomeView: View {
     private func card(_ p: Project) -> some View {
         Button { open(p) } label: {
             VStack(alignment: .leading, spacing: 5) {
-                picture(p).frame(height: 104).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 14))
+                picture(p).frame(height: 104).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 12))
+                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.line, lineWidth: 1) }
                     .overlay(alignment: .topTrailing) { if library.inDrive.contains(p.id) { Image(systemName: "checkmark.icloud.fill").foregroundStyle(Color.lilac).padding(7).accessibilityLabel("In Google Drive") } }
-                Text(p.name).font(.subheadline.weight(.semibold)).foregroundStyle(.white).lineLimit(1)
-                Text(verbatim: "\(clock(p.duration, p.fps)) · \(min(p.width, p.height))p · \(p.fps) fps").font(.caption2).foregroundStyle(Color.secondary)
-                if library.unsaved.contains(p.id) { Text("Over the 500 KB limit. Kept here until there is room.").font(.caption2).foregroundStyle(Color.coral) }
-            }
+                Text(p.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
+                Text(verbatim: "\(clock(p.duration, p.fps)) · \(min(p.width, p.height))p · \(p.fps) fps").font(.micro.monospacedDigit()).foregroundStyle(Color.muted)
+                if library.unsaved.contains(p.id) { Text("Over the 500 KB limit. Kept here until there is room.").font(.micro).foregroundStyle(Color.coral) }
+            }.contentShape(Rectangle())
         }
+        .buttonStyle(Press())
         .accessibilityLabel(p.name).accessibilityIdentifier("project-\(p.name)")
         .contextMenu {
             Button("Duplicate", systemImage: "plus.square.on.square") { attempt { try library.duplicate(p) } }
@@ -186,7 +194,7 @@ struct HomeView: View {
         Color.raised
             .overlay {
                 if let image = Thumbs.shared.image(p.id) { Image(uiImage: image).resizable().scaledToFill() }
-                else { Image(systemName: p.layers.last?.kind.symbol ?? "sparkles").font(.title2).foregroundStyle(Color.lilac) }
+                else { Image(systemName: p.layers.last?.kind.symbol ?? "sparkles").font(.system(size: 22)).foregroundStyle(p.layers.last?.kind.tint ?? .muted) }
             }
             .clipped()
             .task(id: p.id) { await Thumbs.shared.load(p) }
@@ -205,10 +213,10 @@ struct HomeView: View {
     private func keepsake(_ name: String, _ kind: String, _ symbol: String, _ remove: @escaping () -> Void) -> some View {
         HStack {
             Image(systemName: symbol).foregroundStyle(Color.lilac).frame(width: 34)
-            VStack(alignment: .leading) { Text(name).font(.subheadline.weight(.semibold)); Text(kind).font(.caption).foregroundStyle(Color.secondary) }
+            VStack(alignment: .leading) { Text(name).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white); Text(kind).font(.micro).foregroundStyle(Color.muted) }
             Spacer()
             IconButton(symbol: "trash", label: "Delete \(name)", action: remove)
-        }.padding(10).background(Color.panel, in: RoundedRectangle(cornerRadius: 14))
+        }.padding(10).surface(radius: 12)
     }
 
     // MARK: Actions

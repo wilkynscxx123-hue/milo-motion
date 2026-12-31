@@ -8,7 +8,7 @@ struct LayoutSheet: View {
 
     var body: some View {
         NavigationStack {
-            List {
+            List { Group {
                 Section {
                     ForEach(Workspace.Mode.allCases, id: \.self) { m in
                         choice(Workspace.preset(m).name, Workspace.hint(m), work.mode == m && work.name == Workspace.preset(m).name) { model.setLayout(.preset(m)) }
@@ -40,13 +40,13 @@ struct LayoutSheet: View {
                         }.disabled(name.trimmingCharacters(in: .whitespaces).isEmpty)
                     }
                 }
-            }.navigationTitle("Workspace").navigationBarTitleDisplayMode(.inline).tint(.coral)
+            }.listRowBackground(Color.raised) }.sheetStyle().navigationTitle("Workspace").navigationBarTitleDisplayMode(.inline).tint(.coral)
         }
     }
 
     private func choice(_ title: String, _ hint: String, _ on: Bool, _ tap: @escaping () -> Void) -> some View {
         Button(action: tap) {
-            HStack { VStack(alignment: .leading, spacing: 2) { Text(title).foregroundStyle(.white); Text(hint).font(.caption).foregroundStyle(Color.secondary) }; Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(Color.coral) } }.contentShape(Rectangle())
+            HStack { VStack(alignment: .leading, spacing: 2) { Text(title).foregroundStyle(.white); Text(hint).font(.micro).foregroundStyle(Color.muted) }; Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(Color.coral) } }.contentShape(Rectangle())
         }.accessibilityIdentifier("layout-\(title)")
     }
 
@@ -60,13 +60,13 @@ struct ProjectSheet: View {
     @Bindable var model: EditorModel
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 TextField("Name", text: Binding(get: { model.project.name }, set: { v in model.edit("name") { $0.name = v } }))
                 CanvasFields(width: bind(\.width, "w"), height: bind(\.height, "h"), fps: bind(\.fps, "fps"))
                 ColorPicker("Background", selection: Binding(get: { Color(model.project.background) }, set: { v in model.edit("bg") { $0.background = v.rgba } }))
                 Toggle("Snap in the timeline", isOn: $model.snapping)
                 if !model.project.beats.isEmpty { Button("Clear beat markers", role: .destructive) { model.edit { $0.beats = [] } } }
-            }.navigationTitle("Project").navigationBarTitleDisplayMode(.inline).tint(.coral)
+            }.listRowBackground(Color.raised) }.sheetStyle().navigationTitle("Project").navigationBarTitleDisplayMode(.inline).tint(.coral)
         }
     }
     private func bind(_ k: WritableKeyPath<Project, Int>, _ tag: String) -> Binding<Int> { Binding(get: { model.project[keyPath: k] }, set: { v in model.edit("canvas") { $0[keyPath: k] = v } }) }
@@ -105,7 +105,7 @@ struct ExportSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 switch exporter.state {
                 case .running(let p):
                     Section {
@@ -121,7 +121,7 @@ struct ExportSheet: View {
                         }
                         ShareLink(item: url)
                         Button("Export again") { exporter.cancel() }
-                        if let note { Text(note).font(.footnote).foregroundStyle(.secondary) }
+                        if let note { Text(note).font(.system(size: 12)).foregroundStyle(Color.muted) }
                     }
                 case .idle, .failed:
                     if case .failed(let why) = exporter.state { Section { Label(why, systemImage: "exclamationmark.triangle").foregroundStyle(Color.coral) } }
@@ -135,7 +135,7 @@ struct ExportSheet: View {
                         Button("Save this frame to Photos") { dismiss(); saveFrame() }
                     }
                 }
-            }.navigationTitle("Export").navigationBarTitleDisplayMode(.inline).tint(.coral)
+            }.listRowBackground(Color.raised) }.sheetStyle().navigationTitle("Export").navigationBarTitleDisplayMode(.inline).tint(.coral)
         }
         .interactiveDismissDisabled(running)
         .onAppear { short = min(project.width, project.height); fps = project.fps }
@@ -164,10 +164,10 @@ struct DriveSheet: View {
 
     var body: some View {
         NavigationStack {
-            Form {
+            Form { Group {
                 Section("Built-in storage") {
                     ProgressView(value: min(Double(library.used) / Double(Library.limit), 1)).tint(library.used > Library.limit * 9 / 10 ? .coral : .lilac)
-                    Text("\(library.used / 1000) of \(Library.limit / 1000) KB used by projects. Projects kept in Drive do not count, and neither do your clips.").font(.footnote).foregroundStyle(.secondary)
+                    Text("\(library.used / 1000) of \(Library.limit / 1000) KB used by projects. Projects kept in Drive do not count, and neither do your clips.").font(.system(size: 12)).foregroundStyle(Color.muted)
                 }
                 Section("Google Drive") {
                     Text(status).foregroundStyle(problem ? Color.coral : .white).accessibilityIdentifier("drive status")
@@ -182,8 +182,8 @@ struct DriveSheet: View {
                         }
                     }
                 }
-                Section { Text("Milo Motion can only see files it made. Projects and their clips go in a folder called Milo Motion. If a project changed in two places, both versions are kept.").font(.footnote).foregroundStyle(.secondary) }
-            }.navigationTitle("Storage").navigationBarTitleDisplayMode(.inline).tint(.coral)
+                Section { Text("Milo Motion can only see files it made. Projects and their clips go in a folder called Milo Motion. If a project changed in two places, both versions are kept.").font(.system(size: 12)).foregroundStyle(Color.muted) }
+            }.listRowBackground(Color.raised) }.sheetStyle().navigationTitle("Storage").navigationBarTitleDisplayMode(.inline).tint(.coral)
         }
     }
     private var problem: Bool { if case .failed = drive.state { true } else { false } }

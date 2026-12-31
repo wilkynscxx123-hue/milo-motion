@@ -17,12 +17,12 @@ struct ParamRow: View {
         HStack(spacing: 8) {
             Button { model.toggleKey(ref) } label: {
                 Image(systemName: onKey ? "diamond.fill" : animated?.keys.isEmpty == false ? "diamond.lefthalf.filled" : "diamond").frame(width: 32, height: 36).contentShape(Rectangle())
-            }.foregroundStyle(animated?.keys.isEmpty == false ? Color.coral : .secondary).accessibilityLabel("\(onKey ? "Remove" : "Add") key for \(title)")
-            Button { model.param = ref } label: { Text(title).font(.footnote).lineLimit(1).frame(width: 82, alignment: .leading) }
+            }.foregroundStyle(animated?.keys.isEmpty == false ? Color.coral : .faint).accessibilityLabel("\(onKey ? "Remove" : "Add") key for \(title)")
+            Button { model.param = ref } label: { Text(title).font(.label).lineLimit(1).frame(width: 82, alignment: .leading) }
                 .foregroundStyle(model.param == ref ? Color.coral : .white)
             Slider(value: Binding(get: { min(max(value, range.lowerBound), range.upperBound) }, set: { model.set(ref, $0) }), in: range).accessibilityLabel(title)
             Button { text = String(format: "%g", (value * 100).rounded() / 100); typing = true } label: {
-                Text(String(format: abs(value) < 10 ? "%.2f" : "%.0f", value)).font(.footnote.monospacedDigit()).frame(width: 52, height: 32).background(Color.raised, in: RoundedRectangle(cornerRadius: 8))
+                Text(String(format: abs(value) < 10 ? "%.2f" : "%.0f", value)).font(.label.monospacedDigit()).frame(width: 52, height: 32).surface(radius: 8)
             }.foregroundStyle(.white).accessibilityLabel("Type \(title)")
         }
         .alert(title, isPresented: $typing) {
@@ -54,7 +54,7 @@ struct EffectControls: View {
     var body: some View {
         VStack(spacing: 4) {
             HStack {
-                Text(effect.type).font(.subheadline.weight(.semibold))
+                Text(effect.type).font(.section)
                 Spacer()
                 if model.layer?.chain != nil {
                     IconButton(symbol: "arrow.up", label: "Move \(effect.type) earlier") { model.editLayer { $0.moveEffect(effect.id, by: -1) } }
@@ -67,7 +67,7 @@ struct EffectControls: View {
             }
             if let spec = EffectSpec.named(effect.type) {
                 ForEach(spec.params, id: \.key) { p in ParamRow(model: model, ref: .effect(effect.id, p.key), title: p.key, range: p.min...p.max) }
-                if spec.inputs > 1 { Text("Uses two inputs. Wire the second one in the node view.").font(.caption).foregroundStyle(.secondary) }
+                if spec.inputs > 1 { Text("Uses two inputs. Wire the second one in the node view.").font(.micro).foregroundStyle(Color.muted) }
             }
         }
     }
@@ -169,8 +169,8 @@ struct PanelView: View {
                 LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) {
                     ForEach(ShapeKind.allCases, id: \.self) { s in
                         Button { model.addShape(s) } label: {
-                            Path(s.path(in: CGRect(x: 0, y: 0, width: 30, height: 30)).cgPath).fill(Color.lilac, style: FillStyle(eoFill: true)).frame(width: 30, height: 30)
-                                .frame(maxWidth: .infinity, minHeight: 54).background(Color.raised, in: RoundedRectangle(cornerRadius: 12))
+                            Path(s.path(in: CGRect(x: 0, y: 0, width: 30, height: 30)).cgPath).fill(LayerKind.shape.tint, style: FillStyle(eoFill: true)).frame(width: 30, height: 30)
+                                .frame(maxWidth: .infinity, minHeight: 56).surface()
                         }.accessibilityLabel(s.rawValue.capitalized)
                     }
                 }
@@ -191,17 +191,18 @@ struct PanelView: View {
         }
     }
 
-    private static let tiles = [GridItem(.adaptive(minimum: 80), spacing: 8)]
+    private static let tiles = Array(repeating: GridItem(.flexible(), spacing: 6), count: 5)
     private func tile(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View { Button(action: action) { Tile(title: title, symbol: symbol) } }
 
     private var tools: some View {
-        LazyVGrid(columns: Self.tiles, spacing: 8) {
+        LazyVGrid(columns: Self.tiles, spacing: 6) {
+            Button { model.panel = .add } label: { Tile(title: "Add", symbol: "plus", color: .coral) }.accessibilityIdentifier("Add layer")
             ForEach(Panel.allCases.filter { $0 != .tools && $0 != .add && $0.fits(model.layer) }) { p in
                 Button { model.panel = p } label: { Tile(title: p.rawValue, symbol: p.symbol) }.accessibilityIdentifier("tile-\(p.rawValue)")
             }
             tile("Split", "square.split.2x1") { model.split() }
             tile("Duplicate", "plus.square.on.square") { model.duplicate() }
-            tile("Delete", "trash") { model.delete() }
+            Button { model.delete() } label: { Tile(title: "Delete", symbol: "trash", color: .danger) }
         }
     }
 
@@ -238,11 +239,11 @@ struct PanelView: View {
 
     private var effects: some View {
         Group {
-            HStack { EffectMenu(model: model); if model.layer?.chain == nil { Text("Wired in the node view").font(.caption).foregroundStyle(.secondary) } }
+            HStack { EffectMenu(model: model); if model.layer?.chain == nil { Text("Wired in the node view").font(.micro).foregroundStyle(Color.muted) } }
             if let l = model.layer {
                 let ordered = l.chain?.compactMap { id in l.effects.first { $0.id == id } } ?? l.effects
-                ForEach(ordered) { e in EffectControls(model: model, effect: e).padding(10).background(Color.raised.opacity(0.45), in: RoundedRectangle(cornerRadius: 12)) }
-                if l.effects.isEmpty { Text("No effects yet.").font(.footnote).foregroundStyle(.secondary) }
+                ForEach(ordered) { e in EffectControls(model: model, effect: e).padding(10).surface(radius: 12) }
+                if l.effects.isEmpty { Text("No effects yet.").font(.system(size: 12)).foregroundStyle(Color.muted) }
             }
         }
     }
@@ -250,16 +251,16 @@ struct PanelView: View {
     private var looks: some View {
         Group {
             HStack {
-                TextField("Search looks", text: $search).textFieldStyle(.roundedBorder)
+                SearchField(prompt: "Search looks", text: $search, height: 36)
                 button("Save this look", "square.and.arrow.down") { name = ""; naming = true }
             }
             let match = { (n: String) in search.isEmpty || n.localizedCaseInsensitiveContains(search) }
-            Text("Transitions").font(.caption).foregroundStyle(.secondary)
+            Text("Transitions").font(.section)
             Flow { ForEach(Presets.builtIn.filter { match($0.name) }) { k in Button(k.name) { model.editLayer { $0.apply(k) } }.buttonStyle(Chip()) } }
-            Text("Filters").font(.caption).foregroundStyle(.secondary)
+            Text("Filters").font(.section)
             Flow { ForEach(Presets.filters.filter { match($0.0) }, id: \.0) { f in Button(f.0) { filter(f.1) }.buttonStyle(Chip()) } }
             if !Presets.shared.looks.isEmpty {
-                Text("Saved").font(.caption).foregroundStyle(.secondary)
+                Text("Saved").font(.section)
                 Flow { ForEach(Presets.shared.looks.filter { match($0.name) }) { k in
                     Button(k.name) { model.editLayer { $0.apply(k) } }.buttonStyle(Chip())
                         .contextMenu { Button("Delete", role: .destructive) { Presets.shared.looks.removeAll { $0.id == k.id } } }
@@ -281,7 +282,7 @@ struct PanelView: View {
         if let l = model.layer {
             if l.kind == .text {
                 TextField("Text", text: Binding(get: { model.layer?.text ?? "" }, set: { v in model.editLayer("text") { $0.text = v; $0.name = v.isEmpty ? "Text" : String(v.prefix(24)) } }), axis: .vertical)
-                    .lineLimit(1...4).textFieldStyle(.roundedBorder).accessibilityIdentifier("text field")
+                    .lineLimit(1...4).field().accessibilityIdentifier("text field")
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack { ForEach(Self.fonts, id: \.self) { f in Button { model.editLayer { $0.font = f } } label: { Text(f.split(separator: "-")[0]).font(.custom(f, size: 15)) }.buttonStyle(Chip(on: l.font == f)) } }
                 }.frame(height: 40)
@@ -302,11 +303,11 @@ struct PanelView: View {
             row(.speed)
             Flow { ForEach([0.25, 0.5, 1, 1.5, 2, 4], id: \.self) { s in Button("\(s.formatted())×") { model.set(.prop(.speed), s) }.buttonStyle(Chip()) } }
             if model.layer?.kind == .video {
-                Text("Smooth slow motion").font(.caption).foregroundStyle(.secondary)
+                Text("Smooth slow motion").font(.micro).foregroundStyle(Color.muted)
                 Flow { ForEach(SlowMotion.allCases, id: \.self) { s in Button(s.rawValue) { model.editLayer { $0.slowMotion = s } }.buttonStyle(Chip(on: model.layer?.slowMotion == s)) } }
-                Text("Optical flow shows when paused and in exports. While playing, the preview blends frames to stay smooth.").font(.caption).foregroundStyle(.secondary)
+                Text("Optical flow shows when paused and in exports. While playing, the preview blends frames to stay smooth.").font(.micro).foregroundStyle(Color.muted)
             }
-            Text("Add keys with the diamond for a speed ramp, then shape it in the graph.").font(.caption).foregroundStyle(.secondary)
+            Text("Add keys with the diamond for a speed ramp, then shape it in the graph.").font(.micro).foregroundStyle(Color.muted)
         }
     }
 
@@ -340,14 +341,14 @@ struct PanelView: View {
     @ViewBuilder private var link: some View {
         if let l = model.layer {
             let p = model.project
-            Text("Parent: moves, turns and scales this layer with it").font(.caption).foregroundStyle(.secondary)
+            Text("Parent: moves, turns and scales this layer with it").font(.micro).foregroundStyle(Color.muted)
             Flow {
                 Button("None") { model.editLayer { $0.parent = nil } }.buttonStyle(Chip(on: l.parent == nil))
                 ForEach(p.layers.filter { $0.id != l.id && $0.kind != .audio && $0.kind != .adjustment && !p.isLinked($0.id, to: l.id, by: \.parent) }) { o in
                     Button(o.name) { model.editLayer { $0.parent = o.id } }.buttonStyle(Chip(on: l.parent == o.id))
                 }
             }
-            Text("Group").font(.caption).foregroundStyle(.secondary)
+            Text("Group").font(.section)
             Flow {
                 if l.kind == .group { button("Ungroup", "square.stack.3d.up.slash") { model.edit { $0.ungroup(l.id) } } }
                 button("New group", "square.stack.3d.up") { var g: UUID?; model.edit { g = $0.group([l.id]) }; if let g { model.selection = g } }
@@ -361,9 +362,17 @@ struct PanelView: View {
 struct Tile: View {
     var title: String
     var symbol: String
+    var color = Color.white
+    var on = false
+    var named = true
     var body: some View {
-        VStack(spacing: 6) { Image(systemName: symbol).font(.system(size: 19)).foregroundStyle(Color.lilac); Text(title).font(.caption2.weight(.medium)).foregroundStyle(.white).lineLimit(1) }
-            .frame(maxWidth: .infinity, minHeight: 60).background(Color.raised, in: RoundedRectangle(cornerRadius: 14)).contentShape(Rectangle())
+        VStack(spacing: 5) {
+            Image(systemName: symbol).font(.system(size: 18)).frame(height: 21)
+            if named { Text(title).font(.tiny).lineLimit(1).minimumScaleFactor(0.75) }
+        }
+        .foregroundStyle(on ? Color.coral : color).padding(.horizontal, 3)
+        .frame(maxWidth: .infinity, minHeight: named ? 56 : 44).surface(on ? .pressed : .raised, line: on ? .coral.opacity(0.6) : .line)
+        .contentShape(Rectangle())
     }
 }
 

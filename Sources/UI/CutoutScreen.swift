@@ -28,7 +28,7 @@ struct CutoutScreen: View {
             HStack {
                 Button("Done") { job.pause(); model.redraw(); dismiss() }.buttonStyle(Chip())
                 Spacer()
-                Text("Cutout").font(.headline)
+                Text("Cutout").font(.sheetTitle)
                 Spacer()
                 Toggle("On", isOn: Binding(get: { cut.enabled }, set: { v in change { $0.enabled = v } })).labelsHidden().tint(.coral).accessibilityLabel("Use cutout")
             }
@@ -100,7 +100,7 @@ struct CutoutScreen: View {
             let done = job.ready.filter(range.contains).count, all = range.count
             Text(message(done, all)).font(.footnote).multilineTextAlignment(.center).foregroundStyle(failed ? Color.coral : .white)
             if !job.missed.isEmpty { Text("No subject found in \(job.missed.count) frames. Go to one and drag with Keep to paint it in.").font(.footnote).multilineTextAlignment(.center).foregroundStyle(Color.sand) }
-            Text("Tap a subject to \(keep ? "keep" : "drop") all of it. Drag to paint \(keep ? "parts back in" : "parts away").").font(.caption).foregroundStyle(.secondary)
+            Text("Tap a subject to \(keep ? "keep" : "drop") all of it. Drag to paint \(keep ? "parts back in" : "parts away").").font(.micro).foregroundStyle(Color.muted)
         }.accessibilityIdentifier("cutout status")
     }
     private var failed: Bool { if case .failed = job.state { true } else { false } }
@@ -154,7 +154,7 @@ struct CutoutScreen: View {
         }
     }
     private func slider(_ t: String, _ v: Double, _ r: ClosedRange<Double>, _ set: @escaping (Double) -> Void) -> some View {
-        HStack { Text(t).font(.footnote).frame(width: 60, alignment: .leading); Slider(value: Binding(get: { v }, set: set), in: r).accessibilityLabel(t); Text(String(format: "%.1f", v)).font(.footnote.monospacedDigit()).frame(width: 40) }
+        HStack { Text(t).font(.label).frame(width: 60, alignment: .leading); Slider(value: Binding(get: { v }, set: set), in: r).accessibilityLabel(t); Text(String(format: "%.1f", v)).font(.label.monospacedDigit()).frame(width: 40) }
     }
 
     private func change(_ tag: String? = nil, _ body: (inout Cutout) -> Void) {

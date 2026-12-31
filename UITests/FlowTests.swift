@@ -47,6 +47,11 @@ final class FlowTests: XCTestCase {
         XCTAssertGreaterThan(clips.count, before); shot("split")
         app.buttons["Undo"].tap(); sleep(1)
         XCTAssertEqual(clips.count, before)
+        // The key button, beat marker and fit moved into the transport bar.
+        app.descendants(matching: .any)["clip-Title"].firstMatch.tap()
+        app.buttons["Keyframe"].tap(); XCTAssertTrue(app.buttons["Undo"].isEnabled, "the diamond must add a key")
+        app.buttons["Undo"].tap(); app.buttons["Beat marker"].tap(); app.buttons["Undo"].tap()
+        app.buttons["Fit timeline"].tap(); sleep(1); shot("fit")
     }
 
     func testPanels() {
@@ -55,9 +60,10 @@ final class FlowTests: XCTestCase {
         for t in ["Move", "Effects", "Looks", "Style", "Blend", "Link", "Edit", "Add"] {
             let b = app.buttons["tool-\(t)"]
             guard b.waitForExistence(timeout: 2) else { XCTFail(t); continue }
-            let strip = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.93)), other = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.93))
-            for _ in 0..<4 where b.frame.maxX > app.frame.width { strip.press(forDuration: 0.05, thenDragTo: other) }
-            for _ in 0..<4 where b.frame.minX < 0 { other.press(forDuration: 0.05, thenDragTo: strip) }
+            let bar = app.buttons["tool-Add"].frame, y = bar.midY / app.frame.height
+            let strip = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: y)), other = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: y))
+            for _ in 0..<5 where b.frame.maxX > app.frame.width { strip.press(forDuration: 0.05, thenDragTo: other) }
+            for _ in 0..<5 where t != "Add" && b.frame.minX < bar.maxX { other.press(forDuration: 0.05, thenDragTo: strip) }
             b.tap(); sleep(1); shot("panel \(t)")
         }
     }
@@ -73,7 +79,7 @@ final class FlowTests: XCTestCase {
         XCTAssertFalse(app.buttons["effect-Shake"].exists, "choosing an effect closes the library")
         XCTAssertTrue(app.buttons["Undo"].isEnabled)
         app.buttons["Add layer"].tap(); sleep(1); shot("add media")
-        app.buttons["Shapes"].tap(); sleep(1); shot("add shapes"); app.buttons["Hexagon"].tap(); sleep(1)
+        app.buttons["Shapes"].firstMatch.tap(); sleep(1); shot("add shapes"); app.buttons["Hexagon"].tap(); sleep(1)
         XCTAssertTrue(app.descendants(matching: .any)["clip-Hexagon"].firstMatch.exists)
     }
 
