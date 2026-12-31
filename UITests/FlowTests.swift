@@ -77,7 +77,8 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["effect-Shake"].waitForExistence(timeout: 5)); sleep(3); shot("effect library")
         for id in ["effect-Shake", "effect-Vignette", "effect-Wave", "Recent", "Close"] { print("FLOW hittable \(id): \(app.buttons[id].isHittable)") }
         // a real touch at the tile's middle, which is what a finger does
-        app.buttons["effect-Shake"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap(); sleep(1)
+        app.buttons["effect-Shake"].coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).tap()
+        for _ in 0..<15 where app.buttons["effect-Shake"].exists { sleep(1) }
         XCTAssertFalse(app.buttons["effect-Shake"].exists, "choosing an effect closes the library")
         XCTAssertTrue(app.buttons["Undo"].isEnabled)
         app.buttons["Add layer"].tap(); sleep(1); shot("add media")

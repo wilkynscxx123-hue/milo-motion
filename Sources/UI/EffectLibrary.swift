@@ -101,7 +101,7 @@ final class EffectSamples {
     nonisolated private static let strength: [String: [String: Double]] = [
         "Shake": ["Strength": 90, "Rotate": 5], "Mirror Tile": ["Scale": 50, "Offset X": 50, "Offset Y": 50],
         "Deep Glow": ["Amount": 170, "Radius": 130, "Threshold": 45], "Edge Glow": ["Intensity": 8, "Glow": 14, "Keep image": 25],
-        "Vignette": ["Amount": 95, "Size": 95], "Color Adjust": ["Exposure": 0.15, "Contrast": 122, "Saturation": 165],
+        "Vignette": ["Amount": 100, "Size": 75], "Color Adjust": ["Exposure": 0.45, "Contrast": 125, "Saturation": 160],
         "Hue Shift": ["Degrees": 120], "Duotone": ["Dark hue": 250, "Light hue": 14], "Gradient Fill": ["Angle": 45, "Amount": 55],
         "Gaussian Blur": ["Radius": 45], "Directional Blur": ["Length": 110, "Angle": 10], "Zoom Blur": ["Amount": 70],
         "Lens": ["Curve": 70], "RGB Split": ["Distance": 40], "Glitch": ["Amount": 140, "Block": 60, "Split": 40],
@@ -116,7 +116,9 @@ final class EffectSamples {
         let ghost = photo.clampedToExtent().transformed(by: CGAffineTransform(translationX: 34, y: -8).scaledBy(x: 1.25, y: 1.25)).cropped(to: frame)
         let inputs = spec.inputs > 1 ? [input, ghost] : [input]
         func at(_ t: Double) -> CIImage { spec.apply(inputs, { values[$0] ?? 0 }, .init(time: t, u: u, frame: frame)) }
-        let out = spec.id == "Shake" ? EffectSpec.mix(at(0.6), at(0.72), 0.45) : at(0.6)
+        var out = spec.id == "Shake" ? EffectSpec.mix(at(0.6), at(0.72), 0.45) : at(0.6)
+        // These pull in space from beyond the picture, so step closer until it is out of view.
+        if let k = ["Lens": 1.4, "Wave": 1.14][spec.id] { out = out.transformed(by: CGAffineTransform(scaleX: k, y: k)) }
         let checks = CIFilter(name: "CICheckerboardGenerator", parameters: ["inputCenter": CIVector(x: 0, y: 0), "inputColor0": CIColor(red: 0.2, green: 0.21, blue: 0.25), "inputColor1": CIColor(red: 0.32, green: 0.33, blue: 0.38), "inputWidth": 10, "inputSharpness": 1])!.outputImage!
         return Renderer.shared.context.createCGImage(out.composited(over: checks).cropped(to: frame), from: frame)
     }

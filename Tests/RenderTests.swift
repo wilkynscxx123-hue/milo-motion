@@ -144,4 +144,23 @@ final class RenderTests: XCTestCase {
             XCTAssertGreaterThan(change, 1, "\(spec.id) looks the same as the plain photo")
         }
     }
+
+    func testGlowOnlyAddsLightAndContrastKeepsShadows() throws {
+        let area = CGRect(x: -80, y: -45, width: 160, height: 90), env = EffectSpec.Env(time: 0, u: 0.1, frame: area)
+        func run(_ id: String, _ set: [String: Double], _ i: CIImage) throws -> [Int] {
+            let s = try XCTUnwrap(EffectSpec.named(id)), v = Dictionary(uniqueKeysWithValues: s.params.map { ($0.key, $0.normal) }).merging(set) { $1 }
+            var b = [UInt8](repeating: 0, count: 160 * 90 * 4)
+            Renderer.shared.context.render(s.apply(Array(repeating: i, count: s.inputs), { v[$0] ?? 0 }, env), toBitmap: &b, rowBytes: 640, bounds: area, format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            return b.map(Int.init)
+        }
+        let photo = try XCTUnwrap(EffectSamples.photo("EffectSample")).transformed(by: CGAffineTransform(scaleX: 0.6, y: 0.6)).cropped(to: area)
+        let plain = try run("Deep Glow", ["Amount": 0], photo)
+        for id in ["Deep Glow", "Add Light"] {
+            let lit = try run(id, [:], photo)
+            XCTAssertTrue(zip(lit, plain).allSatisfy { $0 >= $1 - 2 }, "\(id) made something darker")
+            XCTAssertGreaterThan(lit.reduce(0, +), plain.reduce(0, +) + 14400, "\(id) added no light")
+        }
+        let shade = CIImage(color: CIColor(red: 0.12, green: 0.12, blue: 0.12, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)!).cropped(to: area)
+        XCTAssertGreaterThan(try run("Color Adjust", ["Contrast": 115], shade)[0], 8, "shadows were crushed")
+    }
 }

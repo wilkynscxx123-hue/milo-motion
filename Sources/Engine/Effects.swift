@@ -7,6 +7,7 @@ enum Kernels {
 
     static let tile = make("miloTile"), lens = make("miloLens"), wave = make("miloWave"), glitch = make("miloGlitch")
     static let particles = make("miloParticles"), flow = make("miloFlow")
+    static let light = library.flatMap { try? CIColorKernel(functionName: "miloLight", fromMetalLibraryData: $0) }
     static let key = library.flatMap { try? CIColorKernel(functionName: "miloKey", fromMetalLibraryData: $0) }
 }
 
@@ -63,16 +64,14 @@ struct EffectSpec: Identifiable {
                 "inputBiasVector": CIVector(x: -cut, y: -cut, z: -cut, w: 0)]).applyingFilter("CIColorClamp")
             var out = i
             for (scale, weight) in [(0.15, 0.5), (0.4, 0.3), (1.0, 0.2)] {
-                out = tint(blur(lit, v("Radius") * scale * e.u), v("Amount") / 100 * weight * 2)
-                    .applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: out])
+                out = light(blur(lit, v("Radius") * scale * e.u), over: out, v("Amount") / 100 * weight * 2)
             }
-            return out.applyingFilter("CIColorClamp")
+            return out
         },
         one("Edge Glow", "Light", [p("Intensity", 0, 20, 6), p("Glow", 0, 60, 12), p("Keep image", 0, 100, 0)]) { i, v, e in
             let edges = i.applyingFilter("CIEdges", parameters: ["inputIntensity": v("Intensity")]).applyingFilter("CIColorClamp")
-            let lines = blur(edges, v("Glow") * e.u).applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: edges])
-            return lines.applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: tint(i, v("Keep image") / 100)])
-                .applyingFilter("CIColorClamp").applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: i])
+            let lines = light(blur(edges, v("Glow") * e.u), over: edges)
+            return light(lines, over: tint(i, v("Keep image") / 100)).applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: i])
         },
         one("Vignette", "Light", [p("Amount", 0, 100, 50), p("Size", 10, 150, 80)]) { i, v, e in
             let r = hypot(e.frame.width, e.frame.height) / 2 * v("Size") / 100
@@ -88,7 +87,10 @@ struct EffectSpec: Identifiable {
         // Color
         one("Color Adjust", "Color", [p("Exposure", -3, 3, 0), p("Contrast", 50, 150, 100), p("Saturation", 0, 200, 100), p("Brightness", -50, 50, 0), p("Warmth", -100, 100, 0)]) { i, v, _ in
             i.applyingFilter("CIExposureAdjust", parameters: ["inputEV": v("Exposure")])
+                // Contrast turns around mid grey as people see it. In linear light it would sink the shadows to black.
+                .applyingFilter("CILinearToSRGBToneCurve")
                 .applyingFilter("CIColorControls", parameters: ["inputContrast": v("Contrast") / 100, "inputSaturation": v("Saturation") / 100, "inputBrightness": v("Brightness") / 100])
+                .applyingFilter("CISRGBToneCurveToLinear")
                 .applyingFilter("CITemperatureAndTint", parameters: ["inputNeutral": CIVector(x: 6500 + v("Warmth") * 25, y: 0), "inputTargetNeutral": CIVector(x: 6500, y: 0)])
         },
         one("Hue Shift", "Color", [p("Degrees", -180, 180, 60)]) { i, v, _ in
@@ -170,7 +172,7 @@ struct EffectSpec: Identifiable {
         // Combine: two inputs, wired in the node view
         EffectSpec(id: "Mix", category: "Combine", inputs: 2, params: [p("Amount", 0, 100, 50)]) { i, v, _ in mix(i[0], i[1], v("Amount") / 100) },
         EffectSpec(id: "Add Light", category: "Combine", inputs: 2, params: [p("Amount", 0, 200, 100)]) { i, v, _ in
-            tint(i[1], v("Amount") / 100).applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: i[0]]).applyingFilter("CIColorClamp")
+            light(i[1], over: i[0], v("Amount") / 100)
         },
         EffectSpec(id: "Luma Mask", category: "Combine", inputs: 2, params: [p("Invert", 0, 1, 0)]) { i, v, _ in
             let mask = v("Invert") > 0.5 ? i[1].applyingFilter("CIColorInvert") : i[1]
@@ -183,7 +185,8 @@ struct EffectSpec: Identifiable {
     static func blur(_ i: CIImage, _ radius: Double) -> CIImage {
         radius < 0.1 ? i : i.applyingFilter("CIGaussianBlur", parameters: ["inputRadius": radius])
     }
-    /// Scales premultiplied color and alpha together.
+    static func light(_ l: CIImage, over i: CIImage, _ k: Double = 1) -> CIImage { Kernels.light?.apply(extent: l.extent.union(i.extent), arguments: [l, i, k]) ?? i }
+    /// Scales color and leaves opacity alone.
     static func tint(_ i: CIImage, _ k: Double) -> CIImage {
         i.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: k, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: k, z: 0, w: 0),
                                                        "inputBVector": CIVector(x: 0, y: 0, z: k, w: 0)])

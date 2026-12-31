@@ -42,6 +42,13 @@ float4 miloGlitch(sampler s, float amount, float block, float split, float tick,
     return float4(r.r, g.g, b.b, max(g.a, max(r.a, b.a)));
 }
 
+// Adds light on top of a picture. Where nothing is underneath, the light brings only as much opacity as it is bright.
+float4 miloLight(sample_t light, sample_t under, float k) {
+    float3 l = max(light.rgb * k, 0.0);
+    float a = under.a + min(max(l.r, max(l.g, l.b)), 1.0) * (1.0 - under.a);
+    return float4(min(under.rgb + l, float3(a)), a);
+}
+
 float4 miloKey(sample_t s, float3 key, float tolerance, float softness) {
     float3 c = s.a > 0.0 ? s.rgb / s.a : s.rgb;
     float d = distance(c - dot(c, float3(0.299, 0.587, 0.114)), key - dot(key, float3(0.299, 0.587, 0.114)));

@@ -134,7 +134,7 @@ private struct ClipView: View {
             .overlay { RoundedRectangle(cornerRadius: 8).fill(layer.kind.tint.opacity(selected ? 0.42 : 0.24)) }
             .overlay(alignment: .leading) { layer.kind.tint.frame(width: 4) }
             .overlay(alignment: .leading) {
-                Label(layer.name, systemImage: layer.kind.symbol).font(.system(size: 11, weight: .semibold)).lineLimit(1)
+                Label(width < 56 ? "" : layer.name, systemImage: layer.kind.symbol).font(.system(size: 11, weight: .semibold)).lineLimit(1)
                     .foregroundStyle(.white).padding(.leading, selected ? 20 : 10)
             }
             .overlay(alignment: .bottomLeading) { keys }
