@@ -99,6 +99,7 @@ struct CutoutScreen: View {
         VStack(spacing: 3) {
             let done = job.ready.filter(range.contains).count, all = range.count
             Text(message(done, all)).font(.footnote).multilineTextAlignment(.center).foregroundStyle(failed ? Color.coral : .white)
+            if !job.missed.isEmpty { Text("No subject found in \(job.missed.count) frames. Go to one and drag with Keep to paint it in.").font(.footnote).multilineTextAlignment(.center).foregroundStyle(Color.sand) }
             Text("Tap a subject to \(keep ? "keep" : "drop") all of it. Drag to paint \(keep ? "parts back in" : "parts away").").font(.caption).foregroundStyle(.secondary)
         }.accessibilityIdentifier("cutout status")
     }
@@ -210,7 +211,7 @@ struct CutoutScreen: View {
         var out = image
         if let c = l.cutout, let m = MatteStore(c.id).load(frame) {
             let mask = m.transformed(by: CGAffineTransform(scaleX: image.extent.width / m.extent.width, y: image.extent.height / m.extent.height))
-            let dim = image.applyingFilter("CIColorControls", parameters: ["inputSaturation": 0.15, "inputBrightness": -0.35])
+            let dim = image.applyingFilter("CIColorControls", parameters: ["inputSaturation": 0.1]).applyingFilter("CIExposureAdjust", parameters: ["inputEV": -2.2])
             out = image.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: dim, kCIInputMaskImageKey: mask])
         }
         return Renderer.shared.context.createCGImage(out, from: image.extent).map(UIImage.init)

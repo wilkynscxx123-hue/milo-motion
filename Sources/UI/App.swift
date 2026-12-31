@@ -111,7 +111,7 @@ struct NewProjectSheet: View {
                 Section("Workspace") {
                     ForEach(Workspace.Mode.allCases, id: \.self) { m in
                         Button { project.layout = .preset(m) } label: {
-                            HStack { VStack(alignment: .leading, spacing: 2) { Text(Workspace.preset(m).name).foregroundStyle(.white); Text(Workspace.hint(m)).font(.caption).foregroundStyle(.secondary) }; Spacer(); if project.layout.mode == m { Image(systemName: "checkmark").foregroundStyle(Color.coral) } }.contentShape(Rectangle())
+                            HStack { VStack(alignment: .leading, spacing: 2) { Text(Workspace.preset(m).name).foregroundStyle(.white); Text(Workspace.hint(m)).font(.caption).foregroundStyle(Color.secondary) }; Spacer(); if project.layout.mode == m { Image(systemName: "checkmark").foregroundStyle(Color.coral) } }.contentShape(Rectangle())
                         }
                     }
                 }

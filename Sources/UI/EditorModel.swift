@@ -30,7 +30,7 @@ enum Panel: String, CaseIterable, Identifiable {
 @MainActor @Observable
 final class EditorModel {
     private(set) var project: Project
-    var selection: UUID? { didSet { if selection != oldValue { node = nil; param = .prop(.x); if !panel.fits(layer) { panel = selection == nil ? .add : .edit } } } }
+    var selection: UUID? { didSet { if selection != oldValue { node = nil; param = .prop(Prop.allCases.first { layer?[$0].keys.isEmpty == false } ?? .x); if !panel.fits(layer) { panel = selection == nil ? .add : .edit } } } }
     var panel = Panel.add
     var param = ParamRef.prop(.x)
     var node: UUID?

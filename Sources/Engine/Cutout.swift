@@ -166,6 +166,7 @@ final class CutoutJob {
     private(set) var state = State.idle
     private(set) var frame = 0
     private(set) var ready: Set<Int> = []
+    private(set) var missed: Set<Int> = []   // frames of this render where no subject was found
     private(set) var perFrame: Double?
     private(set) var layer: UUID?
     private var task: Task<Void, Never>?
@@ -183,6 +184,7 @@ final class CutoutJob {
         self.layer = layer.id
         ready = MatteStore(cut.id).frames
         state = .running
+        missed = []
         frame = start
         let first = layer.kind == .image ? 0 : layer.sourceFrame(0)
         let last = layer.kind == .image ? 0 : max(first, layer.sourceFrame(max(layer.duration - 0.001, 0)))
@@ -191,9 +193,10 @@ final class CutoutJob {
             do {
                 let work = CutoutWork(url: Files.media(name), isImage: layer.kind == .image, fps: layer.mediaFPS, turns: layer.mediaTurns, cut: cut, detect: detect)
                 var count = 0
-                for try await done in work.run(from: min(max(start, first), last), to: direction == .forward ? last : first) {
+                for try await (done, found) in work.run(from: min(max(start, first), last), to: direction == .forward ? last : first) {
                     frame = done
                     ready.insert(done)
+                    if !found { missed.insert(done) }
                     count += 1
                     perFrame = Date().timeIntervalSince(began) / Double(count)
                 }
@@ -220,18 +223,18 @@ struct CutoutWork: @unchecked Sendable {
     var detect: (CVPixelBuffer) throws -> Detection?
     static let width = 1280.0
 
-    func run(from: Int, to: Int) -> AsyncThrowingStream<Int, Error> {
+    func run(from: Int, to: Int) -> AsyncThrowingStream<(Int, Bool), Error> {
         AsyncThrowingStream { out in
             let task = Task.detached(priority: .userInitiated) {
-                do { try await work(from, to) { out.yield($0) }; out.finish() } catch { out.finish(throwing: error) }
+                do { try await work(from, to) { out.yield(($0, $1)) }; out.finish() } catch { out.finish(throwing: error) }
             }
             out.onTermination = { _ in task.cancel() }
         }
     }
 
-    private func work(_ from: Int, _ to: Int, _ done: (Int) -> Void) async throws {
+    private func work(_ from: Int, _ to: Int, _ done: (Int, Bool) -> Void) async throws {
         let context = Renderer.shared.context, store = MatteStore(cut.id), forward = to >= from
-        var tracker = SubjectTracker(), paint: Paint?, before: (frame: Int, colors: [SIMD3<Float>])?
+        var tracker = SubjectTracker(), paint: Paint?, before: (frame: Int, colors: [SIMD3<Float>])?, seen = false
 
         // Start from the nearest correction behind us, so a resumed render still knows who to follow.
         let behind = cut.marks.filter { forward ? $0.frame <= from : $0.frame >= from }
@@ -252,9 +255,11 @@ struct CutoutWork: @unchecked Sendable {
             } else {
                 let size = CGRect(x: 0, y: 0, width: CVPixelBufferGetWidth(buffer), height: CVPixelBufferGetHeight(buffer))
                 var mask = CIImage(color: .black).cropped(to: size)
+                seen = paint != nil
                 if let found = try detect(buffer) {
                     let chosen = tracker.choose(.init(labels: Self.labels(found.labels), colors: colors), strokes: mark?.strokes ?? [])
                     if !chosen.isEmpty {
+                        seen = true
                         let m = try found.mask(chosen)
                         mask = m.transformed(by: CGAffineTransform(scaleX: size.width / m.extent.width, y: size.height / m.extent.height))
                             .applyingFilter("CIColorMatrix", parameters: ["inputGVector": CIVector(x: 1, y: 0, z: 0, w: 0), "inputBVector": CIVector(x: 1, y: 0, z: 0, w: 0),
@@ -266,7 +271,7 @@ struct CutoutWork: @unchecked Sendable {
                 try store.save(mask, index, context)
             }
             before = (index, colors)
-            done(index)
+            done(index, seen)
         }
 
         if isImage {

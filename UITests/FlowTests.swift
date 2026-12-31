@@ -54,8 +54,10 @@ final class FlowTests: XCTestCase {
         app.descendants(matching: .any)["clip-Title"].firstMatch.tap()
         for t in ["Move", "Effects", "Looks", "Style", "Blend", "Link", "Edit", "Add"] {
             let b = app.buttons["tool-\(t)"]
-            if !b.isHittable { app.buttons["tool-Edit"].swipeLeft() }
             guard b.waitForExistence(timeout: 2) else { XCTFail(t); continue }
+            let strip = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.93)), other = app.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.93))
+            for _ in 0..<4 where b.frame.maxX > app.frame.width { strip.press(forDuration: 0.05, thenDragTo: other) }
+            for _ in 0..<4 where b.frame.minX < 0 { other.press(forDuration: 0.05, thenDragTo: strip) }
             b.tap(); sleep(1); shot("panel \(t)")
         }
     }
@@ -80,6 +82,9 @@ final class FlowTests: XCTestCase {
     func testHomeNewProjectAndStorage() {
         app.buttons["Close project"].tap()
         XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(1); shot("home")
+        XCTAssertTrue(app.buttons["project-Demo"].exists, "a closed project must be in the list")
+        app.buttons["project-Demo"].tap(); XCTAssertTrue(app.descendants(matching: .any)["clip-Title"].firstMatch.waitForExistence(timeout: 5))
+        app.buttons["Close project"].tap(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5))
         app.buttons["Storage"].tap(); sleep(1); shot("storage"); app.swipeDown(velocity: .fast); sleep(1)
         app.buttons["New project"].tap(); sleep(1); shot("new project")
         app.buttons["Create"].tap()

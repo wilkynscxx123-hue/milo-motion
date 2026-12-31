@@ -46,7 +46,7 @@ struct LayoutSheet: View {
 
     private func choice(_ title: String, _ hint: String, _ on: Bool, _ tap: @escaping () -> Void) -> some View {
         Button(action: tap) {
-            HStack { VStack(alignment: .leading, spacing: 2) { Text(title).foregroundStyle(.white); Text(hint).font(.caption).foregroundStyle(.secondary) }; Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(Color.coral) } }.contentShape(Rectangle())
+            HStack { VStack(alignment: .leading, spacing: 2) { Text(title).foregroundStyle(.white); Text(hint).font(.caption).foregroundStyle(Color.secondary) }; Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(Color.coral) } }.contentShape(Rectangle())
         }.accessibilityIdentifier("layout-\(title)")
     }
 
@@ -83,7 +83,7 @@ struct CanvasFields: View {
         Picker("Shape", selection: Binding(get: { Self.shapes.first { $0.1 * height == $0.2 * width || abs(Double($0.1) / Double($0.2) - Double(width) / Double(height)) < 0.01 }?.0 ?? "" }, set: { n in if let s = Self.shapes.first(where: { $0.0 == n }) { set(s.1, s.2, short) } })) {
             ForEach(Self.shapes, id: \.0) { Text($0.0).tag($0.0) }
         }
-        Picker("Size", selection: Binding(get: { short }, set: { set(width, height, $0) })) { ForEach([720, 1080, 1440, 2160], id: \.self) { Text("\($0)p").tag($0) } }
+        Picker("Size", selection: Binding(get: { short }, set: { set(width, height, $0) })) { ForEach([720, 1080, 1440, 2160], id: \.self) { Text(verbatim: "\($0)p").tag($0) } }
         Picker("Frame rate", selection: $fps) { ForEach([24, 25, 30, 60, 120], id: \.self) { Text("\($0) fps").tag($0) } }
     }
     private func set(_ w: Int, _ h: Int, _ s: Int) {
@@ -126,7 +126,7 @@ struct ExportSheet: View {
                 case .idle, .failed:
                     if case .failed(let why) = exporter.state { Section { Label(why, systemImage: "exclamationmark.triangle").foregroundStyle(Color.coral) } }
                     Section {
-                        Picker("Size", selection: $short) { ForEach([720, 1080, 1440, 2160], id: \.self) { Text($0 == 2160 ? "4K" : "\($0)p").tag($0) } }
+                        Picker("Size", selection: $short) { ForEach([720, 1080, 1440, 2160], id: \.self) { Text(verbatim: $0 == 2160 ? "4K" : "\($0)p").tag($0) } }
                         Picker("Frame rate", selection: $fps) { ForEach(Array(Set([24, 30, 60, 120, project.fps])).sorted(), id: \.self) { Text("\($0) fps").tag($0) } }
                         Toggle("Smaller file (HEVC)", isOn: $hevc)
                     } footer: { if let w = warning { Text(w).foregroundStyle(Color.sand) } }

@@ -42,7 +42,7 @@ struct EditorTimeline: View {
             }.onEnded { _ in zoomStart = nil })
             .overlay(alignment: .topTrailing) {
                 Button { zoom = max(min((geo.size.width - head) * 0.9 / model.project.duration, 900), 8) } label: {
-                    Image(systemName: "arrow.left.and.right.square").padding(4)
+                    Image(systemName: "arrow.left.and.right.square").padding(4).background(Color.panel)
                 }.foregroundStyle(.secondary).accessibilityLabel("Fit timeline")
             }
         }

@@ -22,9 +22,12 @@ enum Demo {
         return try Files.importMedia(url)
     }
 
+    @MainActor private static var made = false   // the home screen asks again each time it appears
+
     @MainActor static func projectIfAsked(_ library: Library) async -> Project? {
         let args = ProcessInfo.processInfo.arguments
-        guard args.contains("-demo") else { return nil }
+        guard args.contains("-demo"), !made else { return nil }
+        made = true
         for p in library.projects { library.delete(p.id) }
         do {
             var p = Project()
