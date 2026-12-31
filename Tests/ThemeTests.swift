@@ -20,16 +20,25 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(Fader.moved(3, by: 0.26, in: 0...10, step: 1), 6)
     }
 
-    @MainActor func testFloatingLightsFillTheScreenAndLeaveBeforeTheyEnd() {
+    @MainActor func testFloatingLightsAreThereFromTheStartAndLeaveOutOfSight() throws {
         for size in [CGSize(width: 402, height: 874), CGSize(width: 874, height: 402), CGSize(width: 820, height: 1180)] {
             let sky = FloatingLights.Sky(frame: CGRect(origin: .zero, size: size))
             sky.layoutIfNeeded()
-            let live = sky.cells.reduce(0) { $0 + Double($1.birthRate * $1.lifetime) }
-            XCTAssertTrue((30...180).contains(live), "\(live) lights at \(size)")
-            for c in sky.cells {
-                XCTAssertNotNil(c.contents)
-                XCTAssertGreaterThan(Double(c.lifetime) * Double(c.velocity - c.velocityRange), size.height + FloatingLights.Sky.margin * 2 - 1, "none may vanish in view")
+            let lights = sky.layer.sublayers ?? []
+            XCTAssertEqual(lights.count, Mote.all.count)
+            for half in 0..<2 {   // spread out, not still on their way in
+                let part = CGRect(x: 0, y: size.height / 2 * Double(half), width: size.width, height: size.height / 2)
+                XCTAssertGreaterThan(lights.filter { part.contains($0.position) }.count, 8, "half \(half) of \(size)")
             }
+            for l in lights {
+                XCTAssertNotNil(l.contents)
+                XCTAssertLessThan(l.bounds.height / 2, FloatingLights.Sky.margin, "must be out of sight where it starts and ends")
+                let up = try XCTUnwrap(l.animation(forKey: "up") as? CABasicAnimation)
+                XCTAssertGreaterThan(up.duration, 40, "drifts")
+                XCTAssertEqual(up.repeatCount, .infinity)
+            }
+            sky.moving = false
+            XCTAssertTrue((sky.layer.sublayers ?? []).allSatisfy { $0.animationKeys() == nil }, "Reduce Motion and Low Power Mode leave them standing")
         }
     }
 

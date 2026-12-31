@@ -107,7 +107,7 @@ struct HomeView: View {
             }.padding(.horizontal, Gap.two).padding(.top, Gap.one).padding(.bottom, Gap.two)
         }
         .scrollDismissesKeyboard(.immediately)
-        .background(Backdrop(still: social || creating || storage))
+        .background(Backdrop(covered: social || creating || storage))
         .safeAreaInset(edge: .bottom, spacing: 0) {
             (wide ? AnyLayout(HStackLayout(spacing: Gap.two)) : AnyLayout(VStackLayout(spacing: Gap.one))) {
                 Button { creating = true } label: { Text("New project") }.buttonStyle(BigButton()).accessibilityIdentifier("New project")
