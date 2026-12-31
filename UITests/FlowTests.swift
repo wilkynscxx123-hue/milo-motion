@@ -114,4 +114,49 @@ final class FlowTests: XCTestCase {
         app.buttons["Create"].tap()
         XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 5)); shot("empty editor")
     }
+
+    private func openCommunity() {
+        app.buttons["Close project"].tap()
+        XCTAssertTrue(app.buttons["Community"].waitForExistence(timeout: 5)); sleep(1)
+        app.buttons["Community"].tap()
+        XCTAssertTrue(app.textFields["email"].waitForExistence(timeout: 10)); shot("community sign in")
+    }
+    private func fill(_ id: String, _ text: String, secure: Bool = false) {
+        let f = secure ? app.secureTextFields[id] : app.textFields[id]
+        XCTAssertTrue(f.waitForExistence(timeout: 8)); f.tap(); f.typeText(text)
+    }
+    private func seen(_ text: String) -> Bool { app.staticTexts[text].firstMatch.waitForExistence(timeout: 8) }
+
+    func testCommunityJoinPostAndReply() {
+        openCommunity()
+        fill("email", "ada@example.com"); fill("password", "password1", secure: true)
+        app.buttons["enter"].tap()
+        fill("handle", "Ada Lee"); fill("display name", "Ada\n")
+        app.buttons["agree"].tap(); shot("community profile setup"); app.buttons["Join"].tap()
+        XCTAssertTrue(app.buttons["New post"].waitForExistence(timeout: 10)); sleep(2); shot("community feed")
+        let heart = app.buttons["like-p4"].firstMatch
+        heart.tap(); sleep(1); XCTAssertEqual(heart.value as? String, "3")
+        app.buttons["New post"].tap()
+        let box = app.descendants(matching: .any)["post text"].firstMatch
+        XCTAssertTrue(box.waitForExistence(timeout: 5)); box.tap(); box.typeText("My first edit in Milo"); shot("community new post")
+        app.buttons["Post"].tap(); XCTAssertTrue(seen("My first edit in Milo")); sleep(1); shot("community posted")
+        app.buttons["author-nova"].firstMatch.tap(); XCTAssertTrue(app.buttons["Follow"].waitForExistence(timeout: 8)); app.buttons["Follow"].tap(); sleep(1); shot("community person")
+        app.buttons["replies-p4"].firstMatch.tap(); XCTAssertTrue(app.buttons["write reply"].waitForExistence(timeout: 8)); app.buttons["write reply"].tap()
+        XCTAssertTrue(box.waitForExistence(timeout: 5)); box.tap(); box.typeText("Love this"); app.buttons["Post"].tap()
+        XCTAssertTrue(seen("Love this")); sleep(1); shot("community thread")
+    }
+
+    func testCommunityModerator() {
+        openCommunity()
+        app.buttons["I have an account"].tap()
+        fill("email", "mia@example.com"); fill("password", "password1", secure: true); app.buttons["enter"].tap()
+        XCTAssertTrue(app.buttons["Reports"].waitForExistence(timeout: 10)); app.buttons["Reports"].tap()
+        XCTAssertTrue(app.buttons["remove-p3"].waitForExistence(timeout: 8)); shot("community reports")
+        app.buttons["remove-p3"].tap(); XCTAssertTrue(seen("No reports"))
+        app.navigationBars.buttons.firstMatch.tap()
+        XCTAssertTrue(app.buttons["Your profile"].waitForExistence(timeout: 5)); app.buttons["Your profile"].tap()
+        XCTAssertTrue(app.buttons["Edit profile"].waitForExistence(timeout: 8)); shot("community your profile")
+        app.buttons["profile menu"].tap(); app.buttons["Sign out"].tap()
+        XCTAssertTrue(app.textFields["email"].waitForExistence(timeout: 8))
+    }
 }

@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { part: [ipa, tests, ui1, ui2, ui3] }
+      matrix: { part: [ipa, tests, ui1, ui2, ui3, ui4] }
     steps:
       - uses: actions/checkout@v4
       - name: Set up
@@ -33,8 +33,9 @@ jobs:
             tests) SCHEME=MiloMotion; ONLY="" ;;
             ui1) ONLY="-only-testing:$F/testEveryWorkspaceShowsTheSameProject -only-testing:$F/testPanels" ;;
             ui3) ONLY="-only-testing:$F/testCutoutScreen -only-testing:$F/testExport" ;;
+            ui4) ONLY="-only-testing:$F/testCommunityJoinPostAndReply -only-testing:$F/testCommunityModerator" ;;
             # everything the others do not run, so a new test is never left out
-            ui2) ONLY="-skip-testing:$F/testPanels -skip-testing:$F/testEveryWorkspaceShowsTheSameProject -skip-testing:$F/testCutoutScreen -skip-testing:$F/testExport" ;;
+            ui2) ONLY="-skip-testing:$F/testPanels -skip-testing:$F/testEveryWorkspaceShowsTheSameProject -skip-testing:$F/testCutoutScreen -skip-testing:$F/testExport -skip-testing:$F/testCommunityJoinPostAndReply -skip-testing:$F/testCommunityModerator" ;;
           esac
           xcodebuild test -project MiloMotion.xcodeproj -scheme "$SCHEME" $ONLY -destination "id=$ID" -derivedDataPath dd -resultBundlePath out.xcresult 2>&1 | tee log.txt | grep -E "error:|Test Case.*(passed|failed|skipped)|FLOW|MEMORY|DETECTOR|skipped|TEST|BUILD"
       - name: Collect

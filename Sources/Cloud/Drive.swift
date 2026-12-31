@@ -24,17 +24,17 @@ enum DriveError: LocalizedError, Equatable {
 struct DriveToken: Codable, Equatable { var access: String; var refresh: String; var expires: Date }
 
 enum Keychain {
-    private static let base: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: "milo.drive", kSecAttrAccount as String: "token"]
-    static func load() -> DriveToken? {
+    private static func base(_ service: String) -> [String: Any] { [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: service, kSecAttrAccount as String: "token"] }
+    static func load<T: Decodable>(_ service: String) -> T? {
         var out: CFTypeRef?
-        let q = base.merging([kSecReturnData as String: true]) { $1 }
+        let q = base(service).merging([kSecReturnData as String: true]) { $1 }
         guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let d = out as? Data else { return nil }
-        return try? JSONDecoder().decode(DriveToken.self, from: d)
+        return try? JSONDecoder().decode(T.self, from: d)
     }
-    static func save(_ t: DriveToken?) {
-        SecItemDelete(base as CFDictionary)
+    static func save<T: Encodable>(_ service: String, _ t: T?) {
+        SecItemDelete(base(service) as CFDictionary)
         guard let t, let d = try? JSONEncoder().encode(t) else { return }
-        SecItemAdd(base.merging([kSecValueData as String: d, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 } as CFDictionary, nil)
+        SecItemAdd(base(service).merging([kSecValueData as String: d, kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { $1 } as CFDictionary, nil)
     }
 }
 
@@ -257,7 +257,7 @@ final class DriveSync {
         clientID = UserDefaults.standard.string(forKey: "drive.client") ?? ""
         links = UserDefaults.standard.data(forKey: linksKey).flatMap { try? JSONDecoder().decode([UUID: Link].self, from: $0) } ?? [:]
         trash = UserDefaults.standard.stringArray(forKey: "drive.trash") ?? []
-        if let client { use(client) } else if !clientID.isEmpty, let token = Keychain.load() { use(DriveClient(clientID: clientID, token: token) { Keychain.save($0) }) }
+        if let client { use(client) } else if !clientID.isEmpty, let token: DriveToken = Keychain.load("milo.drive") { use(DriveClient(clientID: clientID, token: token) { Keychain.save("milo.drive", $0) }) }
         monitor.pathUpdateHandler = { [weak self] path in
             let online = path.status == .satisfied
             Task { @MainActor in if online, self?.state == .offline { await self?.sync() } }
@@ -287,7 +287,7 @@ final class DriveSync {
             let items = URLComponents(url: reply, resolvingAgainstBaseURL: false)?.queryItems ?? []
             func item(_ n: String) -> String? { items.first { $0.name == n }?.value }
             guard item("state") == check, let code = item("code") else { throw DriveError.cancelled }
-            let c = DriveClient(clientID: id, token: nil) { Keychain.save($0) }
+            let c = DriveClient(clientID: id, token: nil) { Keychain.save("milo.drive", $0) }
             try await c.exchange(code: code, verifier: verifier, redirect: redirect)
             use(c)
             await sync()
@@ -296,7 +296,7 @@ final class DriveSync {
 
     /// Leaves every file where it is, on both sides.
     func disconnect() {
-        Keychain.save(nil)
+        Keychain.save("milo.drive", nil as DriveToken?)
         client = nil
         connected = false
         state = .off

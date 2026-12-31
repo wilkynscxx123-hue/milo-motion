@@ -4,6 +4,7 @@ import SwiftUI
 struct MiloMotionApp: App {
     @State private var library: Library
     @State private var drive: DriveSync
+    @State private var community = Community()
 
     init() {
         let l = Library()
@@ -13,7 +14,7 @@ struct MiloMotionApp: App {
     }
 
     var body: some Scene {
-        WindowGroup { HomeView(library: library, drive: drive).preferredColorScheme(.dark).tint(.coral) }
+        WindowGroup { HomeView(library: library, drive: drive, community: community).preferredColorScheme(.dark).tint(.coral) }
     }
 }
 

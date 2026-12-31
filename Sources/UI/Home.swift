@@ -29,6 +29,7 @@ final class Thumbs {
 struct HomeView: View {
     var library: Library
     var drive: DriveSync
+    var community: Community
     enum Shelf: String, CaseIterable { case projects = "Projects", saved = "Saved" }
     enum Order: String, CaseIterable { case recent = "Newest", name = "Name", length = "Length" }
 
@@ -39,6 +40,7 @@ struct HomeView: View {
     @State private var search = ""
     @State private var creating = false
     @State private var storage = false
+    @State private var social = false
     @State private var doomed: Project?
     @State private var filing: Project?
     @State private var folderName = ""
@@ -76,8 +78,8 @@ struct HomeView: View {
                 HStack {
                     Text("Milo Motion").font(.screen).tracking(-0.48).foregroundStyle(.white).accessibilityAddTraits(.isHeader)
                     Spacer()
-                    Button { storage = true } label: { Image(systemName: driveSymbol).font(.system(size: 15)).foregroundStyle(.white).frame(width: 36, height: 36).surface(radius: 18).frame(width: 44, height: 44).contentShape(Rectangle()) }
-                        .accessibilityLabel("Storage and Google Drive").accessibilityIdentifier("Storage")
+                    round("bubble.left.and.bubble.right", "Community") { social = true }.accessibilityIdentifier("Community")
+                    round(driveSymbol, "Storage and Google Drive") { storage = true }.accessibilityIdentifier("Storage")
                 }
                 if library.unreadable > 0 { Label("\(library.unreadable) project file could not be read. It was left untouched.", systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(Color.danger) }
                 if let last = library.projects.first, search.isEmpty, shelf == .projects { resume(last) }
@@ -95,15 +97,13 @@ struct HomeView: View {
         .background(Color.ink.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
             VStack(spacing: 10) {
-                Button { creating = true } label: {
-                    Label("New project", systemImage: "plus").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 48).background(Color.coral, in: RoundedRectangle(cornerRadius: 14))
-                        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .top, endPoint: .center), lineWidth: 1) }
-                }.buttonStyle(Press()).accessibilityIdentifier("New project")
+                Button { creating = true } label: { Label("New project", systemImage: "plus") }.buttonStyle(BigButton()).accessibilityIdentifier("New project")
                 SearchField(prompt: "Search projects", text: $search)
             }.padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 12).background(Color.ink.ignoresSafeArea(edges: .bottom)).hairline(.top)
         }
         .sheet(isPresented: $creating) { NewProjectSheet { p in attempt { try library.create(p); open(p) } }.preferredColorScheme(.dark) }
         .sheet(isPresented: $storage) { DriveSheet(drive: drive, library: library).preferredColorScheme(.dark) }
+        .fullScreenCover(isPresented: $social) { CommunityView(community: community).preferredColorScheme(.dark).tint(.coral) }
         .alert("Delete “\(doomed?.name ?? "")”?", isPresented: Binding(get: { doomed != nil }, set: { if !$0 { doomed = nil } }), presenting: doomed) { p in
             Button("Delete", role: .destructive) { drive.delete(p) }
             Button("Cancel", role: .cancel) {}
@@ -119,6 +119,10 @@ struct HomeView: View {
         #if DEBUG
         .task { if let p = await Demo.projectIfAsked(library) { open(p) } }
         #endif
+    }
+
+    private func round(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) { Image(systemName: symbol).font(.system(size: 15)).foregroundStyle(.white).frame(width: 36, height: 36).surface(radius: 18).frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel(label)
     }
 
     // MARK: Projects
