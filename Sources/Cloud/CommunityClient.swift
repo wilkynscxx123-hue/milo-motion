@@ -4,7 +4,7 @@ import FoundationNetworking   // Tools/livecheck.swift runs this same file on Li
 #endif
 
 enum CommunityError: LocalizedError, Equatable {
-    case offline, signedOut, wrongPassword, emailTaken, weakPassword, confirmEmail, handleTaken, refused, tooBig, notReady, server(Int, String)
+    case offline, signedOut, wrongPassword, emailTaken, weakPassword, confirmEmail, handleTaken, handleReserved, nameRefused, refused, tooBig, notReady, server(Int, String)
     var errorDescription: String? {
         switch self {
         case .offline: "You are offline. Try again when you are back."
@@ -14,6 +14,8 @@ enum CommunityError: LocalizedError, Equatable {
         case .weakPassword: "Pick a longer password, at least 8 characters."
         case .confirmEmail: "Open the link we sent to your email, then sign in."
         case .handleTaken: "That username is taken."
+        case .handleReserved: "That username is reserved for Milo Motion. Pick another one."
+        case .nameRefused: "That name can't be used. Try 1 to 40 ordinary letters, numbers or emoji."
         case .refused: "You can't do that. The post may be gone, your account may be suspended, or you have shared a lot today."
         case .tooBig: "That file is over 50 MB. Try a shorter clip."
         case .notReady: "Google sign-in is not turned on for the community yet."
@@ -255,6 +257,9 @@ actor CommunityClient {
         if text.contains("audience in id_token") { return .notReady }
         if r?.statusCode == "409" { return .server(409, "Duplicate") }
         if text.contains("profiles_handle_key") { return .handleTaken }
+        if text.contains("profiles_handle_check") || text.contains("handle_reserved") { return .handleReserved }
+        if text.contains("profiles_name_check") || text.contains("name_plain") { return .nameRefused }
+        if text.contains("check constraint") { return .server(code, "") }   // database wording is not for people
         if r?.statusCode == "413" || code == 413 { return .tooBig }
         if code == 403 || r?.statusCode == "403" || text.contains("row-level security") { return .refused }
         return .server(code, text)

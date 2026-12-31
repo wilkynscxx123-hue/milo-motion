@@ -50,7 +50,9 @@ struct LiveCheck {
         let copy = client()
         try await copy.signUp(email: "copy@example.com", password: "correct horse copy")
         do { try await copy.makeProfile(handle: "ann", name: "Copy"); check("username taken", false) } catch { check("username taken", error as? CommunityError == .handleTaken) }
-        await refused("reserved username") { try await copy.makeProfile(handle: "admin", name: "Copy") }
+        for (handle, name, want) in [("milo", "Copy", CommunityError.handleReserved), ("milo_support", "Copy", .handleReserved), ("copy", "Ann\u{202E}nimda", .nameRefused), ("copy", String(repeating: "a", count: 41), .nameRefused)] {
+            do { try await copy.makeProfile(handle: handle, name: name); check("\(want) is explained", false) } catch { check("\(want) is explained", error as? CommunityError == want) }
+        }
         await refused("posting without a profile") { try await copy.publish(id: new(), body: "hi", replyTo: nil, attachment: nil) }
         await refused("reading while signed out") { _ = try await client().posts(.everyone) }
         do {   // the public key alone, with no account
@@ -104,8 +106,6 @@ struct LiveCheck {
         await refused("uploading into someone else's folder") { try await bob.upload("\(annID)/\(new()).jpg", jpeg, "image/jpeg") }
         await refused("reaching someone else's file through a path") { try await bob.call("POST", "rest/v1/posts", json: ["body": "x", "media": "\(bobID)/../\(shot.media!)", "media_type": "image"]) }
         await refused("uploading under an odd name") { try await bob.upload("\(bobID)/note.jpg", jpeg, "image/jpeg") }
-        await refused("an official-sounding username") { try await copy.makeProfile(handle: "milo_support", name: "Copy") }
-        await refused("a name that flips direction") { try await copy.makeProfile(handle: "copy", name: "Ann\u{202E}nimda") }
         try await copy.makeProfile(handle: "copy", name: "Zoë 👩‍🎨")
         check("ordinary names still work", try await copy.myself()?.name == "Zoë 👩‍🎨")
         try await expired.like(first, true); try await expired.follow(modID, true)

@@ -143,6 +143,7 @@ final class FakeCommunity: URLProtocol {
             }
             return (200, json(Array(found.prefix(Int(query["limit"] ?? "") ?? 1000))))
         case ("POST", "profiles"):
+            if body["handle"] as? String == "milo" { return problem(400, "", "new row for relation \"profiles\" violates check constraint \"profiles_handle_check\"") }
             if Self.profiles.values.contains(where: { $0["handle"] as? String == body["handle"] as? String }) { return problem(409, "", "duplicate key value violates unique constraint \"profiles_handle_key\"") }
             Self.profiles[me] = ["bio": "", "moderator": false, "banned": false].merging(body) { $1 }
         case ("PATCH", "profiles"): Self.profiles[me]?.merge(body) { $1 }

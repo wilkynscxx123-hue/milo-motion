@@ -31,6 +31,8 @@ final class CommunityTests: XCTestCase {
         XCTAssertEqual(c.stage, .newcomer)
         await c.join(handle: "nova", name: "Ada")
         XCTAssertEqual(c.stage, .newcomer); XCTAssertEqual(c.notice, CommunityError.handleTaken.localizedDescription)
+        await c.join(handle: "milo", name: "Milo")
+        XCTAssertEqual(c.stage, .newcomer); XCTAssertEqual(c.notice, CommunityError.handleReserved.localizedDescription)
         await c.join(handle: "ada", name: "Ada")
         XCTAssertEqual(c.stage, .ready)
 
