@@ -323,10 +323,18 @@ struct CutoutWork: @unchecked Sendable {
         var bytes = [UInt8](repeating: 0, count: n * n * 4)
         let small = image.transformed(by: CGAffineTransform(scaleX: Double(n) / e.width, y: Double(n) / e.height), highQualityDownsample: true)
         context.render(small, toBitmap: &bytes, rowBytes: n * 4, bounds: CGRect(x: 0, y: 0, width: n, height: n), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
-        return (0..<n * n).map { SIMD3(Float(bytes[$0 * 4]), Float(bytes[$0 * 4 + 1]), Float(bytes[$0 * 4 + 2])) / 255 }
+        return (0..<n * n).map { (i: Int) -> SIMD3<Float> in
+            let r = Float(bytes[i * 4]), g = Float(bytes[i * 4 + 1]), b = Float(bytes[i * 4 + 2])
+            return SIMD3<Float>(r, g, b) / 255
+        }
     }
     static func difference(_ a: [SIMD3<Float>], _ b: [SIMD3<Float>]) -> Float {
-        zip(a, b).reduce(Float(0)) { let d = $1.0 - $1.1; return $0 + abs(d.x) + abs(d.y) + abs(d.z) } / Float(a.count * 3)
+        var sum: Float = 0
+        for (x, y) in zip(a, b) {
+            let d = x - y
+            sum += abs(d.x) + abs(d.y) + abs(d.z)
+        }
+        return sum / Float(max(a.count, 1) * 3)
     }
     /// Samples subject numbers without smoothing. A soft people mask counts as subject 1.
     static func labels(_ buffer: CVPixelBuffer) -> [UInt8] {

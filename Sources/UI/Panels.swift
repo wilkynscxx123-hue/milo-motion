@@ -313,7 +313,7 @@ struct PanelView: View {
             Flow {
                 if l.kind == .group { button("Ungroup", "square.stack.3d.up.slash") { model.edit { $0.ungroup(l.id) } } }
                 button("New group", "square.stack.3d.up") { var g: UUID?; model.edit { g = $0.group([l.id]) }; if let g { model.selection = g } }
-                if l.group != nil { button("Take out of group", "arrow.up.left") { model.edit { p in p[l.id]?.group = l.group.flatMap { p[$0]?.group } } } }
+                if l.group != nil { button("Take out of group", "arrow.up.left") { let outer = l.group.flatMap { p[$0]?.group }; model.edit { $0[l.id]?.group = outer } } }
                 ForEach(p.layers.filter { $0.kind == .group && $0.id != l.group && !p.isLinked($0.id, to: l.id, by: \.group) }) { g in button("Into \(g.name)", "arrow.down.right") { model.edit { $0[l.id]?.group = g.id } } }
             }
         }
