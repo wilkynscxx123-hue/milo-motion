@@ -6,7 +6,7 @@ import UIKit
 /// The one way to sign in. The password is typed on Google's own page, so Milo Motion never sees it.
 enum Google {
     /// Names this app to Google. It is public and opens nothing by itself. Made in the Google Cloud console: OAuth client, type iOS.
-    static let clientID = ""
+    static let clientID = "135303095458-q0126lqfs6m00bccgbkoms7d0kd35lbl.apps.googleusercontent.com"
     /// Only the files Milo Motion makes. The rest of someone's Drive stays out of reach.
     static let drive = "https://www.googleapis.com/auth/drive.file"
 
