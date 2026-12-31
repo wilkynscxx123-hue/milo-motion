@@ -145,6 +145,8 @@ final class Presets {
     var looks: [Look] { didSet { store(looks, "looks") } }
     var curves: [NamedEase] { didSet { store(curves, "curves") } }
     var workspaces: [Workspace] { didSet { store(workspaces, "workspaces") } }
+    var recent: [String] { didSet { store(recent, "effects.recent") } }
+    var favorites: [String] { didSet { store(favorites, "effects.favorites") } }
 
     init() {
         func load<T: Decodable>(_ key: String) -> [T] {
@@ -153,6 +155,8 @@ final class Presets {
         looks = load("looks")
         curves = load("curves")
         workspaces = load("workspaces")
+        recent = load("effects.recent")
+        favorites = load("effects.favorites")
     }
     private func store<T: Encodable>(_ v: T, _ key: String) { UserDefaults.standard.set(try? JSONEncoder().encode(v), forKey: key) }
 

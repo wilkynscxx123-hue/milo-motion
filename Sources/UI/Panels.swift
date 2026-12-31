@@ -41,16 +41,10 @@ struct ParamRow: View {
 
 struct EffectMenu: View {
     var model: EditorModel
+    @State private var open = false
     var body: some View {
-        Menu {
-            ForEach(EffectSpec.categories, id: \.self) { c in
-                Menu(c) {
-                    ForEach(EffectSpec.all.filter { $0.category == c }) { s in
-                        Button(s.id) { let e = s.make(); model.editLayer { $0.addEffect(e) }; model.node = e.id }
-                    }
-                }
-            }
-        } label: { Label("Add effect", systemImage: "plus") }.buttonStyle(Chip(on: true))
+        Button { open = true } label: { Label("Add effect", systemImage: "plus") }.buttonStyle(Chip(on: true))
+            .sheet(isPresented: $open) { EffectLibrary(model: model).preferredColorScheme(.dark).tint(.coral) }
     }
 }
 
@@ -96,6 +90,7 @@ struct PanelView: View {
     @Bindable var model: EditorModel
     @State private var picks: [PhotosPickerItem] = []
     @State private var files = false
+    @State private var source = Source.media
     @State private var cutout = false
     @State private var naming = false
     @State private var name = ""
@@ -105,6 +100,7 @@ struct PanelView: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
                 switch model.panel {
+                case .tools: tools
                 case .add: add
                 case .edit: edit
                 case .move: ForEach(Prop.transform, id: \.self) { row($0) }; blurToggle
@@ -152,18 +148,60 @@ struct PanelView: View {
         Button(action: action) { Label(title, systemImage: symbol) }.buttonStyle(Chip())
     }
 
+    enum Source: String, CaseIterable { case media = "Media", audio = "Audio", shape = "Shapes", text = "Text", object = "Objects" }
+
     private var add: some View {
         Group {
-            Flow {
-                PhotosPicker(selection: $picks, matching: .any(of: [.videos, .images])) { Label("Photos", systemImage: "photo.on.rectangle") }.buttonStyle(Chip(on: true))
-                button("Files and music", "folder") { files = true }
-                button("Text", "textformat") { model.addText() }
-                button("Null", "scope") { model.addNull() }
-                button("Adjustment", "circle.lefthalf.filled") { model.addAdjustment() }
-                if !EditorModel.clipboard.isEmpty { button("Paste", "doc.on.clipboard") { model.paste() } }
+            ScrollView(.horizontal, showsIndicators: false) { HStack { ForEach(Source.allCases, id: \.self) { s in Button(s.rawValue) { source = s }.buttonStyle(Chip(on: source == s)) } } }
+            switch source {
+            case .media:
+                LazyVGrid(columns: Self.tiles, spacing: 8) {
+                    PhotosPicker(selection: $picks, matching: .any(of: [.videos, .images])) { Tile(title: "Photos", symbol: "photo.on.rectangle") }
+                    tile("Files", "folder") { files = true }
+                    if !EditorModel.clipboard.isEmpty { tile("Paste layer", "doc.on.clipboard") { model.paste() } }
+                }
+            case .audio:
+                LazyVGrid(columns: Self.tiles, spacing: 8) {
+                    tile("Music files", "music.note") { files = true }
+                    if model.layer?.kind == .video { tile("From this clip", "waveform") { model.extractAudio() } }
+                }
+            case .shape:
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) {
+                    ForEach(ShapeKind.allCases, id: \.self) { s in
+                        Button { model.addShape(s) } label: {
+                            Path(s.path(in: CGRect(x: 0, y: 0, width: 30, height: 30)).cgPath).fill(Color.lilac, style: FillStyle(eoFill: true)).frame(width: 30, height: 30)
+                                .frame(maxWidth: .infinity, minHeight: 54).background(Color.raised, in: RoundedRectangle(cornerRadius: 12))
+                        }.accessibilityLabel(s.rawValue.capitalized)
+                    }
+                }
+            case .text:
+                LazyVGrid(columns: Self.tiles, spacing: 8) {
+                    tile("Plain", "textformat") { model.addText() }
+                    tile("Big title", "textformat.size.larger") { model.addText("TITLE", size: 280) }
+                    tile("Caption", "captions.bubble") { model.addText("Caption", size: 84, y: model.project.canvas.height * 0.34) }
+                    tile("Glow title", "sparkles") { model.addText("GLOW", size: 260, look: ["Gradient Fill", "Deep Glow"]) }
+                }
+            case .object:
+                LazyVGrid(columns: Self.tiles, spacing: 8) {
+                    tile("Null", "scope") { model.addNull() }
+                    tile("Adjustment", "circle.lefthalf.filled") { model.addAdjustment() }
+                    tile("Camera rig", "video.badge.waveform") { model.rigAll() }
+                }
             }
-            Text("Shapes").font(.caption).foregroundStyle(.secondary)
-            Flow { ForEach(ShapeKind.allCases, id: \.self) { s in Button(s.rawValue.capitalized) { model.addShape(s) }.buttonStyle(Chip()) } }
+        }
+    }
+
+    private static let tiles = [GridItem(.adaptive(minimum: 96), spacing: 8)]
+    private func tile(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View { Button(action: action) { Tile(title: title, symbol: symbol) } }
+
+    private var tools: some View {
+        LazyVGrid(columns: Self.tiles, spacing: 8) {
+            ForEach(Panel.allCases.filter { $0 != .tools && $0 != .add && $0.fits(model.layer) }) { p in
+                Button { model.panel = p } label: { Tile(title: p.rawValue, symbol: p.symbol) }.accessibilityIdentifier("tile-\(p.rawValue)")
+            }
+            tile("Split", "square.split.2x1") { model.split() }
+            tile("Duplicate", "plus.square.on.square") { model.duplicate() }
+            tile("Delete", "trash") { model.delete() }
         }
     }
 
@@ -317,6 +355,15 @@ struct PanelView: View {
                 ForEach(p.layers.filter { $0.kind == .group && $0.id != l.group && !p.isLinked($0.id, to: l.id, by: \.group) }) { g in button("Into \(g.name)", "arrow.down.right") { model.edit { $0[l.id]?.group = g.id } } }
             }
         }
+    }
+}
+
+struct Tile: View {
+    var title: String
+    var symbol: String
+    var body: some View {
+        VStack(spacing: 6) { Image(systemName: symbol).font(.system(size: 19)).foregroundStyle(Color.lilac); Text(title).font(.caption2.weight(.medium)).foregroundStyle(.white).lineLimit(1) }
+            .frame(maxWidth: .infinity, minHeight: 60).background(Color.raised, in: RoundedRectangle(cornerRadius: 14)).contentShape(Rectangle())
     }
 }
 

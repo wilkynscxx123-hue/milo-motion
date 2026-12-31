@@ -66,10 +66,10 @@ float4 miloParticles(float cell, float radius, float2 drift, float twinkle, floa
 }
 
 // Moves both neighbours along the motion between them. flow is in pixels of its own small image.
-float4 miloFlow(sampler a, sampler b, sampler flow, float2 size, float2 flowSize, float phase, destination dest) {
+float4 miloFlow(sampler a, sampler b, sampler flow, float2 size, float2 flowSize, float2 direction, float phase, destination dest) {
     float2 p = dest.coord();
     float2 f = flow.sample(flow.transform(p / size * flowSize)).xy * size / flowSize;
-    f.y = -f.y;
+    f *= direction;
     float4 ca = a.sample(a.transform(clamp(p - f * phase, float2(0.5), size - 0.5)));
     float4 cb = b.sample(b.transform(clamp(p + f * (1.0 - phase), float2(0.5), size - 0.5)));
     return mix(ca, cb, phase);

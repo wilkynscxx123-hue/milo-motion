@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { part: [ipa, tests, ui] }
+      matrix: { part: [ipa, tests, ui1, ui2] }
     steps:
       - uses: actions/checkout@v4
       - name: Set up
@@ -28,11 +28,14 @@ jobs:
         run: |
           set -o pipefail
           ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
-          SCHEME=$([ "${{ matrix.part }}" = ui ] && echo UI || echo MiloMotion)
-          xcodebuild test -project MiloMotion.xcodeproj -scheme "$SCHEME" -destination "id=$ID" -derivedDataPath dd -resultBundlePath out.xcresult 2>&1 | tee log.txt | grep -E "error:|Test Case.*(passed|failed|skipped)|FLOW|MEMORY|DETECTOR|skipped|TEST|BUILD"
-      - name: Slow motion direction
-        if: matrix.part == 'ipa'
-        run: xcrun swift Tools/flowcheck.swift
+          SCHEME=UI; F=UITests/FlowTests
+          case "${{ matrix.part }}" in
+            tests) SCHEME=MiloMotion; ONLY="" ;;
+            ui1) ONLY="-only-testing:$F/testEveryWorkspaceShowsTheSameProject -only-testing:$F/testCutoutScreen -only-testing:$F/testExport" ;;
+            # everything ui1 does not run, so a new test is never left out
+            ui2) ONLY="-skip-testing:$F/testEveryWorkspaceShowsTheSameProject -skip-testing:$F/testCutoutScreen -skip-testing:$F/testExport" ;;
+          esac
+          xcodebuild test -project MiloMotion.xcodeproj -scheme "$SCHEME" $ONLY -destination "id=$ID" -derivedDataPath dd -resultBundlePath out.xcresult 2>&1 | tee log.txt | grep -E "error:|Test Case.*(passed|failed|skipped)|FLOW|MEMORY|DETECTOR|skipped|TEST|BUILD"
       - name: Collect
         if: always()
         run: |

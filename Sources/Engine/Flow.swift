@@ -9,12 +9,35 @@ final class FlowInterpolator {
     func between(_ a: CIImage, _ b: CIImage, _ phase: Double, _ context: CIContext) -> CIImage? {
         lock.lock()
         defer { lock.unlock() }
-        guard let kernel = Kernels.flow, let field = field(a, b, context) else { return nil }
+        guard let kernel = Kernels.flow, let direction = direction(context), let field = field(a, b, context) else { return nil }
         let e = a.extent, size = CIVector(x: e.width, y: e.height), small = CIVector(x: field.extent.width, y: field.extent.height)
         let origin = CGAffineTransform(translationX: -e.minX, y: -e.minY), whole = CGRect(origin: .zero, size: e.size)
         return kernel.apply(extent: whole, roiCallback: { i, _ in i == 2 ? field.extent : whole },
-                            arguments: [a.transformed(by: origin), b.transformed(by: origin), field, size, small, phase])?
+                            arguments: [a.transformed(by: origin), b.transformed(by: origin), field, size, small, direction, phase])?
             .transformed(by: origin.inverted())
+    }
+
+    private var learned: CIVector??
+
+    /// Measures a movement we made ourselves, so the sign of Vision's answer is never assumed.
+    /// Without a believable answer the caller blends frames instead.
+    private func direction(_ context: CIContext) -> CIVector? {
+        if let learned { return learned }
+        let area = CGRect(x: 0, y: 0, width: 512, height: 288)
+        func scene(_ x: Double, _ y: Double) -> CIImage {
+            CIFilter(name: "CIRandomGenerator")!.outputImage!.transformed(by: CGAffineTransform(scaleX: 7, y: 7))
+                .applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: 0), "inputBiasVector": CIVector(x: 0, y: 0, z: 0, w: 1)])
+                .transformed(by: CGAffineTransform(translationX: x, y: y)).cropped(to: area)
+        }
+        var found: CIVector?
+        if let f = field(scene(0, 0), scene(16, 10), context) {
+            var v = [Float](repeating: 0, count: 4)
+            let middle = f.extent.insetBy(dx: f.extent.width / 4, dy: f.extent.height / 4)
+            context.render(f.applyingFilter("CIAreaAverage", parameters: [kCIInputExtentKey: CIVector(cgRect: middle)]), toBitmap: &v, rowBytes: 16, bounds: CGRect(x: 0, y: 0, width: 1, height: 1), format: .RGBAf, colorSpace: nil)
+            if (8...24).contains(abs(v[0])), (5...15).contains(abs(v[1])) { found = CIVector(x: v[0] > 0 ? 1 : -1, y: v[1] > 0 ? 1 : -1) }
+        }
+        learned = .some(found)
+        return found
     }
 
     private func field(_ a: CIImage, _ b: CIImage, _ context: CIContext) -> CIImage? {

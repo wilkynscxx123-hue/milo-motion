@@ -62,6 +62,18 @@ final class FlowTests: XCTestCase {
         }
     }
 
+    func testLayerToolsAddPanelAndEffectLibrary() {
+        layout("Layer Stack")
+        app.descendants(matching: .any)["clip-Title"].firstMatch.tap(); sleep(1); shot("layer tools")
+        app.buttons["tile-Effects"].tap(); app.buttons["Add effect"].tap()
+        XCTAssertTrue(app.buttons["effect-Shake"].waitForExistence(timeout: 5)); sleep(3); shot("effect library")
+        app.buttons["effect-Shake"].tap(); sleep(1)
+        XCTAssertTrue(app.buttons["Undo"].isEnabled)
+        app.buttons["Add layer"].tap(); sleep(1); shot("add media")
+        app.buttons["Shapes"].tap(); sleep(1); shot("add shapes"); app.buttons["Hexagon"].tap(); sleep(1)
+        XCTAssertTrue(app.descendants(matching: .any)["clip-Hexagon"].firstMatch.exists)
+    }
+
     func testCutoutScreen() {
         layout("Quick Cut")
         app.descendants(matching: .any)["clip-Clip"].firstMatch.tap()
@@ -81,7 +93,7 @@ final class FlowTests: XCTestCase {
 
     func testHomeNewProjectAndStorage() {
         app.buttons["Close project"].tap()
-        XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(1); shot("home")
+        XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(5); shot("home")
         XCTAssertTrue(app.buttons["project-Demo"].exists, "a closed project must be in the list")
         app.buttons["project-Demo"].tap(); XCTAssertTrue(app.descendants(matching: .any)["clip-Title"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Close project"].tap(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5))

@@ -16,6 +16,7 @@ struct Project: Codable, Equatable, Identifiable {
     var beats: [Double] = []
     var layout = Workspace.preset(.layers)
     var updated = Date()
+    var folder: String?
 
     var duration: Double { max(layers.map(\.end).max() ?? 0, 1) }
     var frame: Double { 1 / Double(fps) }

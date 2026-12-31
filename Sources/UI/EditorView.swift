@@ -24,7 +24,7 @@ struct EditorView: View {
                 if geo.size.width > geo.size.height {
                     HStack(spacing: 0) {
                         VStack(spacing: 0) { Preview(model: model); transport; timeline }
-                        VStack(spacing: 0) { side; tools }.frame(width: min(max(geo.size.width * 0.4, 320), 460))
+                        VStack(spacing: 0) { side; if !work.inspector { tools } }.frame(width: min(max(geo.size.width * 0.4, 320), 460))
                     }
                 } else {
                     Preview(model: model)
@@ -36,7 +36,7 @@ struct EditorView: View {
                         timeline.frame(height: geo.size.height * (docks.isEmpty ? 0.3 : 0.18))
                         if !docks.isEmpty { dockView.frame(height: geo.size.height * 0.3) }
                     }
-                    tools
+                    if !work.inspector { tools }
                 }
             }
         }
@@ -84,7 +84,13 @@ struct EditorView: View {
         }.padding(.horizontal, 12).background(Color.panel)
     }
 
-    private var timeline: some View { EditorTimeline(model: model, style: work.timeline) }
+    private var timeline: some View {
+        EditorTimeline(model: model, style: work.timeline).overlay(alignment: .bottomTrailing) {
+            Button { model.panel = .add; if work.inspector { dock = .inspector } else { open = true } } label: {
+                Image(systemName: "plus").font(.title3.weight(.bold)).foregroundStyle(Color.ink).frame(width: 46, height: 46).background(Color.coral, in: RoundedRectangle(cornerRadius: 15))
+            }.padding(10).accessibilityLabel("Add layer").accessibilityIdentifier("Add layer")
+        }
+    }
 
     private var panel: some View {
         VStack(spacing: 0) {
@@ -102,7 +108,13 @@ struct EditorView: View {
                 HStack { ForEach(docks, id: \.self) { d in Button(d.rawValue) { dock = d }.buttonStyle(Chip(on: d == shown)) }; Spacer() }.padding(8).background(Color.panel)
             }
             switch shown {
-            case .inspector: PanelView(model: model)
+            case .inspector:
+                VStack(spacing: 0) {
+                    if model.layer != nil, model.panel != .tools {
+                        HStack { IconButton(symbol: "square.grid.2x2", label: "All tools") { model.panel = .tools }; Text(model.panel.rawValue).font(.subheadline.weight(.semibold)); Spacer() }.padding(.horizontal, 8).background(Color.panel)
+                    }
+                    PanelView(model: model)
+                }
             case .graph: GraphPanel(model: model)
             case .nodes: NodePanel(model: model)
             }
@@ -112,7 +124,7 @@ struct EditorView: View {
     private var tools: some View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 2) {
-                ForEach(Panel.allCases.filter { $0.fits(model.layer) }) { p in
+                ForEach(Panel.allCases.filter { $0 != .tools && $0.fits(model.layer) }) { p in
                     let on = model.panel == p && (open || work.inspector)
                     Button {
                         if work.inspector { model.panel = p; dock = .inspector } else { open = !(open && model.panel == p); model.panel = p }

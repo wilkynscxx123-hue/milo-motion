@@ -4,12 +4,12 @@ import Photos
 import SwiftUI
 
 enum Panel: String, CaseIterable, Identifiable {
-    case add = "Add", edit = "Edit", move = "Move", effects = "Effects", looks = "Looks", content = "Style"
+    case tools = "Tools", add = "Add", edit = "Edit", move = "Move", effects = "Effects", looks = "Looks", content = "Style"
     case speed = "Speed", sound = "Sound", blend = "Blend", link = "Link"
     var id: String { rawValue }
     var symbol: String {
         switch self {
-        case .add: "plus.circle.fill"; case .edit: "scissors"; case .move: "arrow.up.and.down.and.arrow.left.and.right"
+        case .tools: "square.grid.2x2"; case .add: "plus.circle.fill"; case .edit: "scissors"; case .move: "arrow.up.and.down.and.arrow.left.and.right"
         case .effects: "sparkles"; case .looks: "wand.and.stars"; case .content: "paintbrush"; case .speed: "gauge.with.needle"
         case .sound: "speaker.wave.2"; case .blend: "circle.lefthalf.filled.inverse"; case .link: "link"
         }
@@ -17,7 +17,7 @@ enum Panel: String, CaseIterable, Identifiable {
     func fits(_ l: Layer?) -> Bool {
         guard let l else { return self == .add }
         switch self {
-        case .add, .edit: return true
+        case .tools, .add, .edit: return true
         case .move, .link: return l.kind != .audio && l.kind != .adjustment
         case .effects, .looks, .blend: return l.isVisual
         case .content: return l.kind == .text || l.kind == .shape
@@ -30,7 +30,7 @@ enum Panel: String, CaseIterable, Identifiable {
 @MainActor @Observable
 final class EditorModel {
     private(set) var project: Project
-    var selection: UUID? { didSet { if selection != oldValue { node = nil; param = .prop(Prop.allCases.first { layer?[$0].keys.isEmpty == false } ?? .x); if !panel.fits(layer) { panel = selection == nil ? .add : .edit } } } }
+    var selection: UUID? { didSet { if selection != oldValue { node = nil; param = .prop(Prop.allCases.first { layer?[$0].keys.isEmpty == false } ?? .x); if selection == nil { panel = .add } else if oldValue == nil || !panel.fits(layer) { panel = .tools } } } }
     var panel = Panel.add
     var param = ParamRef.prop(.x)
     var node: UUID?
@@ -166,7 +166,15 @@ final class EditorModel {
         selection = l.id
     }
 
-    func addText() { var l = Layer(name: "Text", kind: .text); l.text = "Your text"; add(l); panel = .content }
+    func addText(_ text: String = "Your text", size: Double = 140, y: Double = 0, look: [String] = []) {
+        var l = Layer(name: text, kind: .text)
+        l.text = text
+        l.size = size
+        if y != 0 { l[.y] = Animated(y) }
+        for e in look.compactMap(EffectSpec.named) { l.addEffect(e.make()) }
+        add(l)
+        panel = .content
+    }
     func addShape(_ s: ShapeKind) { var l = Layer(name: s.rawValue.capitalized, kind: .shape); l.shape = s; l.color = Color.coral.rgba; add(l); panel = .content }
     func addNull() {
         var l = Layer(name: "Null", kind: .null)
