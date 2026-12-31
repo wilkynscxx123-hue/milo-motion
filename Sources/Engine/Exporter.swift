@@ -28,7 +28,7 @@ final class Exporter {
     private func run(_ project: Project, _ height: Int, _ fps: Int, _ hevc: Bool) async {
         UIApplication.shared.isIdleTimerDisabled = true
         defer { UIApplication.shared.isIdleTimerDisabled = false }
-        let url = URL.temporaryDirectory.appending(path: "\(project.name.replacing("/", with: "-"))-\(height)p.mp4")
+        let url = URL.temporaryDirectory.appending(path: "\(Files.title(project.name))-\(height)p.mp4")
         do {
             let timeline = try await Timeline.build(project)
             try Task.checkCancellation()

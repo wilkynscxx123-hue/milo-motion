@@ -9,6 +9,7 @@ struct MiloMotionApp: App {
     init() {
         let l = Library()
         l.cleanUp()
+        Files.clearTemporary()
         // Bars are drawn by UIKit, which does not see SwiftUI's fonts.
         UINavigationBar.appearance().titleTextAttributes = [.font: UIFont.archivo(16, 680, width: 114), .foregroundColor: UIColor(Color.paper)]
         for state in [UIControl.State.normal, .highlighted, .disabled] { UIBarButtonItem.appearance().setTitleTextAttributes([.font: UIFont.archivo(15, 600, width: 100)], for: state) }

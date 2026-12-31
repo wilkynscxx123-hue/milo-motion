@@ -49,6 +49,10 @@ struct HomeView: View {
     @State private var opened = ""          // the picture that grew into the editor
     @State private var returning = false    // coming back, everything is already in its place
     @Environment(\.scenePhase) private var phase
+    @Environment(\.horizontalSizeClass) private var across
+    @Environment(\.verticalSizeClass) private var down
+    private var low: Bool { down == .compact }                   // a phone on its side
+    private var wide: Bool { low || across == .regular }
 
     private var folders: [String] { Array(Set(library.projects.compactMap(\.folder))).sorted() }
     /// The latest project gets the big picture, and is not repeated in the grid below it.
@@ -105,7 +109,7 @@ struct HomeView: View {
         .scrollDismissesKeyboard(.immediately)
         .background(Color.ink.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: Gap.one) {
+            (wide ? AnyLayout(HStackLayout(spacing: Gap.two)) : AnyLayout(VStackLayout(spacing: Gap.one))) {
                 Button { creating = true } label: { Text("New project") }.buttonStyle(BigButton()).accessibilityIdentifier("New project")
                 SearchField(prompt: "Search projects", text: $search)
             }.padding(.horizontal, Gap.two).padding(.top, Gap.one).padding(.bottom, Gap.two).background(Color.ink.ignoresSafeArea(edges: .bottom)).hairline(.top)
@@ -126,7 +130,7 @@ struct HomeView: View {
         .task { await drive.sync() }
         .onChange(of: phase) { _, p in if p == .active { Task { await drive.sync() } } }
         #if DEBUG
-        .task { if let p = await Demo.projectIfAsked(library) { open(p) } }
+        .task { if let p = await Demo.projectIfAsked(library) { open(p) } else if let why = Demo.failure { problem = why } }
         #endif
     }
 
@@ -138,16 +142,18 @@ struct HomeView: View {
 
     private func resume(_ p: Project) -> some View {
         Button { open(p, from: "last-\(p.id)") } label: {
-            VStack(alignment: .leading, spacing: Gap.one) {
-                Color.clear.aspectRatio(16 / 9, contentMode: .fit).overlay { framed(p, "last-\(p.id)") }
-                Strip(project: p)
-                HStack(alignment: .firstTextBaseline) {
-                    Text(p.name).font(.title).foregroundStyle(Color.paper).lineLimit(1)
-                    Spacer()
-                    Text(clock(p.duration, p.fps)).font(.time).foregroundStyle(Color.soft)
+            (wide ? AnyLayout(HStackLayout(alignment: .bottom, spacing: Gap.three)) : AnyLayout(VStackLayout(alignment: .leading, spacing: Gap.one))) {
+                Color.clear.aspectRatio(16 / 9, contentMode: .fit).overlay { framed(p, "last-\(p.id)") }.frame(maxWidth: wide ? (low ? 260 : 460) : nil)
+                VStack(alignment: .leading, spacing: Gap.one) {
+                    Strip(project: p)
+                    HStack(alignment: .firstTextBaseline) {
+                        Text(p.name).font(.title).foregroundStyle(Color.paper).lineLimit(1)
+                        Spacer()
+                        Text(clock(p.duration, p.fps)).font(.time).foregroundStyle(Color.soft)
+                    }
+                    Text("Pick up where you left off").font(.note).foregroundStyle(Color.muted)
+                    overLimit(p)
                 }
-                Text("Pick up where you left off").font(.note).foregroundStyle(Color.muted)
-                overLimit(p)
             }.contentShape(Rectangle())
         }.buttonStyle(Press()).accessibilityLabel("Continue \(p.name)").accessibilityIdentifier("project-\(p.name)").contextMenu { options(p) }
     }
@@ -162,9 +168,9 @@ struct HomeView: View {
             }
         }
         if library.projects.isEmpty {
-            Blank("Make something move", symbol: "film", hint: "Tap New project to start.")
+            Blank("Make something move", symbol: "film", hint: "Tap New project to start.", inset: 0)
         } else if shown.isEmpty, latest == nil {
-            Blank("Nothing here", symbol: "folder", hint: "Try another folder or search.")
+            Blank("Nothing here", symbol: "folder", hint: "Try another folder or search.", inset: 0)
         }
         ForEach(sections, id: \.title) { s in
             if !s.items.isEmpty {
@@ -222,7 +228,7 @@ struct HomeView: View {
     @ViewBuilder private var saved: some View {
         let store = Presets.shared
         if store.looks.isEmpty && store.curves.isEmpty {
-            Blank("Nothing saved yet", symbol: "swatchpalette", hint: "Save a look or a curve while editing and it shows up here for every project.")
+            Blank("Nothing saved yet", symbol: "swatchpalette", hint: "Save a look or a curve while editing and it shows up here for every project.", inset: 0)
         }
         ForEach(store.looks) { k in keepsake(k.name, "\(k.effects.count) effects", "swatchpalette") { store.looks.removeAll { $0.id == k.id } } }
         ForEach(store.curves) { c in keepsake(c.name, "Curve", "point.topleft.down.to.point.bottomright.curvepath") { store.curves.removeAll { $0.id == c.id } } }

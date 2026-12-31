@@ -241,6 +241,7 @@ struct Blank<Action: View>: View {
     var title: String
     var symbol: String
     var hint: String
+    var inset = Gap.three   // zero where the page already has a margin
     @ViewBuilder var action: Action
     var body: some View {
         VStack(alignment: .leading, spacing: Gap.one) {
@@ -248,11 +249,11 @@ struct Blank<Action: View>: View {
             Text(title).font(.title).foregroundStyle(Color.paper)
             Text(hint).font(.text).foregroundStyle(Color.soft).fixedSize(horizontal: false, vertical: true)
             action.padding(.top, Gap.one)
-        }.padding(Gap.three).frame(maxWidth: .infinity, alignment: .leading).arrive()
+        }.padding(.vertical, Gap.three).padding(.horizontal, inset).frame(maxWidth: .infinity, alignment: .leading).arrive()
     }
 }
 extension Blank where Action == EmptyView {
-    init(_ title: String, symbol: String, hint: String) { self.init(title: title, symbol: symbol, hint: hint) { EmptyView() } }
+    init(_ title: String, symbol: String, hint: String, inset: CGFloat = Gap.three) { self.init(title: title, symbol: symbol, hint: hint, inset: inset) { EmptyView() } }
 }
 
 func clock(_ t: Double, _ fps: Int) -> String {

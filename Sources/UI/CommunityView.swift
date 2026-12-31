@@ -40,7 +40,7 @@ struct CommunityView: View {
 
 extension View {
     func screen(_ title: String) -> some View {
-        frame(maxWidth: .infinity, maxHeight: .infinity).background(Color.ink.ignoresSafeArea())
+        frame(maxWidth: 680, maxHeight: .infinity).frame(maxWidth: .infinity).background(Color.ink.ignoresSafeArea())
             .navigationTitle(title).navigationBarTitleDisplayMode(.inline).toolbarBackground(Color.ink, for: .navigationBar)
             .toolbar { ToolbarItem(placement: .principal) { Text(title).font(.sheetTitle).foregroundStyle(Color.paper).accessibilityAddTraits(.isHeader) } }
     }

@@ -264,7 +264,7 @@ extension Layer {
         return true
     }
 
-    private func reaches(from: UUID, target: UUID) -> Bool {
+    func reaches(from: UUID, target: UUID) -> Bool {
         var stack = [from], seen = Set<UUID>()
         while let n = stack.popLast() {
             if n == target { return true }

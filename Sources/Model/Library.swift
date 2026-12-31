@@ -19,6 +19,19 @@ enum Files {
         return root.appending(path: "Media").appending(path: last.isEmpty || last.hasPrefix(".") || last == "/" ? "missing" : last)
     }
 
+    /// A project name made safe for a file: no folders, no hidden files, and short enough for the disk.
+    static func title(_ name: String) -> String {
+        var out = String(name.unicodeScalars.map { "/:\\".unicodeScalars.contains($0) || CharacterSet.controlCharacters.contains($0) ? "-" : Character($0) })
+        while out.utf8.count > 120 { out.removeLast() }
+        out = out.trimmingCharacters(in: CharacterSet(charactersIn: ". "))
+        return out.isEmpty ? "Milo Motion" : out
+    }
+
+    /// Empties the temporary folder, where shared exports and half-finished copies would otherwise pile up.
+    static func clearTemporary() {
+        for f in (try? FileManager.default.contentsOfDirectory(at: .temporaryDirectory, includingPropertiesForKeys: nil)) ?? [] { try? FileManager.default.removeItem(at: f) }
+    }
+
     /// Copies a file in under its content hash, so the same clip is stored once and matches across devices.
     static func importMedia(_ url: URL) throws -> String {
         let scoped = url.startAccessingSecurityScopedResource()
@@ -72,7 +85,7 @@ final class Library {
     func refresh() {
         func load(_ dir: URL) -> [Project] {
             ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []).compactMap { url in
-                guard let data = try? Data(contentsOf: url), let p = try? JSONDecoder().decode(Project.self, from: data) else { unreadable += 1; return nil }
+                guard let data = try? Data(contentsOf: url), let p = try? Project.read(data) else { unreadable += 1; return nil }
                 return p
             }
         }

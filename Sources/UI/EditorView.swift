@@ -12,6 +12,7 @@ struct EditorView: View {
     @State private var dock = Dock.inspector
     @State private var open = false          // tool panel over the timeline in tool-bar workspaces
     @State private var fit = 0
+    @State private var whole = CGSize.zero   // the space without a keyboard, so typing never turns the layout
     @Namespace private var tool
     @Environment(\.scenePhase) private var phase
 
@@ -23,27 +24,29 @@ struct EditorView: View {
 
     var body: some View {
         GeometryReader { geo in
+            let same = whole.width == geo.size.width, wide = geo.size.width > (same ? whole.height : geo.size.height), typing = same && whole.height - geo.size.height > 120
             VStack(spacing: 0) {
                 top.arrive(1)
-                if geo.size.width > geo.size.height {
+                if wide {
                     HStack(spacing: 0) {
                         VStack(spacing: 0) { picture; transport.arrive(2); timeline.arrive(3) }
-                        VStack(spacing: 0) { side.arrive(3); if !work.inspector { tools.arrive(4) } }.frame(width: min(max(geo.size.width * 0.4, 320), 460))
+                        VStack(spacing: 0) { if work.quickBar { quickBar.arrive(3) }; side.arrive(3); if !work.inspector, !typing { tools(fixed: docks.isEmpty).arrive(4) } }.frame(width: min(max(geo.size.width * 0.4, 320), 460))
                     }
                 } else {
                     picture
                     transport.arrive(2)
-                    if work.quickBar { quickBar.arrive(3) }
+                    if work.quickBar, !typing { quickBar.arrive(3) }
                     if open && !work.inspector {
-                        panel.frame(height: geo.size.height * 0.34)
+                        panel().frame(height: typing ? 150 : geo.size.height * 0.34)
                     } else {
-                        timeline.frame(height: geo.size.height * (docks.isEmpty ? 0.34 : 0.18)).arrive(3)   // as tall as the panel, so the picture never jumps
-                        if !docks.isEmpty { dockView.frame(height: geo.size.height * 0.3).arrive(4) }
+                        if !typing { timeline.frame(height: geo.size.height * (docks.isEmpty ? 0.34 : 0.18)).arrive(3) }   // as tall as the panel, so the picture never jumps
+                        if !docks.isEmpty { dockView.frame(height: typing ? 170 : geo.size.height * 0.3).arrive(4) }
                     }
-                    if !work.inspector { tools.arrive(4) }
+                    if !work.inspector, !typing { tools().arrive(4) }
                 }
             }
         }
+        .background { GeometryReader { g in Color.clear.onChange(of: g.size, initial: true) { whole = $1 } }.ignoresSafeArea(.keyboard) }
         .background(Color.ink.ignoresSafeArea())
         .foregroundStyle(Color.paper)
         .overlay(alignment: .top) { notice }
@@ -99,14 +102,15 @@ struct EditorView: View {
 
     private var timeline: some View { EditorTimeline(model: model, style: work.timeline, fit: fit) }
 
-    private var panel: some View {
+    /// `fixed` when nothing else could take its place, so there is nothing to close.
+    private func panel(fixed: Bool = false) -> some View {
         VStack(spacing: 0) {
-            HStack { Text(model.panel.rawValue).font(.section); Spacer(); IconButton(symbol: "chevron.down", label: "Close panel") { open = false } }.padding(.horizontal, Gap.two).background(Color.panel)
+            HStack { Text(model.panel.rawValue).font(.section); Spacer(); if !fixed { IconButton(symbol: "chevron.down", label: "Close panel") { open = false } } }.frame(minHeight: 44).padding(.horizontal, Gap.two).background(Color.panel)
             PanelView(model: model)
         }
     }
 
-    @ViewBuilder private var side: some View { if open || docks.isEmpty { panel } else { dockView } }
+    @ViewBuilder private var side: some View { if open || docks.isEmpty { panel(fixed: docks.isEmpty) } else { dockView } }
 
     private var dockView: some View {
         let shown = docks.contains(dock) ? dock : docks[0]
@@ -129,20 +133,20 @@ struct EditorView: View {
     }
 
     /// Add stays put on the left; the tools for the selected layer scroll beside it.
-    private var tools: some View {
-        let named = work.tools
+    private func tools(fixed: Bool = false) -> some View {
+        let named = work.tools, open = self.open || fixed
         return HStack(spacing: Gap.one) {
-            if model.layer != nil { Button { choose(.add) } label: { Tile(title: "Add", symbol: "plus", color: .coral, on: open && model.panel == .add, named: named, slide: tool).frame(width: 60) }.buttonStyle(Press()).accessibilityLabel("Add").accessibilityIdentifier("tool-Add") }
+            if model.layer != nil { Button { choose(.add, fixed) } label: { Tile(title: "Add", symbol: "plus", color: .coral, on: open && model.panel == .add, named: named, slide: tool).frame(width: 60) }.buttonStyle(Press()).accessibilityLabel("Add").accessibilityIdentifier("tool-Add") }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: Gap.one) {
                     if model.layer == nil {   // nothing selected, so offer everything that can be added
                         ForEach(Source.allCases, id: \.self) { s in
                             let on = open && model.panel == .add && model.source == s
-                            Button { open = !on; model.source = s; model.panel = .add } label: { Tile(title: s.rawValue, symbol: s.symbol, on: on, named: named, slide: tool).frame(width: 64) }.buttonStyle(Press()).accessibilityLabel(s.rawValue).accessibilityIdentifier("tool-\(s.rawValue)")
+                            Button { self.open = fixed || !on; model.source = s; model.panel = .add } label: { Tile(title: s.rawValue, symbol: s.symbol, on: on, named: named, slide: tool).frame(width: 64) }.buttonStyle(Press()).accessibilityLabel(s.rawValue).accessibilityIdentifier("tool-\(s.rawValue)")
                         }
                     }
                     ForEach(Panel.allCases.filter { $0 != .tools && $0 != .add && $0.fits(model.layer) }) { p in
-                        Button { choose(p) } label: { Tile(title: p.rawValue, symbol: p.symbol, on: open && model.panel == p, named: named, slide: tool).frame(width: 60) }.buttonStyle(Press()).accessibilityLabel(p.rawValue).accessibilityIdentifier("tool-\(p.rawValue)")
+                        Button { choose(p, fixed) } label: { Tile(title: p.rawValue, symbol: p.symbol, on: open && model.panel == p, named: named, slide: tool).frame(width: 60) }.buttonStyle(Press()).accessibilityLabel(p.rawValue).accessibilityIdentifier("tool-\(p.rawValue)")
                     }
                     if model.layer != nil {
                         action("Split", "square.split.2x1") { model.split() }
@@ -153,7 +157,7 @@ struct EditorView: View {
             }
         }.padding(.leading, Gap.one).padding(.vertical, Gap.one).background(Color.panel.ignoresSafeArea(edges: .bottom)).hairline(.top).motion(Motion.slide, value: open ? model.panel.rawValue + model.source.rawValue : "")
     }
-    private func choose(_ p: Panel) { open = !(open && model.panel == p); model.panel = p }
+    private func choose(_ p: Panel, _ fixed: Bool) { open = fixed || !(open && model.panel == p); model.panel = p }
     private func action(_ title: String, _ symbol: String, _ color: Color = .paper, _ run: @escaping () -> Void) -> some View {
         Button(action: run) { Tile(title: title, symbol: symbol, color: color, named: work.tools, slide: tool).frame(width: 60) }.buttonStyle(Press()).accessibilityLabel(title).accessibilityIdentifier("tool-\(title)")
     }

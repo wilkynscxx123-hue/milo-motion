@@ -8,7 +8,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix: { part: [ipa, tests, ui1, ui2, ui3, ui4] }
+      matrix: { part: [ipa, tests, ui1, ui2, ui3, ui4, ui5] }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Set up
@@ -27,15 +27,17 @@ jobs:
         if: matrix.part != 'ipa'
         run: |
           set -o pipefail
-          ID=$(xcrun simctl list devices available -j | python3 -c "import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith('iPhone')][-1])")
+          KIND=iPhone; [ "${{ matrix.part }}" = ui5 ] && KIND=iPad
+          export KIND; ID=$(xcrun simctl list devices available -j | python3 -c "import os; import json,sys; d=json.load(sys.stdin)['devices']; print([x['udid'] for k in sorted(d) if 'iOS' in k for x in d[k] if x['name'].startswith(os.environ['KIND'])][-1])")
           SCHEME=UI; F=UITests/FlowTests
           case "${{ matrix.part }}" in
             tests) SCHEME=MiloMotion; ONLY="" ;;
             ui1) ONLY="-only-testing:$F/testEveryWorkspaceShowsTheSameProject -only-testing:$F/testPanels" ;;
-            ui3) ONLY="-only-testing:$F/testCutoutScreen -only-testing:$F/testExport" ;;
+            ui3) ONLY="-only-testing:$F/testSidewaysAndTyping -only-testing:$F/testCutoutScreen -only-testing:$F/testExport" ;;
+            ui5) ONLY="-only-testing:$F/testSidewaysAndTyping -only-testing:$F/testHomeNewProjectAndStorage" ;;
             ui4) ONLY="-only-testing:$F/testCommunityJoinPostAndReply -only-testing:$F/testCommunityModerator" ;;
             # everything the others do not run, so a new test is never left out
-            ui2) ONLY="-skip-testing:$F/testPanels -skip-testing:$F/testEveryWorkspaceShowsTheSameProject -skip-testing:$F/testCutoutScreen -skip-testing:$F/testExport -skip-testing:$F/testCommunityJoinPostAndReply -skip-testing:$F/testCommunityModerator" ;;
+            ui2) ONLY="-skip-testing:$F/testSidewaysAndTyping -skip-testing:$F/testPanels -skip-testing:$F/testEveryWorkspaceShowsTheSameProject -skip-testing:$F/testCutoutScreen -skip-testing:$F/testExport -skip-testing:$F/testCommunityJoinPostAndReply -skip-testing:$F/testCommunityModerator" ;;
           esac
           case "${{ matrix.part }}" in ui2|ui4)   # a recording, to see the movement and not only its ends
             xcrun simctl boot "$ID" || true; xcrun simctl bootstatus "$ID" -b > /dev/null || true
@@ -47,6 +49,7 @@ jobs:
         if: always()
         run: |
           mkdir -p out && cp log.txt out/ || true
+          case "${{ matrix.part }}" in ui*) xcrun simctl spawn booted log show --last 40m --style compact --predicate 'process == "MiloMotion" AND eventMessage CONTAINS "DEMO"' > out/demo.txt 2>&1 || true ;; esac
           [ -d out.xcresult ] && xcrun xcresulttool export attachments --path out.xcresult --output-path out/shots || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()

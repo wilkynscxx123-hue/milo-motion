@@ -22,6 +22,7 @@ enum Demo {
         return try Files.importMedia(url)
     }
 
+    @MainActor private(set) static var failure: String?
     @MainActor private static var made = false   // the home screen asks again each time it appears
 
     @MainActor static func projectIfAsked(_ library: Library) async -> Project? {
@@ -33,11 +34,17 @@ enum Demo {
     }
 
     @MainActor private static func make(_ library: Library) async -> Project? {
+        let began = Date()
+        func step(_ s: String) { NSLog("DEMO %@ after %.1fs", s, Date().timeIntervalSince(began)) }
+        step("started")
         for p in library.projects { library.delete(p.id) }
         do {
             var p = Project()
             p.name = "Demo"
-            var clip = try await Media.layer(for: try await clip(), title: "Clip")
+            let file = try await Self.clip()
+            step("clip written")
+            var clip = try await Media.layer(for: file, title: "Clip")
+            step("clip read")
             clip[.scale] = Animated(100, keys: [Key(time: 0, value: 130, ease: .velocity), Key(time: 1.4, value: 100)])
             clip.addEffect(EffectSpec.named("Mirror Tile")!.make())
             clip.addEffect(EffectSpec.named("Color Adjust")!.make())
@@ -62,8 +69,9 @@ enum Demo {
             p.layers = [clip, shape, title, rig]
             p.beats = [0.5, 1, 1.5, 2]
             try library.create(p)
+            step("saved")
             return p
-        } catch { print("DEMO failed: \(error)"); return nil }
+        } catch { step("failed: \(error)"); failure = "Demo: \(error)"; return nil }
     }
 }
 #endif

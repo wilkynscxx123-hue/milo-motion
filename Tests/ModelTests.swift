@@ -132,6 +132,60 @@ final class ModelTests: XCTestCase {
         XCTAssertEqual(lib.used, 0)
     }
 
+    func testSoundProjectsAreReadUnchangedAndDamagedOnesAreMended() throws {
+        var a = Layer(name: "Clip", kind: .video), b = Layer(name: "Title", kind: .text), g = Layer(name: "Group", kind: .group)
+        a.media = "x.mov"; a.mediaDuration = 9; a.trim = 0.5
+        a[.speed] = Animated(1, keys: [Key(time: 0, value: 0.5), Key(time: 2, value: 3, ease: .overshoot)])
+        for n in ["Mirror Tile", "Color Adjust"] { a.addEffect(EffectSpec.named(n)!.make()) }
+        a.cutout = Cutout(marks: [.init(frame: 3, strokes: [.init(keep: true, radius: 0.02, points: [.init(x: 0.5, y: 0.5)])])])
+        b.parent = a.id; b.group = g.id; g.duration = 4
+        var p = Project(); p.layers = [a, b, g]; p.beats = [0.5, 1]
+        let data = try JSONEncoder().encode(p)
+        XCTAssertEqual(try Project.read(data), try JSONDecoder().decode(Project.self, from: data))
+
+        // Every number in the file, one at a time, set to something the editor could never write.
+        func exercise(_ p: Project) {
+            XCTAssertTrue(p.duration.isFinite && p.frame.isFinite && p.canvas.width.isFinite && p.canvas.width > 0)
+            _ = p.lanes(); _ = p.snap(1, within: 0.1, ignoring: nil)
+            for l in p.layers { _ = l.sourceFrame(2); _ = l.segments(until: 5); _ = l.chain; _ = Renderer.matrix(l, 1, p) }
+        }
+        var tried = 0
+        func broken(_ node: Any, _ put: (Any) -> Any) {
+            if let d = node as? [String: Any] { for (k, v) in d { broken(v) { var c = d; c[k] = $0; return put(c) } } }
+            else if let list = node as? [Any] { for (i, v) in list.enumerated() { broken(v) { var c = list; c[i] = $0; return put(c) } } }
+            else if node is NSNumber {
+                for bad in [0, -1, 1e18, -1e18, 1e300] {
+                    guard let d = try? JSONSerialization.data(withJSONObject: put(bad)), let p = try? Project.read(d) else { continue }
+                    exercise(p); tried += 1
+                }
+            }
+        }
+        broken(try JSONSerialization.jsonObject(with: data)) { $0 }
+        XCTAssertGreaterThan(tried, 200)
+
+        // Loops and copies of the same id.
+        var q = p
+        q.layers[0].parent = b.id; q.layers[2].group = g.id
+        q.layers[0].wires.append(Wire(from: a.effects[1].id, to: a.effects[0].id, port: 1))
+        q.layers.append(q.layers[1])
+        q.layers[0].cutout!.marks[0].strokes[0].points = []
+        q.mend(); exercise(q)
+        XCTAssertEqual(q.layers.count, 3)
+        XCTAssertNil(q[g.id]!.group)
+        XCTAssertFalse(q.layers[0].parent != nil && q.layers[1].parent != nil, "one of the two lets go")
+        XCTAssertEqual(q.layers[0].chain, a.effects.map(\.id))
+        XCTAssertEqual(q.layers[0].cutout?.marks.count, 0)
+    }
+
+    func testFileNamesFromProjectNames() {
+        XCTAssertEqual(Files.title("My edit"), "My edit")
+        XCTAssertEqual(Files.title("a/b:c"), "a-b-c")
+        XCTAssertEqual(Files.title("..."), "Milo Motion")
+        XCTAssertEqual(Files.title(""), "Milo Motion")
+        let long = Files.title(String(repeating: "\u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}", count: 90))
+        XCTAssertFalse(long.isEmpty); XCTAssertLessThanOrEqual(long.utf8.count, 120)
+    }
+
     func testBeatsAndCaptions() {
         var m = Beats.Meter()
         for i in 0..<Int(22050 * 4) {

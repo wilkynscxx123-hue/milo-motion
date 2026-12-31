@@ -8,11 +8,13 @@ final class FlowTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-demo"]
         app.launch()
-        let ready = app.buttons["Export"].waitForExistence(timeout: 90)
+        let began = Date(), ready = app.buttons["Export"].waitForExistence(timeout: 240)   // a cold test machine once needed more than 90 s
+        print("FLOW opened \(ready) after \(Int(Date().timeIntervalSince(began))) s")
         if !ready { shot("did not open") }
         XCTAssertTrue(ready)
         sleep(2)
     }
+    override func tearDown() { XCUIDevice.shared.orientation = .portrait }
     private func shot(_ name: String) { let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
     private func layout(_ name: String) {
         app.buttons["Workspace"].tap()
@@ -60,14 +62,40 @@ final class FlowTests: XCTestCase {
         layout("Quick Cut")
         app.descendants(matching: .any)["clip-Title"].firstMatch.tap()
         for t in ["Move", "Effects", "Looks", "Style", "Blend", "Link", "Edit", "Add"] {
-            let b = app.buttons["tool-\(t)"]
-            guard b.waitForExistence(timeout: 2) else { XCTFail(t); continue }
-            let bar = app.buttons["tool-Add"].frame, y = bar.midY / app.frame.height
-            let strip = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: y)), other = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: y))
-            for _ in 0..<8 where b.frame.maxX > app.frame.width { strip.press(forDuration: 0.05, thenDragTo: other) }
-            for _ in 0..<8 where t != "Add" && b.frame.minX < bar.maxX { other.press(forDuration: 0.05, thenDragTo: strip) }
-            b.tap(); sleep(1); shot("panel \(t)")
+            tool(t); shot("panel \(t)")
         }
+    }
+    private func tool(_ t: String) {
+        let b = app.buttons["tool-\(t)"]
+        guard b.waitForExistence(timeout: 2) else { XCTFail(t); return }
+        let bar = app.buttons["tool-Add"].frame, y = bar.midY / app.frame.height
+        let strip = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: y)), other = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: y))
+        for _ in 0..<8 where b.frame.maxX > app.frame.width { strip.press(forDuration: 0.05, thenDragTo: other) }
+        for _ in 0..<8 where t != "Add" && b.frame.minX < bar.maxX { other.press(forDuration: 0.05, thenDragTo: strip) }
+        b.tap(); sleep(1)
+    }
+    private func turn(_ o: UIDeviceOrientation) { XCUIDevice.shared.orientation = o; sleep(2) }
+
+    /// Runs on a phone and on a tablet.
+    func testSidewaysAndTyping() {
+        layout("Beat Edit"); shot("upright beat edit")
+        turn(.landscapeLeft); shot("sideways beat edit")
+        XCTAssertTrue(app.buttons["Camera rig"].isHittable, "the quick bar must not vanish on its side")
+        turn(.portrait); layout("Layer Stack"); turn(.landscapeLeft); shot("sideways layer stack")
+        turn(.portrait); layout("Quick Cut")
+        app.descendants(matching: .any)["clip-Title"].firstMatch.tap()
+        tool("Style")
+        let field = app.descendants(matching: .any)["text field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 3)); field.tap(); sleep(1); field.typeText("X"); sleep(1); shot("typing")
+        XCTAssertTrue(field.isHittable, "the keyboard must not cover what is typed")
+        XCTAssertTrue((field.value as? String ?? "").contains("X"), "typing must reach the title")
+        app.buttons["Undo"].tap()
+        turn(.landscapeLeft); shot("sideways quick cut")
+        XCTAssertFalse(app.buttons["Close panel"].exists, "no button that does nothing")
+        app.descendants(matching: .any)["clip-Clip"].firstMatch.tap(); app.buttons["tool-Edit"].tap(); app.buttons["Cutout"].tap()
+        XCTAssertTrue(app.buttons["render"].waitForExistence(timeout: 5)); sleep(1); shot("sideways cutout"); app.buttons["Done"].tap()
+        app.buttons["Close project"].tap(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(4); shot("sideways home")
+        app.buttons["Community"].tap(); sleep(2); shot("sideways community")
     }
 
     func testLayerToolsAddPanelAndEffectLibrary() {
@@ -108,6 +136,7 @@ final class FlowTests: XCTestCase {
         app.buttons["export start"].tap()
         let done = app.descendants(matching: .any)["export done"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 120)); shot("export done")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '1920 × 1080'")).firstMatch.exists, "the finished size is shown")
     }
 
     func testHomeNewProjectAndStorage() {

@@ -32,7 +32,28 @@ struct CutoutScreen: View {
                 Spacer()
                 Toggle("On", isOn: Binding(get: { cut.enabled }, set: { v in change { $0.enabled = v } })).labelsHidden().tint(.coral).accessibilityLabel("Use cutout")
             }
-            image
+            GeometryReader { geo in
+                if geo.size.width > geo.size.height * 1.2 {   // side by side, or the picture has no room
+                    HStack(spacing: Gap.two) { image; ScrollView { controls }.frame(width: min(geo.size.width * 0.45, 400)) }
+                } else { VStack(spacing: Gap.one) { image; controls } }
+            }
+        }
+        .padding(Gap.two)
+        .background(Color.ink.ignoresSafeArea())
+        .foregroundStyle(Color.paper)
+        .task {
+            job.show(layer)
+            frame = min(max(layer.kind == .video ? layer.sourceFrame(model.local) : 0, range.lowerBound), range.upperBound)
+        }
+        .task(id: Shown(frame: frame, cut: cut, ready: job.ready.contains(frame))) { await load() }
+        .onChange(of: job.frame) { _, f in if running { frame = f } }
+        .confirmationDialog("Remove this cutout and its rendered frames?", isPresented: $confirmClear, titleVisibility: .visible) {
+            Button("Remove cutout", role: .destructive) { clear() }
+        }
+    }
+
+    private var controls: some View {
+        VStack(spacing: Gap.one) {
             status
             if range.count > 1 { frames }
             brush
@@ -48,18 +69,6 @@ struct CutoutScreen: View {
                 }
             }
             edge
-        }
-        .padding(Gap.two)
-        .background(Color.ink.ignoresSafeArea())
-        .foregroundStyle(Color.paper)
-        .task {
-            job.show(layer)
-            frame = min(max(layer.kind == .video ? layer.sourceFrame(model.local) : 0, range.lowerBound), range.upperBound)
-        }
-        .task(id: Shown(frame: frame, cut: cut, ready: job.ready.contains(frame))) { await load() }
-        .onChange(of: job.frame) { _, f in if running { frame = f } }
-        .confirmationDialog("Remove this cutout and its rendered frames?", isPresented: $confirmClear, titleVisibility: .visible) {
-            Button("Remove cutout", role: .destructive) { clear() }
         }
     }
 

@@ -375,7 +375,7 @@ final class DriveSync {
         }
         func fetch(_ f: DriveClient.File) async throws -> Project {
             state = .syncing("Getting \(f.name)")
-            let p = try JSONDecoder().decode(Project.self, from: try await client.download(f.id))
+            let p = try Project.read(try await client.download(f.id))
             for name in Set(p.layers.compactMap(\.media)) where !FileManager.default.fileExists(atPath: Files.media(name).path) {
                 // File names come from the document, so refuse anything that could leave the media folder.
                 guard name == (name as NSString).lastPathComponent, !name.hasPrefix("."), let id = mediaIDs[name] else { continue }

@@ -117,16 +117,18 @@ struct ExportSheet: View {
                 case .done(let url):
                     Section {
                         Label("Export finished", systemImage: "checkmark.circle.fill").foregroundStyle(Color.good).accessibilityIdentifier("export done")
+                        LabeledContent("Video") { Text(verbatim: facts(url)).foregroundStyle(Color.soft) }.accessibilityIdentifier("export facts")
                         ShareLink(item: url)
                         Button("Export again") { exporter.cancel() }
                         if let note { Text(note).font(.note).foregroundStyle(Color.muted) }
                     }
                 case .idle, .failed:
-                    if case .failed(let why) = exporter.state { Section { Label(why, systemImage: "exclamationmark.triangle").foregroundStyle(Color.coral) } }
+                    if case .failed(let why) = exporter.state { Section { Label(why, systemImage: "exclamationmark.triangle").foregroundStyle(Color.danger) } }
                     Section {
                         Picker("Size", selection: $short) { ForEach([720, 1080, 1440, 2160], id: \.self) { Text(verbatim: $0 == 2160 ? "4K" : "\($0)p").tag($0) } }
                         Picker("Frame rate", selection: $fps) { ForEach(Array(Set([24, 30, 60, 120, project.fps])).sorted(), id: \.self) { Text("\($0) fps").tag($0) } }
                         Toggle("Smaller file (HEVC)", isOn: $hevc)
+                        LabeledContent("Video") { Text(verbatim: "\(clock(project.duration, project.fps)) at \(width) × \(height)").foregroundStyle(Color.soft) }
                     } footer: { if let w = warning { Text(w).foregroundStyle(Color.sand) } }
                     Section {
                         Button("Save this frame to Photos") { dismiss(); saveFrame() }
@@ -159,6 +161,13 @@ struct ExportSheet: View {
     }
     private var running: Bool { if case .running = exporter.state { true } else { false } }
     private var height: Int { project.height <= project.width ? short : Int((Double(short) * Double(project.height) / Double(project.width) / 2).rounded()) * 2 }
+
+    private var width: Int { Int((Double(height) * Double(project.width) / Double(project.height) / 2).rounded()) * 2 }
+    /// The finished file itself, not a guess.
+    private func facts(_ url: URL) -> String {
+        let bytes = (try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0
+        return "\(ByteCountFormatter.string(fromByteCount: Int64(bytes), countStyle: .file)) at \(width) × \(height)"
+    }
 
     private var warning: String? {
         let missing = project.layers.filter { l in l.media.map { !FileManager.default.fileExists(atPath: Files.media($0).path) } ?? false }
