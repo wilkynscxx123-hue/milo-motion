@@ -24,7 +24,7 @@ struct CutoutScreen: View {
     private var running: Bool { job.state == .running }
 
     var body: some View {
-        VStack(spacing: 10) {
+        VStack(spacing: Gap.one) {
             HStack {
                 Button("Done") { job.pause(); model.redraw(); dismiss() }.buttonStyle(Chip())
                 Spacer()
@@ -49,9 +49,9 @@ struct CutoutScreen: View {
             }
             edge
         }
-        .padding(14)
+        .padding(Gap.two)
         .background(Color.ink.ignoresSafeArea())
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.paper)
         .task {
             job.show(layer)
             frame = min(max(layer.kind == .video ? layer.sourceFrame(model.local) : 0, range.lowerBound), range.upperBound)
@@ -72,7 +72,7 @@ struct CutoutScreen: View {
                 if let picture { Image(uiImage: picture).resizable() } else { ProgressView() }
                 Canvas { ctx, box in
                     for k in strokes + (stroke.isEmpty ? [] : [Cutout.Stroke(keep: keep, radius: radius, points: stroke)]) {
-                        let color = GraphicsContext.Shading.color((k.keep ? Color.lilac : .coral).opacity(0.6))
+                        let color = GraphicsContext.Shading.color((k.keep ? Color.good : .coral).opacity(0.6))
                         if k.isTap, let p = k.points.first {
                             ctx.stroke(Path(ellipseIn: CGRect(x: p.x * box.width - 11, y: p.y * box.height - 11, width: 22, height: 22)), with: color, lineWidth: 4)
                         } else {
@@ -96,10 +96,10 @@ struct CutoutScreen: View {
     }
 
     private var status: some View {
-        VStack(spacing: 3) {
+        VStack(spacing: Gap.half) {
             let done = job.ready.filter(range.contains).count, all = range.count
-            Text(message(done, all)).font(.footnote).multilineTextAlignment(.center).foregroundStyle(failed ? Color.coral : .white)
-            if !job.missed.isEmpty { Text("No subject found in \(job.missed.count) frames. Go to one and drag with Keep to paint it in.").font(.footnote).multilineTextAlignment(.center).foregroundStyle(Color.sand) }
+            Text(message(done, all)).font(.note).multilineTextAlignment(.center).foregroundStyle(failed ? Color.coral : .paper)
+            if !job.missed.isEmpty { Text("No subject found in \(job.missed.count) frames. Go to one and drag with Keep to paint it in.").font(.note).multilineTextAlignment(.center).foregroundStyle(Color.sand) }
             Text("Tap a subject to \(keep ? "keep" : "drop") all of it. Drag to paint \(keep ? "parts back in" : "parts away").").font(.micro).foregroundStyle(Color.muted)
         }.accessibilityIdentifier("cutout status")
     }
@@ -116,26 +116,26 @@ struct CutoutScreen: View {
     }
 
     private var frames: some View {
-        VStack(spacing: 2) {
+        VStack(spacing: Gap.hair) {
             Canvas { ctx, box in
                 let n = Double(range.count)
                 ctx.fill(Path(CGRect(origin: .zero, size: box)), with: .color(.raised))
-                for f in job.ready where range.contains(f) { ctx.fill(Path(CGRect(x: Double(f - range.lowerBound) / n * box.width, y: 0, width: max(box.width / n, 1) + 0.5, height: box.height)), with: .color(.lilac)) }
+                for f in job.ready where range.contains(f) { ctx.fill(Path(CGRect(x: Double(f - range.lowerBound) / n * box.width, y: 0, width: max(box.width / n, 1) + 0.5, height: box.height)), with: .color(.good)) }
                 for m in cut.marks where range.contains(m.frame) { ctx.fill(Path(CGRect(x: Double(m.frame - range.lowerBound) / n * box.width - 1, y: 0, width: 3, height: box.height)), with: .color(.coral)) }
             }.frame(height: 8).clipShape(Capsule()).accessibilityHidden(true)
             HStack {
                 IconButton(symbol: "chevron.left", label: "Previous frame") { frame = max(frame - 1, range.lowerBound) }
-                Slider(value: Binding(get: { Double(frame) }, set: { frame = Int($0.rounded()) }), in: Double(range.lowerBound)...Double(range.upperBound), step: 1).accessibilityLabel("Frame")
+                Fader(value: Binding(get: { Double(frame) }, set: { frame = Int($0.rounded()) }), range: Double(range.lowerBound)...Double(range.upperBound), label: "Frame", step: 1)
                 IconButton(symbol: "chevron.right", label: "Next frame") { frame = min(frame + 1, range.upperBound) }
             }
         }.disabled(running)
     }
 
     private var brush: some View {
-        HStack(spacing: 8) {
+        HStack(spacing: Gap.one) {
             Button("Keep") { keep = true }.buttonStyle(Chip(on: keep))
             Button("Remove") { keep = false }.buttonStyle(Chip(on: !keep))
-            Slider(value: $radius, in: 0.005...0.12).accessibilityLabel("Brush size")
+            Fader(value: $radius, range: 0.005...0.12, label: "Brush size")
             IconButton(symbol: "arrow.uturn.backward", label: "Undo stroke") {
                 change { c in
                     guard let i = c.marks.firstIndex(where: { $0.frame == frame }) else { return }
@@ -154,7 +154,7 @@ struct CutoutScreen: View {
         }
     }
     private func slider(_ t: String, _ v: Double, _ r: ClosedRange<Double>, _ set: @escaping (Double) -> Void) -> some View {
-        HStack { Text(t).font(.label).frame(width: 60, alignment: .leading); Slider(value: Binding(get: { v }, set: set), in: r).accessibilityLabel(t); Text(String(format: "%.1f", v)).font(.label.monospacedDigit()).frame(width: 40) }
+        HStack { Text(t).font(.label).frame(width: 60, alignment: .leading); Fader(value: Binding(get: { v }, set: set), range: r, label: t); Text(String(format: "%.1f", v)).font(.label).frame(width: 40) }
     }
 
     private func change(_ tag: String? = nil, _ body: (inout Cutout) -> Void) {

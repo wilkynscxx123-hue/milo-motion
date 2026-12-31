@@ -14,16 +14,16 @@ struct ParamRow: View {
     var body: some View {
         let value = model.value(ref), animated = model.layer?[ref]
         let onKey = animated?.keyIndex(at: model.local, tolerance: model.tolerance) != nil
-        HStack(spacing: 8) {
+        HStack(spacing: Gap.one) {
             Button { model.toggleKey(ref) } label: {
                 Image(systemName: onKey ? "diamond.fill" : animated?.keys.isEmpty == false ? "diamond.lefthalf.filled" : "diamond").frame(width: 32, height: 36).contentShape(Rectangle())
             }.foregroundStyle(animated?.keys.isEmpty == false ? Color.coral : .faint).accessibilityLabel("\(onKey ? "Remove" : "Add") key for \(title)")
-            Button { model.param = ref } label: { Text(title).font(.label).lineLimit(1).frame(width: 82, alignment: .leading) }
-                .foregroundStyle(model.param == ref ? Color.coral : .white)
-            Slider(value: Binding(get: { min(max(value, range.lowerBound), range.upperBound) }, set: { model.set(ref, $0) }), in: range).accessibilityLabel(title)
+            Button { model.param = ref } label: { Text(title).font(.label).lineLimit(1).minimumScaleFactor(0.8).frame(width: 82, alignment: .leading) }
+                .foregroundStyle(model.param == ref ? Color.coral : .paper)
+            Fader(value: Binding(get: { min(max(value, range.lowerBound), range.upperBound) }, set: { model.set(ref, $0) }), range: range, label: title)
             Button { text = String(format: "%g", (value * 100).rounded() / 100); typing = true } label: {
-                Text(String(format: abs(value) < 10 ? "%.2f" : "%.0f", value)).font(.label.monospacedDigit()).frame(width: 52, height: 32).surface(radius: 8)
-            }.foregroundStyle(.white).accessibilityLabel("Type \(title)")
+                Text(String(format: abs(value) < 10 ? "%.2f" : "%.0f", value)).font(.label).frame(width: 52, height: 32).surface(radius: Round.control)
+            }.foregroundStyle(Color.paper).accessibilityLabel("Type \(title)")
         }
         .alert(title, isPresented: $typing) {
             TextField("Value", text: $text).keyboardType(.numbersAndPunctuation)
@@ -52,7 +52,7 @@ struct EffectControls: View {
     var model: EditorModel
     var effect: Effect
     var body: some View {
-        VStack(spacing: 4) {
+        VStack(spacing: Gap.half) {
             HStack {
                 Text(effect.type).font(.section)
                 Spacer()
@@ -98,7 +98,7 @@ struct PanelView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 10) {
+            VStack(alignment: .leading, spacing: Gap.one) {
                 switch model.panel {
                 case .tools: tools
                 case .add: add
@@ -112,7 +112,7 @@ struct PanelView: View {
                 case .blend: blend
                 case .link: link
                 }
-            }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(Gap.two).frame(maxWidth: .infinity, alignment: .leading).arrive().id(model.panel).buttonStyle(Press())
         }
         .background(Color.panel)
         .accessibilityIdentifier("panel")
@@ -152,21 +152,21 @@ struct PanelView: View {
 
     private var add: some View {
         Group {
-            ScrollView(.horizontal, showsIndicators: false) { HStack { ForEach(Source.allCases, id: \.self) { s in Button(s.rawValue) { source = s }.buttonStyle(Chip(on: source == s)) } } }
+            ScrollView(.horizontal, showsIndicators: false) { Tabs(items: Source.allCases, selection: $source) { $0.rawValue } }
             switch source {
             case .media:
-                LazyVGrid(columns: Self.tiles, spacing: 8) {
+                LazyVGrid(columns: Self.tiles, spacing: Gap.one) {
                     PhotosPicker(selection: $picks, matching: .any(of: [.videos, .images])) { Tile(title: "Photos", symbol: "photo.on.rectangle") }
                     tile("Files", "folder") { files = true }
                     if !EditorModel.clipboard.isEmpty { tile("Paste layer", "doc.on.clipboard") { model.paste() } }
                 }
             case .audio:
-                LazyVGrid(columns: Self.tiles, spacing: 8) {
+                LazyVGrid(columns: Self.tiles, spacing: Gap.one) {
                     tile("Music files", "music.note") { files = true }
                     if model.layer?.kind == .video { tile("From this clip", "waveform") { model.extractAudio() } }
                 }
             case .shape:
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: 8)], spacing: 8) {
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: Gap.one)], spacing: Gap.one) {
                     ForEach(ShapeKind.allCases, id: \.self) { s in
                         Button { model.addShape(s) } label: {
                             Path(s.path(in: CGRect(x: 0, y: 0, width: 30, height: 30)).cgPath).fill(LayerKind.shape.tint, style: FillStyle(eoFill: true)).frame(width: 30, height: 30)
@@ -175,14 +175,14 @@ struct PanelView: View {
                     }
                 }
             case .text:
-                LazyVGrid(columns: Self.tiles, spacing: 8) {
+                LazyVGrid(columns: Self.tiles, spacing: Gap.one) {
                     tile("Plain", "textformat") { model.addText() }
                     tile("Big title", "textformat.size.larger") { model.addText("TITLE", size: 280) }
                     tile("Caption", "captions.bubble") { model.addText("Caption", size: 84, y: model.project.canvas.height * 0.34) }
-                    tile("Glow title", "sparkles") { model.addText("GLOW", size: 260, look: ["Gradient Fill", "Deep Glow"]) }
+                    tile("Glow title", "sun.max") { model.addText("GLOW", size: 260, look: ["Gradient Fill", "Deep Glow"]) }
                 }
             case .object:
-                LazyVGrid(columns: Self.tiles, spacing: 8) {
+                LazyVGrid(columns: Self.tiles, spacing: Gap.one) {
                     tile("Null", "scope") { model.addNull() }
                     tile("Adjustment", "circle.lefthalf.filled") { model.addAdjustment() }
                     tile("Camera rig", "video.badge.waveform") { model.rigAll() }
@@ -191,11 +191,11 @@ struct PanelView: View {
         }
     }
 
-    private static let tiles = Array(repeating: GridItem(.flexible(), spacing: 6), count: 5)
+    private static let tiles = Array(repeating: GridItem(.flexible(), spacing: Gap.one), count: 5)
     private func tile(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View { Button(action: action) { Tile(title: title, symbol: symbol) } }
 
     private var tools: some View {
-        LazyVGrid(columns: Self.tiles, spacing: 6) {
+        LazyVGrid(columns: Self.tiles, spacing: Gap.one) {
             Button { model.panel = .add } label: { Tile(title: "Add", symbol: "plus", color: .coral) }.accessibilityIdentifier("Add layer")
             ForEach(Panel.allCases.filter { $0 != .tools && $0 != .add && $0.fits(model.layer) }) { p in
                 Button { model.panel = p } label: { Tile(title: p.rawValue, symbol: p.symbol) }.accessibilityIdentifier("tile-\(p.rawValue)")
@@ -234,7 +234,7 @@ struct PanelView: View {
     }
 
     private var blurToggle: some View {
-        Toggle("Motion blur", isOn: Binding(get: { model.layer?.motionBlur ?? false }, set: { v in model.editLayer { $0.motionBlur = v } })).font(.footnote).tint(.coral)
+        Toggle("Motion blur", isOn: Binding(get: { model.layer?.motionBlur ?? false }, set: { v in model.editLayer { $0.motionBlur = v } })).font(.note).tint(.coral)
     }
 
     private var effects: some View {
@@ -242,8 +242,8 @@ struct PanelView: View {
             HStack { EffectMenu(model: model); if model.layer?.chain == nil { Text("Wired in the node view").font(.micro).foregroundStyle(Color.muted) } }
             if let l = model.layer {
                 let ordered = l.chain?.compactMap { id in l.effects.first { $0.id == id } } ?? l.effects
-                ForEach(ordered) { e in EffectControls(model: model, effect: e).padding(10).surface(radius: 12) }
-                if l.effects.isEmpty { Text("No effects yet.").font(.system(size: 12)).foregroundStyle(Color.muted) }
+                ForEach(ordered) { e in EffectControls(model: model, effect: e).padding(Gap.one).surface(radius: Round.card) }
+                if l.effects.isEmpty { Text("No effects yet.").font(.note).foregroundStyle(Color.muted) }
             }
         }
     }
@@ -290,8 +290,8 @@ struct PanelView: View {
                 Flow { ForEach(ShapeKind.allCases, id: \.self) { s in Button(s.rawValue.capitalized) { model.editLayer { $0.shape = s } }.buttonStyle(Chip(on: l.shape == s)) } }
             }
             HStack {
-                Text("Size").font(.footnote)
-                Slider(value: Binding(get: { model.layer?.size ?? 100 }, set: { v in model.editLayer("size") { $0.size = v } }), in: 10...600).accessibilityLabel("Size")
+                Text("Size").font(.note)
+                Fader(value: Binding(get: { model.layer?.size ?? 100 }, set: { v in model.editLayer("size") { $0.size = v } }), range: 10...600, label: "Size")
                 ColorPicker("Color", selection: Binding(get: { Color(model.layer?.color ?? RGBA(r: 1, g: 1, b: 1, a: 1)) }, set: { v in model.editLayer("color") { $0.color = v.rgba } })).labelsHidden()
             }
         }
@@ -362,16 +362,21 @@ struct PanelView: View {
 struct Tile: View {
     var title: String
     var symbol: String
-    var color = Color.white
+    var color = Color.paper
     var on = false
     var named = true
+    var slide: Namespace.ID?   // set in the tool bar, where one highlight moves between bare tools
     var body: some View {
-        VStack(spacing: 5) {
-            Image(systemName: symbol).font(.system(size: 18)).frame(height: 21)
+        VStack(spacing: Gap.half) {
+            Image(systemName: symbol).font(.icon(18)).frame(height: 21)
             if named { Text(title).font(.tiny).lineLimit(1).minimumScaleFactor(0.75) }
         }
-        .foregroundStyle(on ? Color.coral : color).padding(.horizontal, 3)
-        .frame(maxWidth: .infinity, minHeight: named ? 56 : 44).surface(on ? .pressed : .raised, line: on ? .coral.opacity(0.6) : .line)
+        .foregroundStyle(on ? Color.coral : color).padding(.horizontal, Gap.half)
+        .frame(maxWidth: .infinity, minHeight: named ? 56 : 44)
+        .background {
+            if slide == nil { Color.clear.surface() }
+            else if on, let slide { Color.clear.surface(.pressed).matchedGeometryEffect(id: "tool", in: slide) }
+        }
         .contentShape(Rectangle())
     }
 }

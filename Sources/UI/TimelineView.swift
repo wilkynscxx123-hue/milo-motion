@@ -27,11 +27,11 @@ struct EditorTimeline: View {
                 VStack(spacing: 0) {
                     ruler(centre).frame(height: 24)
                     ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: 4) {
+                        VStack(spacing: Gap.half) {
                             ForEach(rows, id: \.first?.id) { row in rowView(row, centre, geo.size.width) }
-                        }.padding(.vertical, 4)
+                        }.padding(.vertical, Gap.half)
                     }
-                    .overlay { if model.project.layers.isEmpty { Text("Tap Add to bring in a clip, text or shape").font(.system(size: 12)).foregroundStyle(Color.muted) } }
+                    .overlay { if model.project.layers.isEmpty { Text("Tap Add to bring in a clip, text or shape").font(.note).foregroundStyle(Color.muted) } }
                 }
                 Rectangle().fill(Color.coral).frame(width: 1.5).offset(x: centre - 0.75).allowsHitTesting(false)
                 Path { p in p.move(to: CGPoint(x: centre - 5, y: 0)); p.addLine(to: CGPoint(x: centre + 5, y: 0)); p.addLine(to: CGPoint(x: centre, y: 9)); p.closeSubpath() }.fill(Color.coral).allowsHitTesting(false)
@@ -75,7 +75,7 @@ struct EditorTimeline: View {
                 let x = centre + (t - model.time) * zoom
                 if x > size.width { break }
                 ctx.fill(Path(CGRect(x: x, y: 13, width: 1, height: 11)), with: .color(.faint))
-                ctx.draw(Text(step < 1 ? String(format: "%gs", (t * 100).rounded() / 100) : "\(Int(t))s").font(.system(size: 10).monospacedDigit()).foregroundStyle(Color.faint), at: CGPoint(x: x + 4, y: 11), anchor: .leading)
+                ctx.draw(Text(step < 1 ? String(format: "%gs", (t * 100).rounded() / 100) : "\(Int(t))s").font(.micro).foregroundStyle(Color.muted), at: CGPoint(x: x + 4, y: 11), anchor: .leading)
                 t += step
             }
             for b in model.project.beats {
@@ -111,7 +111,7 @@ struct EditorTimeline: View {
                 Image(systemName: l.hidden ? "eye.slash" : "eye").foregroundStyle(l.hidden ? Color.coral : .muted).frame(width: 15)
                 Image(systemName: l.locked ? "lock.fill" : "lock.open").foregroundStyle(l.locked ? Color.coral : .muted).frame(width: 14)
                 Image(systemName: l.parent != nil ? "link" : l.group != nil ? "arrow.turn.down.right" : l.kind.symbol).foregroundStyle(l.parent != nil ? Color.coral : .muted).frame(width: 14)
-            }.font(.system(size: 9.5)).frame(width: 44, height: rowHeight).contentShape(Rectangle())
+            }.font(.icon(10)).frame(width: 44, height: rowHeight).contentShape(Rectangle())
         }
         .overlay(alignment: .trailing) { Color.line.frame(width: 1) }
         .accessibilityLabel("Options for \(l.name)")
@@ -130,17 +130,17 @@ private struct ClipView: View {
 
     var body: some View {
         let width = max(layer.duration * zoom, 6)
-        RoundedRectangle(cornerRadius: 8).fill(Color.raised)
-            .overlay { RoundedRectangle(cornerRadius: 8).fill(layer.kind.tint.opacity(selected ? 0.42 : 0.24)) }
+        RoundedRectangle(cornerRadius: Round.clip).fill(Color.raised)
+            .overlay { RoundedRectangle(cornerRadius: Round.clip).fill(layer.kind.tint.opacity(selected ? 0.55 : 0.34)) }
             .overlay(alignment: .leading) { layer.kind.tint.frame(width: 4) }
             .overlay(alignment: .leading) {
-                Label(width < 56 ? "" : layer.name, systemImage: layer.kind.symbol).font(.system(size: 11, weight: .semibold)).lineLimit(1)
-                    .foregroundStyle(.white).padding(.leading, selected ? 20 : 10)
+                Label(width < 56 ? "" : layer.name, systemImage: layer.kind.symbol).font(.clip).lineLimit(1)
+                    .foregroundStyle(Color.paper).padding(.leading, selected ? Gap.two + Gap.half : Gap.one + Gap.half)
             }
             .overlay(alignment: .bottomLeading) { keys }
-            .clipShape(RoundedRectangle(cornerRadius: 8))
+            .clipShape(RoundedRectangle(cornerRadius: Round.clip))
             .opacity(layer.hidden ? 0.45 : 1)
-            .overlay { if selected { RoundedRectangle(cornerRadius: 8).strokeBorder(.white, lineWidth: 2) } }
+            .overlay { if selected { RoundedRectangle(cornerRadius: Round.clip).strokeBorder(Color.paper, lineWidth: 2) } }
             .overlay(alignment: .leading) { if selected, !layer.locked { handle(true) } }
             .overlay(alignment: .trailing) { if selected, !layer.locked { handle(false) } }
             .frame(width: width, height: height)
@@ -167,13 +167,13 @@ private struct ClipView: View {
     private var keys: some View {
         ZStack(alignment: .bottomLeading) {
             ForEach(layer.keyTimes.filter { $0 >= 0 && $0 <= layer.duration }, id: \.self) { t in
-                Rectangle().fill(.white).frame(width: 5, height: 5).rotationEffect(.degrees(45)).offset(x: t * zoom - 2.5, y: -3)
+                Rectangle().fill(Color.paper).frame(width: 5, height: 5).rotationEffect(.degrees(45)).offset(x: t * zoom - 2.5, y: -3)
             }
         }.allowsHitTesting(false)
     }
 
     private func handle(_ leading: Bool) -> some View {
-        Capsule().fill(Color.ink).frame(width: 2.5, height: height * 0.42).frame(width: 14, height: height).background(.white, in: UnevenRoundedRectangle(topLeadingRadius: leading ? 8 : 3, bottomLeadingRadius: leading ? 8 : 3, bottomTrailingRadius: leading ? 3 : 8, topTrailingRadius: leading ? 3 : 8)).contentShape(Rectangle())
+        Capsule().fill(Color.ink).frame(width: 2.5, height: height * 0.42).frame(width: 14, height: height).background(Color.paper, in: UnevenRoundedRectangle(topLeadingRadius: leading ? Round.clip : 1, bottomLeadingRadius: leading ? Round.clip : 1, bottomTrailingRadius: leading ? 1 : Round.clip, topTrailingRadius: leading ? 1 : Round.clip)).contentShape(Rectangle())
             .highPriorityGesture(drag { p, from, d in
                 let t = (leading ? from.start : from.end) + d
                 let s = model.snapping ? model.project.snap(t, within: 9 / zoom, ignoring: layer.id, playhead: model.time) : t

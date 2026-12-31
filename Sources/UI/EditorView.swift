@@ -5,11 +5,14 @@ import SwiftUI
 struct EditorView: View {
     @State var model: EditorModel
     var drive: DriveSync
+    var stage: Namespace.ID
+    var from: String   // the home picture this grew out of
     var close: () -> Void
     @State private var sheet: Sheet?
     @State private var dock = Dock.inspector
     @State private var open = false          // tool panel over the timeline in tool-bar workspaces
     @State private var fit = 0
+    @Namespace private var tool
     @Environment(\.scenePhase) private var phase
 
     enum Sheet: String, Identifiable { case layout, export, project; var id: String { rawValue } }
@@ -21,28 +24,28 @@ struct EditorView: View {
     var body: some View {
         GeometryReader { geo in
             VStack(spacing: 0) {
-                top
+                top.arrive(1)
                 if geo.size.width > geo.size.height {
                     HStack(spacing: 0) {
-                        VStack(spacing: 0) { Preview(model: model); transport; timeline }
-                        VStack(spacing: 0) { side; if !work.inspector { tools } }.frame(width: min(max(geo.size.width * 0.4, 320), 460))
+                        VStack(spacing: 0) { picture; transport.arrive(2); timeline.arrive(3) }
+                        VStack(spacing: 0) { side.arrive(3); if !work.inspector { tools.arrive(4) } }.frame(width: min(max(geo.size.width * 0.4, 320), 460))
                     }
                 } else {
-                    Preview(model: model)
-                    transport
-                    if work.quickBar { quickBar }
+                    picture
+                    transport.arrive(2)
+                    if work.quickBar { quickBar.arrive(3) }
                     if open && !work.inspector {
                         panel.frame(height: geo.size.height * 0.34)
                     } else {
-                        timeline.frame(height: geo.size.height * (docks.isEmpty ? 0.3 : 0.18))
-                        if !docks.isEmpty { dockView.frame(height: geo.size.height * 0.3) }
+                        timeline.frame(height: geo.size.height * (docks.isEmpty ? 0.34 : 0.18)).arrive(3)   // as tall as the panel, so the picture never jumps
+                        if !docks.isEmpty { dockView.frame(height: geo.size.height * 0.3).arrive(4) }
                     }
-                    if !work.inspector { tools }
+                    if !work.inspector { tools.arrive(4) }
                 }
             }
         }
         .background(Color.ink.ignoresSafeArea())
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.paper)
         .overlay(alignment: .top) { notice }
         .sheet(item: $sheet) { s in
             Group {
@@ -58,27 +61,29 @@ struct EditorView: View {
         .onChange(of: phase) { _, p in if p != .active { model.pause(); model.saveNow() } }
     }
 
+    private var picture: some View { Preview(model: model).matchedGeometryEffect(id: from, in: stage) }
+
     private var top: some View {
         HStack(spacing: 0) {
             Button { model.close(); close() } label: {
-                HStack(spacing: 5) { Image(systemName: "chevron.left").font(.system(size: 16, weight: .medium)); Text(model.project.name).font(.system(size: 15, weight: .semibold)).lineLimit(1) }.frame(minHeight: 44).contentShape(Rectangle())
-            }.accessibilityLabel("Close project").accessibilityIdentifier("Close project")
+                HStack(spacing: Gap.half) { Image(systemName: "chevron.left").font(.icon(16)); Text(model.project.name).font(.strong).lineLimit(1) }.frame(minHeight: 44).contentShape(Rectangle())
+            }.buttonStyle(Press()).accessibilityLabel("Close project").accessibilityIdentifier("Close project")
             Spacer(minLength: 8)
             IconButton(symbol: "arrow.uturn.backward", label: "Undo", width: 38) { model.undo() }.disabled(model.undoStack.isEmpty).opacity(model.undoStack.isEmpty ? 0.35 : 1)
             IconButton(symbol: "arrow.uturn.forward", label: "Redo", width: 38) { model.redo() }.disabled(model.redoStack.isEmpty).opacity(model.redoStack.isEmpty ? 0.35 : 1)
             IconButton(symbol: "rectangle.3.group", label: "Workspace", width: 38) { sheet = .layout }
             IconButton(symbol: "slider.horizontal.3", label: "Project settings", width: 38) { sheet = .project }
             Button { model.pause(); sheet = .export } label: {
-                Text("Export").font(.section).foregroundStyle(.white).padding(.horizontal, 14).frame(height: 30).background(Color.coral, in: Capsule()).frame(minHeight: 44).contentShape(Rectangle())
-            }.padding(.leading, 6).accessibilityIdentifier("Export")
-        }.padding(.horizontal, 12).frame(height: 48)
+                Text("Export").font(.section).foregroundStyle(Color.ink).padding(.horizontal, Gap.two).frame(height: 32).background(Color.coral, in: RoundedRectangle(cornerRadius: Round.control)).frame(minHeight: 44).contentShape(Rectangle())
+            }.padding(.leading, Gap.one).buttonStyle(Press()).accessibilityIdentifier("Export")
+        }.padding(.horizontal, Gap.two).frame(height: 48)
     }
 
     private var transport: some View {
         let l = model.layer, canKey = l.map { Panel.move.fits($0) || model.param != .prop(.x) } ?? false
         let onKey = l?[model.param]?.keyIndex(at: model.local, tolerance: model.tolerance) != nil
         return HStack(spacing: 0) {
-            Text(clock(model.time, model.project.fps)).font(.system(size: 13, weight: .medium).monospacedDigit()).lineLimit(1).frame(minWidth: 56, alignment: .leading).accessibilityIdentifier("time")
+            Text(clock(model.time, model.project.fps)).font(.label).lineLimit(1).frame(minWidth: 56, alignment: .leading).accessibilityIdentifier("time")
             Spacer(minLength: 0)
             IconButton(symbol: "backward.end", label: "Go to start") { model.scrub(0) }
             IconButton(symbol: "backward.frame", label: "Back one frame") { model.step(-1) }
@@ -89,14 +94,14 @@ struct EditorView: View {
             IconButton(symbol: "mappin.and.ellipse", label: "Beat marker", width: 32) { model.toggleBeat() }
             IconButton(symbol: "scissors", label: "Split at playhead", width: 32) { model.split() }.disabled(l == nil).opacity(l == nil ? 0.35 : 1)
             IconButton(symbol: "arrow.left.and.right.square", label: "Fit timeline", width: 32) { fit += 1 }
-        }.padding(.horizontal, 10).frame(height: 44).background(Color.panel).hairline(.top)
+        }.padding(.horizontal, Gap.one).frame(height: 44).background(Color.panel).hairline(.top)
     }
 
     private var timeline: some View { EditorTimeline(model: model, style: work.timeline, fit: fit) }
 
     private var panel: some View {
         VStack(spacing: 0) {
-            HStack { Text(model.panel.rawValue).font(.section); Spacer(); IconButton(symbol: "chevron.down", label: "Close panel") { open = false } }.padding(.horizontal, 12).background(Color.panel)
+            HStack { Text(model.panel.rawValue).font(.section); Spacer(); IconButton(symbol: "chevron.down", label: "Close panel") { open = false } }.padding(.horizontal, Gap.two).background(Color.panel)
             PanelView(model: model)
         }
     }
@@ -107,13 +112,13 @@ struct EditorView: View {
         let shown = docks.contains(dock) ? dock : docks[0]
         return VStack(spacing: 0) {
             if docks.count > 1 {
-                HStack { ForEach(docks, id: \.self) { d in Button(d.rawValue) { dock = d }.buttonStyle(Chip(on: d == shown)) }; Spacer() }.padding(8).background(Color.panel)
+                HStack { Tabs(items: docks, selection: Binding(get: { shown }, set: { dock = $0 })) { $0.rawValue }; Spacer() }.padding(.horizontal, Gap.two).background(Color.panel).hairline(.bottom)
             }
             switch shown {
             case .inspector:
                 VStack(spacing: 0) {
                     if model.layer != nil, model.panel != .tools {
-                        HStack { IconButton(symbol: "square.grid.2x2", label: "All tools") { model.panel = .tools }; Text(model.panel.rawValue).font(.section); Spacer(); if model.panel != .add { Button { model.panel = .add } label: { Label("Add", systemImage: "plus") }.buttonStyle(Chip(height: 30)).accessibilityLabel("Add layer").accessibilityIdentifier("Add layer") } }.padding(.horizontal, 10).background(Color.panel)
+                        HStack { IconButton(symbol: "square.grid.2x2", label: "All tools") { model.panel = .tools }; Text(model.panel.rawValue).font(.section); Spacer(); if model.panel != .add { Button { model.panel = .add } label: { Label("Add", systemImage: "plus") }.buttonStyle(Chip(height: 30)).accessibilityLabel("Add layer").accessibilityIdentifier("Add layer") } }.padding(.horizontal, Gap.one).background(Color.panel)
                     }
                     PanelView(model: model)
                 }
@@ -126,25 +131,25 @@ struct EditorView: View {
     /// Add stays put on the left; the tools for the selected layer scroll beside it.
     private var tools: some View {
         let named = work.tools
-        return HStack(spacing: 6) {
-            Button { choose(.add) } label: { Tile(title: "Add", symbol: "plus", color: .coral, on: open && model.panel == .add, named: named).frame(width: 60) }.accessibilityLabel("Add").accessibilityIdentifier("tool-Add")
+        return HStack(spacing: Gap.one) {
+            Button { choose(.add) } label: { Tile(title: "Add", symbol: "plus", color: .coral, on: open && model.panel == .add, named: named, slide: tool).frame(width: 60) }.buttonStyle(Press()).accessibilityLabel("Add").accessibilityIdentifier("tool-Add")
             ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) {
+                HStack(spacing: Gap.one) {
                     ForEach(Panel.allCases.filter { $0 != .tools && $0 != .add && $0.fits(model.layer) }) { p in
-                        Button { choose(p) } label: { Tile(title: p.rawValue, symbol: p.symbol, on: open && model.panel == p, named: named).frame(width: 60) }.accessibilityLabel(p.rawValue).accessibilityIdentifier("tool-\(p.rawValue)")
+                        Button { choose(p) } label: { Tile(title: p.rawValue, symbol: p.symbol, on: open && model.panel == p, named: named, slide: tool).frame(width: 60) }.buttonStyle(Press()).accessibilityLabel(p.rawValue).accessibilityIdentifier("tool-\(p.rawValue)")
                     }
                     if model.layer != nil {
                         action("Split", "square.split.2x1") { model.split() }
                         action("Duplicate", "plus.square.on.square") { model.duplicate() }
                         action("Delete", "trash", .danger) { model.delete() }
                     }
-                }.padding(.trailing, 10)
+                }.padding(.trailing, Gap.one)
             }
-        }.padding(.leading, 10).padding(.vertical, 8).background(Color.panel.ignoresSafeArea(edges: .bottom)).hairline(.top)
+        }.padding(.leading, Gap.one).padding(.vertical, Gap.one).background(Color.panel.ignoresSafeArea(edges: .bottom)).hairline(.top).motion(Motion.slide, value: open ? model.panel : nil)
     }
     private func choose(_ p: Panel) { open = !(open && model.panel == p); model.panel = p }
-    private func action(_ title: String, _ symbol: String, _ color: Color = .white, _ run: @escaping () -> Void) -> some View {
-        Button(action: run) { Tile(title: title, symbol: symbol, color: color, named: work.tools).frame(width: 60) }.accessibilityLabel(title).accessibilityIdentifier("tool-\(title)")
+    private func action(_ title: String, _ symbol: String, _ color: Color = .paper, _ run: @escaping () -> Void) -> some View {
+        Button(action: run) { Tile(title: title, symbol: symbol, color: color, named: work.tools, slide: tool).frame(width: 60) }.buttonStyle(Press()).accessibilityLabel(title).accessibilityIdentifier("tool-\(title)")
     }
 
     private var quickBar: some View {
@@ -154,14 +159,14 @@ struct EditorView: View {
                 Button { Task { await model.findBeats() } } label: { Label("Beats", systemImage: "metronome") }.buttonStyle(Chip())
                 Button { model.cutToBeats() } label: { Label("Cut to beats", systemImage: "scissors") }.buttonStyle(Chip()).disabled(model.layer == nil)
                 ForEach(Presets.builtIn + Presets.shared.looks) { k in Button(k.name) { model.editLayer { $0.apply(k) } }.buttonStyle(Chip()).disabled(model.layer?.isVisual != true) }
-            }.padding(.horizontal, 10).padding(.vertical, 6)
+            }.padding(.horizontal, Gap.one).padding(.vertical, Gap.one)
         }.background(Color.panel)
     }
 
     @ViewBuilder private var notice: some View {
         if let text = model.busy ?? model.message {
-            HStack { if model.busy != nil { ProgressView().tint(.coral) }; Text(text).font(.system(size: 13, weight: .medium)) }
-                .foregroundStyle(.white).padding(12).surface(.pressed, radius: 12, line: .lineStrong).shadow(color: .black.opacity(0.5), radius: 16, y: 8).padding(.top, 52).padding(.horizontal, 20)
+            HStack { if model.busy != nil { ProgressView().tint(.coral) }; Text(text).font(.label) }
+                .foregroundStyle(Color.paper).padding(Gap.two).surface(.pressed, radius: Round.card, line: .lineStrong).padding(.top, Gap.four + Gap.three).arrive().padding(.horizontal, Gap.three)
                 .onTapGesture { model.message = nil }
                 .task(id: text) { guard model.busy == nil else { return }; try? await Task.sleep(for: .seconds(4)); if !Task.isCancelled, model.message == text { model.message = nil } }
                 .accessibilityIdentifier("notice")
@@ -206,9 +211,9 @@ struct Preview: View {
                 zoom = min(max(zoomFrom! * v.magnification, 0.3), 8)
             }.onEnded { _ in zoomFrom = nil })
             .overlay(alignment: .topTrailing) {
-                if zoom != 1 || pan != .zero { Button { zoom = 1; pan = .zero } label: { Label("Reset view", systemImage: "arrow.down.right.and.arrow.up.left") }.buttonStyle(Chip()).padding(8) }
+                if zoom != 1 || pan != .zero { Button { zoom = 1; pan = .zero } label: { Label("Reset view", systemImage: "arrow.down.right.and.arrow.up.left") }.buttonStyle(Chip()).padding(Gap.one) }
             }
-            .overlay(alignment: .topLeading) { if model.loading { ProgressView().padding(10) } }
+            .overlay(alignment: .topLeading) { if model.loading { ProgressView().padding(Gap.one) } }
         }
         .clipped()
         .frame(minHeight: 120)

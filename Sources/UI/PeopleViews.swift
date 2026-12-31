@@ -21,7 +21,7 @@ struct PersonView: View {
         Group {
             if let p = mine ? community.me : person {
                 PostsView(community: community, list: list, empty: p.blocked ? ("You blocked @\(p.handle)", "Unblock them to see their posts.") : ("No posts yet", mine ? "What you share shows up here." : "Check back later."), also: load, open: open) { header(p) }
-            } else if looked { ContentUnavailableView("Can't show this profile", systemImage: "person.slash", description: Text("The account may be gone, or you can't see it.")) }
+            } else if looked { Blank("Can't show this profile", symbol: "person.slash", hint: "The account may be gone, or you can't see it.") }
             else { ProgressView() }
         }
         .screen(mine ? "Your profile" : "Profile")
@@ -40,28 +40,28 @@ struct PersonView: View {
     private func change(_ f: @escaping () async -> Void) { busy = true; Task { await f(); busy = false } }
 
     private func header(_ p: Person) -> some View {
-        VStack(alignment: .leading, spacing: 12) {
-            HStack(spacing: 14) {
+        VStack(alignment: .leading, spacing: Gap.two) {
+            HStack(spacing: Gap.two) {
                 Avatar(name: p.name, handle: p.handle, size: 64)
-                VStack(alignment: .leading, spacing: 2) {
-                    HStack(spacing: 6) {
-                        Text(p.name).font(.system(size: 18, weight: .bold)).foregroundStyle(.white)
-                        if p.moderator { Image(systemName: "shield.fill").font(.system(size: 12)).foregroundStyle(Color.lilac).accessibilityLabel("Moderator") }
+                VStack(alignment: .leading, spacing: Gap.hair) {
+                    HStack(spacing: Gap.one) {
+                        Text(p.name).font(.title).foregroundStyle(Color.paper)
+                        if p.moderator { Image(systemName: "shield.fill").font(.icon(12)).foregroundStyle(Color.good).accessibilityLabel("Moderator") }
                     }
-                    Text("@\(p.handle)").font(.system(size: 13)).foregroundStyle(Color.muted)
+                    Text("@\(p.handle)").font(.note).foregroundStyle(Color.muted)
                 }
                 Spacer(minLength: 0)
             }
-            if !p.bio.isEmpty { Text(verbatim: p.bio).font(.system(size: 14)).foregroundStyle(Color.soft) }
+            if !p.bio.isEmpty { Text(verbatim: p.bio).font(.text).foregroundStyle(Color.soft) }
             if p.banned { Label("Suspended", systemImage: "exclamationmark.octagon").font(.label).foregroundStyle(Color.danger) }
-            HStack(spacing: 16) { number(p.followers, "followers"); number(p.following, "following") }
+            HStack(spacing: Gap.two) { number(p.followers, "followers"); number(p.following, "following") }
             if mine { Button("Edit profile") { editing = true }.buttonStyle(Chip(height: 40)).accessibilityIdentifier("Edit profile") }
             else if p.blocked { Button("Unblock") { change { if await community.block(id, p.handle, false) { await load(); await list.refresh() } } }.buttonStyle(Chip(on: true, height: 40)) }
             else { Button(p.followed ? "Following" : "Follow") { follow(p) }.buttonStyle(Chip(on: !p.followed, height: 40)).accessibilityIdentifier("Follow") }
-        }.disabled(busy).padding(14).frame(maxWidth: .infinity, alignment: .leading).surface(.panel, radius: 16)
+        }.disabled(busy).padding(.vertical, Gap.two).frame(maxWidth: .infinity, alignment: .leading).hairline(.bottom)
     }
     private func number(_ n: Int, _ what: String) -> some View {
-        HStack(spacing: 4) { Text("\(n)").fontWeight(.bold).foregroundStyle(.white); Text(what).foregroundStyle(Color.muted) }.font(.system(size: 13)).accessibilityElement(children: .combine)
+        HStack(spacing: Gap.half) { Text("\(n)").fontWeight(.bold).foregroundStyle(Color.paper); Text(what).foregroundStyle(Color.muted) }.font(.note).accessibilityElement(children: .combine)
     }
     private func follow(_ p: Person) {
         change {
@@ -122,25 +122,25 @@ struct BlockedView: View {
     @State private var failed = false
     var body: some View {
         ScrollView {
-            VStack(spacing: 8) {
+            VStack(spacing: Gap.one) {
                 if let people {
-                    if people.isEmpty { ContentUnavailableView("Nobody is blocked", systemImage: "hand.raised", description: Text("People you block can't see your posts, and you won't see theirs.")) }
+                    if people.isEmpty { Blank("Nobody is blocked", symbol: "hand.raised", hint: "People you block can't see your posts, and you won't see theirs.") }
                     ForEach(people) { row($0) }
-                } else if failed { Button("Try again") { Task { await load() } }.buttonStyle(Chip(on: true, height: 40)).padding(40) }
-                else { ProgressView().padding(40) }
-            }.padding(16).frame(maxWidth: 640).frame(maxWidth: .infinity)
+                } else if failed { Button("Try again") { Task { await load() } }.buttonStyle(Chip(on: true, height: 40)).padding(Gap.four) }
+                else { ProgressView().padding(Gap.four) }
+            }.padding(Gap.two).frame(maxWidth: 640).frame(maxWidth: .infinity)
         }.screen("Blocked people").task { await load() }
     }
     private func row(_ p: Person) -> some View {
-        HStack(spacing: 10) {
+        HStack(spacing: Gap.one) {
             Avatar(name: p.name, handle: p.handle, size: 38)
             VStack(alignment: .leading) {
-                Text(p.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white)
-                Text("@\(p.handle)").font(.system(size: 12)).foregroundStyle(Color.muted)
+                Text(p.name).font(.strong).foregroundStyle(Color.paper)
+                Text("@\(p.handle)").font(.note).foregroundStyle(Color.muted)
             }
             Spacer()
             Button("Unblock") { Task { if await community.block(p.id, p.handle, false) { people?.removeAll { $0.id == p.id } } } }.buttonStyle(Chip(height: 40))
-        }.padding(12).surface(.panel, radius: 14)
+        }.padding(Gap.two).surface(.panel, radius: Round.card)
     }
     private func load() async {
         failed = false
@@ -160,22 +160,22 @@ struct QueueView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(spacing: 14) {
+            LazyVStack(spacing: Gap.two) {
                 if let cases {
                     let waiting = cases.filter { community.posts[$0.post] != nil }
-                    if waiting.isEmpty { ContentUnavailableView("No reports", systemImage: "checkmark.shield", description: Text("Reported posts wait here until you decide.")) }
+                    if waiting.isEmpty { Blank("No reports", symbol: "checkmark.shield", hint: "Reported posts wait here until you decide.") }
                     ForEach(waiting, id: \.post) { c in if let p = community.posts[c.post] { row(c, p) } }
-                } else if failed { Button("Try again") { Task { await load() } }.buttonStyle(Chip(on: true, height: 40)).padding(40) }
-                else { ProgressView().padding(40) }
-            }.padding(16).frame(maxWidth: 640).frame(maxWidth: .infinity)
+                } else if failed { Button("Try again") { Task { await load() } }.buttonStyle(Chip(on: true, height: 40)).padding(Gap.four) }
+                else { ProgressView().padding(Gap.four) }
+            }.padding(Gap.two).frame(maxWidth: 640).frame(maxWidth: .infinity)
         }
         .screen("Reports").refreshable { await Task { await load() }.value }.task { await load() }
     }
     private func row(_ c: Case, _ p: Post) -> some View {
-        VStack(alignment: .leading, spacing: 8) {
+        VStack(alignment: .leading, spacing: Gap.one) {
             Label(Set(c.why).sorted().joined(separator: ", ") + (c.why.count > 1 ? " (\(c.why.count) reports)" : ""), systemImage: "flag.fill").font(.label).foregroundStyle(Color.sand)
             PostCard(community: community, post: p, open: open)
-            HStack(spacing: 8) {
+            HStack(spacing: Gap.one) {
                 Button("Keep post") { act { if await community.attempt({ try await community.client.close(reportsOn: p.id) }) { cases?.removeAll { $0.post == p.id } } } }.buttonStyle(Chip(height: 44)).accessibilityIdentifier("keep-\(p.id)")
                 Button("Delete post") { act { await community.delete(p) } }.buttonStyle(Chip(on: true, height: 44)).accessibilityIdentifier("remove-\(p.id)")
                 Spacer()

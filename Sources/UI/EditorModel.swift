@@ -10,7 +10,7 @@ enum Panel: String, CaseIterable, Identifiable {
     var symbol: String {
         switch self {
         case .tools: "square.grid.2x2"; case .add: "plus.circle.fill"; case .edit: "scissors"; case .move: "arrow.up.and.down.and.arrow.left.and.right"
-        case .effects: "sparkles"; case .looks: "wand.and.stars"; case .content: "paintbrush"; case .speed: "gauge.with.needle"
+        case .effects: "camera.filters"; case .looks: "swatchpalette"; case .content: "paintbrush"; case .speed: "gauge.with.needle"
         case .sound: "speaker.wave.2"; case .blend: "circle.lefthalf.filled.inverse"; case .link: "link"
         }
     }

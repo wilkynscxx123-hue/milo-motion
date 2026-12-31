@@ -13,7 +13,7 @@ struct CommunityView: View {
                 switch community.stage {
                 case .starting: ProgressView()
                 case .unreachable(let why):
-                    ContentUnavailableView { Label("Can't reach the community", systemImage: "wifi.slash") } description: { Text(why) } actions: {
+                    Blank(title: "Can't reach the community", symbol: "wifi.slash", hint: why) {
                         Button("Try again") { Task { await community.open() } }.buttonStyle(Chip(on: true, height: 44))
                     }
                 case .signedOut: SignInView(community: community)
@@ -45,7 +45,7 @@ extension View {
     }
     func notices(_ community: Community) -> some View { modifier(Notices(community: community)) }
     func dock<Content: View>(@ViewBuilder _ content: () -> Content) -> some View {
-        let inside = content().padding(.horizontal, 16).padding(.vertical, 10).background(Color.ink.ignoresSafeArea(edges: .bottom)).hairline(.top)
+        let inside = content().padding(.horizontal, Gap.two).padding(.vertical, Gap.one).background(Color.ink.ignoresSafeArea(edges: .bottom)).hairline(.top)
         return safeAreaInset(edge: .bottom, spacing: 0) { inside }
     }
 }
@@ -63,9 +63,9 @@ private struct Notices: ViewModifier {
         content.overlay(alignment: .top) {
             if let text = community.notice {
                 Button { community.notice = nil } label: {
-                    Text(text).font(.system(size: 13, weight: .medium)).foregroundStyle(.white).multilineTextAlignment(.leading).padding(14).frame(maxWidth: .infinity, alignment: .leading).surface(.pressed, radius: 14, line: .lineStrong)
+                    Text(text).font(.label).foregroundStyle(Color.paper).multilineTextAlignment(.leading).padding(Gap.two).frame(maxWidth: .infinity, alignment: .leading).surface(.pressed, radius: Round.card, line: .lineStrong)
                 }
-                .buttonStyle(Press()).padding(.horizontal, 16).padding(.top, 52).shadow(color: .black.opacity(0.5), radius: 12, y: 4)
+                .buttonStyle(Press()).padding(.horizontal, Gap.two).padding(.top, Gap.four + Gap.three)
                 .accessibilityIdentifier("notice").accessibilityHint("Dismisses this message")
                 .transition(.move(edge: .top).combined(with: .opacity))
                 .task(id: text) {
@@ -88,20 +88,17 @@ private struct SignInView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text(new ? "Join the community" : "Welcome back").font(.screen).foregroundStyle(.white).accessibilityAddTraits(.isHeader)
-                Text("Share edits, ask questions and follow people whose work you like.").font(.system(size: 14)).foregroundStyle(Color.soft)
-                HStack(spacing: 8) {
-                    Button("New here") { new = true }.buttonStyle(Chip(on: new, height: 40))
-                    Button("I have an account") { new = false }.buttonStyle(Chip(on: !new, height: 40))
-                }.padding(.top, 4)
+            VStack(alignment: .leading, spacing: Gap.two) {
+                Text(new ? "Join the community" : "Welcome back").font(.screen).foregroundStyle(Color.paper).accessibilityAddTraits(.isHeader)
+                Text("Share edits, ask questions and follow people whose work you like.").font(.text).foregroundStyle(Color.soft)
+                Tabs(items: [true, false], selection: $new) { $0 ? "New here" : "I have an account" }
                 TextField("Email", text: $email).keyboardType(.emailAddress).textContentType(.username).textInputAutocapitalization(.never).autocorrectionDisabled().field(height: 48).accessibilityIdentifier("email")
                 SecureField("Password", text: $password).textContentType(.password).onSubmit(go).field(height: 48).accessibilityIdentifier("password")
-                Button(action: go) { if busy { ProgressView().tint(.white) } else { Text(new ? "Create account" : "Sign in") } }
-                    .buttonStyle(BigButton()).disabled(!ready).accessibilityIdentifier("enter")
+                Button(new ? "Create account" : "Sign in", action: go)
+                    .buttonStyle(BigButton(busy: busy)).disabled(!ready).accessibilityIdentifier("enter")
                 Text(new ? "Use at least 8 characters and keep the password somewhere safe. It can't be reset by email yet. Other people never see your email." : "Forgot your password? It can't be reset by email yet.")
-                    .font(.system(size: 12)).foregroundStyle(Color.muted)
-            }.padding(16).frame(maxWidth: 480).frame(maxWidth: .infinity)
+                    .font(.note).foregroundStyle(Color.muted)
+            }.padding(Gap.two).frame(maxWidth: 480).frame(maxWidth: .infinity)
         }.scrollDismissesKeyboard(.interactively)
     }
     private var ready: Bool { !busy && email.contains("@") && password.count >= (new ? 8 : 1) }
@@ -121,26 +118,26 @@ private struct JoinView: View {
 
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 14) {
-                Text("Set up your profile").font(.screen).foregroundStyle(.white).accessibilityAddTraits(.isHeader)
+            VStack(alignment: .leading, spacing: Gap.two) {
+                Text("Set up your profile").font(.screen).foregroundStyle(Color.paper).accessibilityAddTraits(.isHeader)
                 TextField("Username", text: $handle).textInputAutocapitalization(.never).autocorrectionDisabled().field(height: 48).accessibilityIdentifier("handle")
                     .onChange(of: handle) { _, h in handle = String(h.lowercased().replacing(" ", with: "_").filter { $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "_") }.prefix(20)) }
-                Text("3 to 20 letters, numbers or underscores. You can't change it later.").font(.system(size: 12)).foregroundStyle(Color.muted)
+                Text("3 to 20 letters, numbers or underscores. You can't change it later.").font(.note).foregroundStyle(Color.muted)
                 TextField("Name", text: $name).field(height: 48).accessibilityIdentifier("display name")
-                VStack(alignment: .leading, spacing: 6) {
-                    Text("Community rules").font(.section).foregroundStyle(.white)
-                    Text("Be kind. No harassment, hate, threats, nudity or spam.\nOnly post work you have the right to share.\nDon't share anyone's private details.\nModerators can remove posts and suspend accounts.").font(.system(size: 13)).foregroundStyle(Color.soft).lineSpacing(4)
-                }.padding(14).frame(maxWidth: .infinity, alignment: .leading).surface(radius: 14)
+                VStack(alignment: .leading, spacing: Gap.one) {
+                    Text("Community rules").font(.section).foregroundStyle(Color.paper)
+                    Text("Be kind. No harassment, hate, threats, nudity or spam.\nOnly post work you have the right to share.\nDon't share anyone's private details.\nModerators can remove posts and suspend accounts.").font(.note).foregroundStyle(Color.soft).lineSpacing(4)
+                }.padding(Gap.two).frame(maxWidth: .infinity, alignment: .leading).surface(radius: Round.card)
                 Button { agreed.toggle() } label: {
-                    HStack(spacing: 10) {
-                        Image(systemName: agreed ? "checkmark.circle.fill" : "circle").font(.system(size: 20)).foregroundStyle(agreed ? Color.coral : .muted)
-                        Text("I am 13 or older and I agree to the rules").font(.system(size: 14)).foregroundStyle(.white)
+                    HStack(spacing: Gap.one) {
+                        Image(systemName: agreed ? "checkmark.circle.fill" : "circle").font(.icon(20)).foregroundStyle(agreed ? Color.coral : .muted)
+                        Text("I am 13 or older and I agree to the rules").font(.text).foregroundStyle(Color.paper)
                     }.frame(minHeight: 44).contentShape(Rectangle())
                 }.accessibilityIdentifier("agree").accessibilityAddTraits(agreed ? .isSelected : [])
-                Button(action: join) { if busy { ProgressView().tint(.white) } else { Text("Join") } }
-                    .buttonStyle(BigButton()).disabled(busy || !agreed || handle.count < 3 || !name.trimmed.fits(40)).accessibilityIdentifier("Join")
+                Button("Join", action: join)
+                    .buttonStyle(BigButton(busy: busy)).disabled(busy || !agreed || handle.count < 3 || !name.trimmed.fits(40)).accessibilityIdentifier("Join")
                 Button("Sign out") { Task { await community.signOut() } }.font(.label).foregroundStyle(Color.muted).frame(maxWidth: .infinity, minHeight: 44)
-            }.padding(16).frame(maxWidth: 480).frame(maxWidth: .infinity)
+            }.padding(Gap.two).frame(maxWidth: 480).frame(maxWidth: .infinity)
         }.scrollDismissesKeyboard(.interactively)
     }
     private func join() { busy = true; Task { await community.join(handle: handle, name: name.trimmed); busy = false } }
@@ -162,18 +159,16 @@ private struct FeedView: View {
     }
 
     var body: some View {
-        PostsView(community: community, list: onlyFollowing ? following : everyone,
-                  empty: onlyFollowing ? ("No posts here yet", "Follow people from their profile and their posts show up here.") : ("Nothing posted yet", "Be the first to share something."), open: open) {
-            HStack(spacing: 8) {
-                Button("Everyone") { onlyFollowing = false }.buttonStyle(Chip(on: !onlyFollowing, height: 36))
-                Button("Following") { onlyFollowing = true; Task { await following.refresh() } }.buttonStyle(Chip(on: onlyFollowing, height: 36))
-                Spacer()
-            }
+        VStack(spacing: 0) {
+            HStack { Tabs(items: [false, true], selection: $onlyFollowing) { $0 ? "Following" : "Everyone" }; Spacer() }.padding(.horizontal, Gap.two).hairline(.bottom)
+            PostsView(community: community, list: onlyFollowing ? following : everyone,
+                      empty: onlyFollowing ? ("No posts here yet", "Follow people from their profile and their posts show up here.") : ("Nothing posted yet", "Be the first to share something."), open: open) { EmptyView() }
+                .id(onlyFollowing)
         }
-        .id(onlyFollowing)
+        .onChange(of: onlyFollowing) { _, on in if on { Task { await following.refresh() } } }
         .dock {
-            if community.canWrite { Button { writing = true } label: { Label("New post", systemImage: "square.and.pencil") }.buttonStyle(BigButton()).accessibilityIdentifier("New post") }
-            else { Text("Your account is suspended. You can read, but not post.").font(.system(size: 13)).foregroundStyle(Color.danger).frame(maxWidth: .infinity) }
+            if community.canWrite { Button { writing = true } label: { Text("New post") }.buttonStyle(BigButton()).accessibilityIdentifier("New post") }
+            else { Text("Your account is suspended. You can read, but not post.").font(.note).foregroundStyle(Color.danger).frame(maxWidth: .infinity) }
         }
         .toolbar {
             ToolbarItemGroup(placement: .primaryAction) {
@@ -196,19 +191,19 @@ struct PostsView<Header: View>: View {
     var body: some View {
         let posts = list.posts
         ScrollView {
-            LazyVStack(spacing: 10) {
+            LazyVStack(spacing: 0) {
                 header
-                ForEach(posts) { p in
-                    PostCard(community: community, post: p, open: open).onAppear { if p.id == posts.last?.id { Task { await list.next() } } }
+                ForEach(Array(posts.enumerated()), id: \.element.id) { i, p in
+                    PostCard(community: community, post: p, open: open).arrive(i).onAppear { if p.id == posts.last?.id { Task { await list.next() } } }
                 }
                 if let why = list.problem {
-                    VStack(spacing: 8) {
-                        Text(why).font(.system(size: 13)).foregroundStyle(Color.soft)
+                    VStack(spacing: Gap.one) {
+                        Text(why).font(.note).foregroundStyle(Color.soft)
                         Button("Try again") { Task { if posts.isEmpty { await list.refresh() } else { await list.next() } } }.buttonStyle(Chip(on: true, height: 40))
-                    }.padding(20)
-                } else if list.loading { ProgressView().padding(20) }
-                else if list.loaded, posts.isEmpty { ContentUnavailableView(empty.title, systemImage: "bubble.left.and.bubble.right", description: Text(empty.hint)).padding(.top, 30) }
-            }.padding(.horizontal, 16).padding(.vertical, 10).frame(maxWidth: 640).frame(maxWidth: .infinity)
+                    }.padding(Gap.three)
+                } else if list.loading { ProgressView().padding(Gap.three) }
+                else if list.loaded, posts.isEmpty { Blank(empty.title, symbol: "bubble.left.and.bubble.right", hint: empty.hint) }
+            }.padding(.horizontal, Gap.two).padding(.vertical, Gap.one).frame(maxWidth: 640).frame(maxWidth: .infinity)
         }
         // Its own task: the list changing under the spinner must not cancel the refresh.
         .refreshable { await Task { await also(); await list.refresh() }.value }
@@ -232,7 +227,7 @@ private struct ThreadView: View {
     var body: some View {
         let post = community.posts[id]
         Group {
-            if post == nil, looked { ContentUnavailableView("This post is gone", systemImage: "bubble.left", description: Text("It was deleted, or you can't see this person's posts.")) }
+            if post == nil, looked { Blank("This post is gone", symbol: "bubble.left", hint: "It was deleted, or you can't see this person's posts.") }
             else {
                 PostsView(community: community, list: replies, empty: ("No replies yet", "Say something nice."), also: { await community.fetch(id) }, open: open) {
                     if let up = post?.reply_to { Button { open(.thread(up)) } label: { Label("See the post this replies to", systemImage: "arrow.turn.left.up") }.buttonStyle(Chip(height: 40)).frame(maxWidth: .infinity, alignment: .leading) }
@@ -241,7 +236,7 @@ private struct ThreadView: View {
             }
         }
         .screen("Post")
-        .dock { if community.canWrite, post != nil { Button { writing = true } label: { Label("Reply", systemImage: "arrowshape.turn.up.left") }.buttonStyle(BigButton()).accessibilityIdentifier("write reply") } }
+        .dock { if community.canWrite, post != nil { Button { writing = true } label: { Text("Reply") }.buttonStyle(BigButton()).accessibilityIdentifier("write reply") } }
         .task { await community.fetch(id); looked = true }
         .sheet(isPresented: $writing) { Composer(community: community, replyTo: post) { Task { await community.fetch(id); await replies.refresh() } } }
     }

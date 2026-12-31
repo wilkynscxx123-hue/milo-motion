@@ -1,17 +1,26 @@
+import CoreText
 import SwiftUI
 
-/// Every color, size and surface in the app comes from here.
+// Every color, size, font and shared control comes from here. Movement lives in Motion.swift.
+
+/// Spacing in steps of 8. `hair` only separates two lines of text that belong together.
+enum Gap { static let hair: CGFloat = 2, half: CGFloat = 4, one: CGFloat = 8, two: CGFloat = 16, three: CGFloat = 24, four: CGFloat = 32 }
+
+/// Corners by role, so nested shapes always agree.
+enum Round { static let clip: CGFloat = 4, control: CGFloat = 8, card: CGFloat = 12, sheet: CGFloat = 20 }
+
 extension Color {
     init(hex: UInt32, _ opacity: Double = 1) { self.init(.sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255, opacity: opacity) }
 
-    // Surfaces, darkest first
-    static let ink = Color(hex: 0x090A0D), panel = Color(hex: 0x12141A), raised = Color(hex: 0x1A1D26), pressed = Color(hex: 0x232734)
-    static let line = Color.white.opacity(0.07), lineStrong = Color.white.opacity(0.16)
-    // Text
-    static let soft = Color(hex: 0xA0A8B8), muted = Color(hex: 0x8E95A5), faint = Color(hex: 0x6E7585)
-    // Accents. Labels on coral are always white.
-    static let coral = Color(hex: 0xFF5A36), glow = Color(hex: 0xFF5A36, 0.25), danger = Color(hex: 0xF87171)
-    static let lilac = Color(hex: 0xA855F7), sand = Color(hex: 0xF59E0B)
+    // Surfaces, darkest first. Neutral graphite, so it never tints how a picture looks.
+    static let ink = Color(hex: 0x0D0E0E), panel = Color(hex: 0x151616), raised = Color(hex: 0x1E2020), pressed = Color(hex: 0x2A2D2C)
+    static let line = Color(hex: 0xF2EEE6, 0.09), lineStrong = Color(hex: 0xF2EEE6, 0.2)
+    // Text: warm paper, then quieter
+    static let paper = Color(hex: 0xF2EEE6), soft = Color(hex: 0xB9B5AC), muted = Color(hex: 0x959188), /* never for reading */ faint = Color(hex: 0x7D7A72)
+    /// The one accent: the main action, the active choice, the playhead. Text on it is ink.
+    static let coral = Color(hex: 0xFF5A36)
+    // Meaning, never decoration
+    static let danger = Color(hex: 0xF0837A), sand = Color(hex: 0xD9A441), good = Color(hex: 0x8DB28C)
 
     init(_ c: RGBA) { self.init(red: c.r, green: c.g, blue: c.b, opacity: c.a) }
     var rgba: RGBA {
@@ -28,77 +37,100 @@ extension LayerKind {
         case .shape: "square.on.circle"; case .null: "scope"; case .adjustment: "circle.lefthalf.filled"; case .group: "square.stack.3d.up"
         }
     }
+    /// Mineral pigments of equal weight: easy to tell apart, quiet beside the accent.
     var tint: Color {
         switch self {
-        case .video, .image: Color(hex: 0x3B82F6)
-        case .text: Color(hex: 0xF59E0B)
-        case .shape: Color(hex: 0xA855F7)
-        case .audio: Color(hex: 0x10B981)
-        case .adjustment: Color(hex: 0xEC4899)
-        case .null: Color(hex: 0x94A3B8)
-        case .group: Color(hex: 0x06B6D4)
+        case .video, .image: Color(hex: 0x6E93AD)
+        case .text: Color(hex: 0xC79B4B)
+        case .shape: Color(hex: 0x8DA06A)
+        case .audio: Color(hex: 0x5F9F93)
+        case .adjustment: Color(hex: 0xBD7F7F)
+        case .null: Color(hex: 0x949A9B)
+        case .group: Color(hex: 0xA98A6B)
         }
     }
 }
 
+extension UIFont {
+    /// Archivo at an exact weight (100 to 900) and width (62 to 125), with digits that never jump.
+    static func archivo(_ size: CGFloat, _ weight: CGFloat, width: CGFloat) -> UIFont {
+        let axes: [Int: CGFloat] = [0x77676874: weight, 0x77647468: width]   // "wght", "wdth"
+        return UIFont(descriptor: UIFontDescriptor(fontAttributes: [
+            .name: "Archivo-SemiBold", UIFontDescriptor.AttributeName(rawValue: kCTFontVariationAttribute as String): axes,
+            .featureSettings: [[UIFontDescriptor.FeatureKey.type: kNumberSpacingType, UIFontDescriptor.FeatureKey.selector: kMonospacedNumbersSelector]],
+        ]), size: size)
+    }
+}
+
 extension Font {
-    static let screen = Font.system(size: 24, weight: .bold), sheetTitle = Font.system(size: 16, weight: .semibold)
-    static let section = Font.system(size: 13, weight: .semibold), label = Font.system(size: 12, weight: .medium)
-    static let micro = Font.system(size: 11), tiny = Font.system(size: 11, weight: .medium)
+    private static func archivo(_ size: CGFloat, _ weight: CGFloat, _ width: CGFloat = 100) -> Font { Font(UIFont.archivo(size, weight, width: width)) }
+    // Headings run wide, reading text is normal, dense labels are narrow. That is the whole hierarchy.
+    static let screen = archivo(30, 740, 122), title = archivo(20, 700, 116), sheetTitle = archivo(16, 680, 114), section = archivo(13, 660, 110)
+    static let text = archivo(15, 420), lead = archivo(18, 430), strong = archivo(15, 640), note = archivo(13, 430), label = archivo(13, 560)
+    static let micro = archivo(11, 480), tiny = archivo(11, 580, 94), clip = archivo(11, 640, 84), time = archivo(14, 620, 106)
+    /// SF Symbols, always at one weight.
+    static func icon(_ size: CGFloat) -> Font { .system(size: size, weight: .medium) }
 }
 
 extension View {
-    func surface(_ color: Color = .raised, radius: CGFloat = 10, line: Color = .line) -> some View {
+    func surface(_ color: Color = .raised, radius: CGFloat = Round.control, line: Color = .line) -> some View {
         background(color, in: RoundedRectangle(cornerRadius: radius)).overlay { RoundedRectangle(cornerRadius: radius).strokeBorder(line, lineWidth: 1).allowsHitTesting(false) }
     }
     /// Text boxes outside of forms.
-    func field(height: CGFloat = 40, line: Color = .lineStrong) -> some View { font(.system(size: 14)).padding(.horizontal, 12).padding(.vertical, 8).frame(minHeight: height).surface(radius: 10, line: line) }
+    func field(height: CGFloat = 40) -> some View { modifier(FieldLook(height: height)) }
     /// Forms and lists shown as sheets.
-    func sheetStyle() -> some View { scrollContentBackground(.hidden).background(Color.panel).presentationCornerRadius(20).presentationDragIndicator(.visible).presentationBackground(Color.panel) }
+    func sheetStyle() -> some View { font(.text).foregroundStyle(Color.paper).scrollContentBackground(.hidden).background(Color.panel).presentationCornerRadius(Round.sheet).presentationDragIndicator(.visible).presentationBackground(Color.panel) }
     func hairline(_ edge: VerticalEdge) -> some View { overlay(alignment: edge == .top ? .top : .bottom) { Color.line.frame(height: 1).allowsHitTesting(false) } }
+}
+
+/// The border turns to the accent while typing.
+private struct FieldLook: ViewModifier {
+    var height: CGFloat
+    @FocusState private var typing: Bool
+    func body(content: Content) -> some View {
+        content.font(.text).foregroundStyle(Color.paper).focused($typing).padding(.horizontal, Gap.two).padding(.vertical, Gap.one).frame(minHeight: height)
+            .surface(line: typing ? .coral : .lineStrong).motion(Motion.press, value: typing)
+    }
 }
 
 struct SearchField: View {
     var prompt: String
     @Binding var text: String
-    var height: CGFloat = 42
-    var line = Color.line
+    var height: CGFloat = 44
+    @FocusState private var typing: Bool
     var body: some View {
-        HStack(spacing: 8) {
-            Image(systemName: "magnifyingglass").font(.system(size: 14, weight: .medium)).foregroundStyle(Color.faint)
-            TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Color.faint)).font(.system(size: 14)).autocorrectionDisabled().submitLabel(.search).accessibilityLabel(prompt)
-            if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(Color.faint).frame(width: 32, height: height) }.accessibilityLabel("Clear search") }
-        }.padding(.leading, 14).padding(.trailing, text.isEmpty ? 14 : 4).frame(height: height).surface(radius: height / 2, line: line)
+        HStack(spacing: Gap.one) {
+            Image(systemName: "magnifyingglass").font(.icon(14)).foregroundStyle(typing ? Color.coral : .muted)
+            TextField("", text: $text, prompt: Text(prompt).foregroundStyle(Color.muted)).font(.text).focused($typing).autocorrectionDisabled().submitLabel(.search).accessibilityLabel(prompt)
+            if !text.isEmpty { Button { text = "" } label: { Image(systemName: "xmark").font(.icon(12)).foregroundStyle(Color.soft).frame(width: height, height: height).contentShape(Rectangle()) }.buttonStyle(Press()).accessibilityLabel("Clear search") }
+        }.padding(.leading, Gap.two).padding(.trailing, text.isEmpty ? Gap.two : 0).frame(height: height).surface(line: typing ? .coral : .line).motion(Motion.press, value: typing)
     }
 }
 
-/// Cards that dip a little under the finger.
-struct Press: ButtonStyle {
-    func makeBody(configuration: Configuration) -> some View { configuration.label.scaleEffect(configuration.isPressed ? 0.98 : 1).animation(.easeOut(duration: 0.12), value: configuration.isPressed) }
-}
+// MARK: Buttons
 
-/// The one main action on a screen.
+/// The one main action on a screen. While it works, the words give way to a spinner and the size stays put.
 struct BigButton: ButtonStyle {
+    var busy = false
     @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).frame(maxWidth: .infinity).frame(height: 48).background(Color.coral, in: RoundedRectangle(cornerRadius: 14))
-            .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(LinearGradient(colors: [.white.opacity(0.18), .clear], startPoint: .top, endPoint: .center), lineWidth: 1) }
-            .opacity(enabled ? 1 : 0.4)
-            .scaleEffect(configuration.isPressed ? 0.98 : 1).animation(.easeOut(duration: 0.12), value: configuration.isPressed)
+        configuration.label.font(.strong).foregroundStyle(enabled || busy ? Color.ink : .muted).opacity(busy ? 0 : 1)
+            .overlay { if busy { ProgressView().tint(.ink) } }
+            .frame(maxWidth: .infinity).frame(height: 48).background(enabled || busy ? Color.coral : .pressed, in: RoundedRectangle(cornerRadius: Round.control))
+            .pressable(configuration.isPressed).motion(Motion.press, value: enabled).motion(Motion.press, value: busy)
     }
 }
 
+/// A small action, or one of several choices when `on` is used.
 struct Chip: ButtonStyle {
     var on = false
     var height: CGFloat = 32
+    @Environment(\.isEnabled) private var enabled
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 12, weight: on ? .semibold : .medium)).lineLimit(1)
-            .padding(.horizontal, 13).frame(minHeight: height)
-            .background(on ? Color.coral : configuration.isPressed ? .pressed : .raised, in: Capsule())
-            .overlay { Capsule().strokeBorder(on ? Color.clear : .line, lineWidth: 1) }
-            .foregroundStyle(on ? Color.white : .soft)
-            .opacity(on && configuration.isPressed ? 0.75 : 1)
-            .contentShape(Capsule())
+        configuration.label.font(.label).lineLimit(1).padding(.horizontal, Gap.two).frame(minHeight: height)
+            .foregroundStyle(on ? Color.ink : enabled ? .paper : .faint)
+            .surface(on ? .coral : configuration.isPressed ? .pressed : .raised, line: on ? .clear : .line)
+            .contentShape(Rectangle()).pressable(configuration.isPressed).motion(Motion.press, value: on)
     }
 }
 
@@ -108,14 +140,114 @@ struct IconButton: View {
     var on = false
     var width: CGFloat = 40
     var action: () -> Void
+    @Environment(\.isEnabled) private var enabled
     var body: some View {
         Button(action: action) {
-            Image(systemName: symbol).font(.system(size: 17)).frame(width: width, height: 40).contentShape(Rectangle())
+            Image(systemName: symbol).font(.icon(17)).contentTransition(.symbolEffect(.replace)).frame(width: width, height: 40).contentShape(Rectangle())
         }
-        .foregroundStyle(on ? Color.coral : .white)
+        .buttonStyle(Press())
+        .foregroundStyle(!enabled ? Color.faint.opacity(0.6) : on ? Color.coral : .paper)
         .accessibilityLabel(label)
         .accessibilityIdentifier(label)
     }
+}
+
+/// Switches between views. One line slides under the chosen word.
+struct Tabs<T: Hashable>: View {
+    var items: [T]
+    @Binding var selection: T
+    var title: (T) -> String
+    @Namespace private var line
+    var body: some View {
+        HStack(spacing: Gap.three) {
+            ForEach(items, id: \.self) { i in
+                let on = i == selection
+                Button { selection = i } label: {
+                    Text(title(i)).font(.section).foregroundStyle(on ? Color.paper : .muted).lineLimit(1).fixedSize().frame(minHeight: 44)
+                        .overlay(alignment: .bottom) { if on { Color.coral.frame(height: 2).matchedGeometryEffect(id: "line", in: line) } }.contentShape(Rectangle())
+                }.buttonStyle(Press()).accessibilityAddTraits(on ? .isSelected : [])
+            }
+        }.motion(Motion.slide, value: selection)
+    }
+}
+extension Tabs where T == String {
+    init(_ items: [String], _ selection: Binding<String>) { self.init(items: items, selection: selection) { $0 } }
+}
+
+// MARK: Values
+
+/// A slider that fills from zero, so plus and minus read at a glance. Drags are relative: the value never jumps to the finger.
+struct Fader: View {
+    @Binding var value: Double
+    var range: ClosedRange<Double>
+    var label: String
+    var step: Double?
+    @GestureState private var grab: Grab? = nil
+    @Environment(\.isEnabled) private var enabled
+    private struct Grab { var from: Double; var sideways: Bool }
+
+    var body: some View {
+        GeometryReader { geo in
+            let w = max(geo.size.width, 1), x = place(value) * w, zero = range.contains(0) ? place(0) * w : 0
+            ZStack(alignment: .leading) {
+                Color.pressed.frame(height: 4).clipShape(Capsule())
+                Color.coral.opacity(enabled ? 1 : 0.35).frame(width: abs(x - zero), height: 4).offset(x: min(x, zero))
+                if zero > 0, zero < w { Color.muted.frame(width: 1, height: 12).offset(x: zero - 0.5) }
+                RoundedRectangle(cornerRadius: 2).fill(enabled ? Color.paper : .faint).frame(width: 5, height: 20).scaleEffect(y: grab == nil ? 1 : 1.3).offset(x: x - 2.5).motion(Motion.press, value: grab == nil)
+            }
+            .frame(width: w, height: geo.size.height).contentShape(Rectangle())
+            .simultaneousGesture(DragGesture(minimumDistance: 4).updating($grab) { v, g, _ in
+                if g == nil { g = Grab(from: value, sideways: abs(v.translation.width) >= abs(v.translation.height)) }   // up and down stays with the list it sits in
+            }.onChanged { v in
+                guard let grab, grab.sideways else { return }
+                value = Self.moved(grab.from, by: v.translation.width / w, in: range, step: step)
+            })
+        }
+        .frame(height: 40)
+        .accessibilityRepresentation { Slider(value: $value, in: range).accessibilityLabel(label) }
+    }
+    private func place(_ v: Double) -> Double { (min(max(v, range.lowerBound), range.upperBound) - range.lowerBound) / max(range.upperBound - range.lowerBound, 1e-9) }
+    /// `part` is the drag as a share of the slider's length.
+    nonisolated static func moved(_ from: Double, by part: Double, in range: ClosedRange<Double>, step: Double? = nil) -> Double {
+        let start = min(max(from, range.lowerBound), range.upperBound), raw = start + part * (range.upperBound - range.lowerBound)
+        return min(max(step.map { (raw / $0).rounded() * $0 } ?? raw, range.lowerBound), range.upperBound)
+    }
+}
+
+// MARK: Pictures and gaps
+
+/// A project's real layers in miniature: the same colors and timing as its timeline.
+struct Strip: View {
+    var project: Project
+    var body: some View {
+        Canvas { ctx, size in
+            let rows = project.lanes().reversed().prefix(4), k = size.width / max(project.duration, 0.01)
+            for (n, row) in rows.enumerated() {
+                for l in row.compactMap({ project[$0] }) {
+                    ctx.fill(Path(roundedRect: CGRect(x: l.start * k, y: Double(n) * 5, width: max(l.duration * k - 1, 2), height: 3), cornerRadius: 1), with: .color(l.kind.tint))
+                }
+            }
+        }.frame(height: 18).accessibilityHidden(true)
+    }
+}
+
+/// What a screen says when it has nothing to show.
+struct Blank<Action: View>: View {
+    var title: String
+    var symbol: String
+    var hint: String
+    @ViewBuilder var action: Action
+    var body: some View {
+        VStack(alignment: .leading, spacing: Gap.one) {
+            Image(systemName: symbol).font(.icon(22)).foregroundStyle(Color.muted).padding(.bottom, Gap.one)
+            Text(title).font(.title).foregroundStyle(Color.paper)
+            Text(hint).font(.text).foregroundStyle(Color.soft).fixedSize(horizontal: false, vertical: true)
+            action.padding(.top, Gap.one)
+        }.padding(Gap.three).frame(maxWidth: .infinity, alignment: .leading).arrive()
+    }
+}
+extension Blank where Action == EmptyView {
+    init(_ title: String, symbol: String, hint: String) { self.init(title: title, symbol: symbol, hint: hint) { EmptyView() } }
 }
 
 func clock(_ t: Double, _ fps: Int) -> String {

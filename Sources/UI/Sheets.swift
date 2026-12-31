@@ -46,7 +46,7 @@ struct LayoutSheet: View {
 
     private func choice(_ title: String, _ hint: String, _ on: Bool, _ tap: @escaping () -> Void) -> some View {
         Button(action: tap) {
-            HStack { VStack(alignment: .leading, spacing: 2) { Text(title).foregroundStyle(.white); Text(hint).font(.micro).foregroundStyle(Color.muted) }; Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(Color.coral) } }.contentShape(Rectangle())
+            HStack { VStack(alignment: .leading, spacing: Gap.hair) { Text(title).foregroundStyle(Color.paper); Text(hint).font(.micro).foregroundStyle(Color.muted) }; Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(Color.coral) } }.contentShape(Rectangle())
         }.accessibilityIdentifier("layout-\(title)")
     }
 
@@ -110,7 +110,7 @@ struct ExportSheet: View {
                 case .running(let p):
                     Section {
                         ProgressView(value: p).tint(.coral)
-                        Text("\(Int(p * 100))%  \(exporter.remaining ?? "Working out the time left")").monospacedDigit().accessibilityIdentifier("export progress")
+                        Text("\(Int(p * 100))%  \(exporter.remaining ?? "Working out the time left")").accessibilityIdentifier("export progress")
                         Button("Cancel export", role: .destructive) { exporter.cancel() }
                     } footer: { Text("Keep Milo Motion open. If you leave, the export starts again when you return.") }
                 case .done(let url):
@@ -121,7 +121,7 @@ struct ExportSheet: View {
                         }
                         ShareLink(item: url)
                         Button("Export again") { exporter.cancel() }
-                        if let note { Text(note).font(.system(size: 12)).foregroundStyle(Color.muted) }
+                        if let note { Text(note).font(.note).foregroundStyle(Color.muted) }
                     }
                 case .idle, .failed:
                     if case .failed(let why) = exporter.state { Section { Label(why, systemImage: "exclamationmark.triangle").foregroundStyle(Color.coral) } }
@@ -166,11 +166,11 @@ struct DriveSheet: View {
         NavigationStack {
             Form { Group {
                 Section("Built-in storage") {
-                    ProgressView(value: min(Double(library.used) / Double(Library.limit), 1)).tint(library.used > Library.limit * 9 / 10 ? .coral : .lilac)
-                    Text("\(library.used / 1000) of \(Library.limit / 1000) KB used by projects. Projects kept in Drive do not count, and neither do your clips.").font(.system(size: 12)).foregroundStyle(Color.muted)
+                    ProgressView(value: min(Double(library.used) / Double(Library.limit), 1)).tint(library.used > Library.limit * 9 / 10 ? .coral : .paper)
+                    Text("\(library.used / 1000) of \(Library.limit / 1000) KB used by projects. Projects kept in Drive do not count, and neither do your clips.").font(.note).foregroundStyle(Color.muted)
                 }
                 Section("Google Drive") {
-                    Text(status).foregroundStyle(problem ? Color.coral : .white).accessibilityIdentifier("drive status")
+                    Text(status).foregroundStyle(problem ? Color.coral : .paper).accessibilityIdentifier("drive status")
                     if drive.connected {
                         Button("Sync now") { Task { await drive.sync() } }
                         Button("Disconnect", role: .destructive) { drive.disconnect() }
@@ -178,11 +178,11 @@ struct DriveSheet: View {
                         TextField("iOS client ID", text: $drive.clientID).textInputAutocapitalization(.never).autocorrectionDisabled()
                         Button("Connect Google Drive") { Task { await drive.connect() } }.disabled(drive.clientID.isEmpty)
                         DisclosureGroup("How to get a client ID", isExpanded: $help) {
-                            Text("1. Open console.cloud.google.com and make a project.\n2. Turn on the Google Drive API.\n3. Set up the consent screen and add yourself as a test user.\n4. Create credentials: OAuth client ID, type iOS, bundle ID app.milomotion.ios.\n5. Paste the client ID here.").font(.footnote)
+                            Text("1. Open console.cloud.google.com and make a project.\n2. Turn on the Google Drive API.\n3. Set up the consent screen and add yourself as a test user.\n4. Create credentials: OAuth client ID, type iOS, bundle ID app.milomotion.ios.\n5. Paste the client ID here.").font(.note)
                         }
                     }
                 }
-                Section { Text("Milo Motion can only see files it made. Projects and their clips go in a folder called Milo Motion. If a project changed in two places, both versions are kept.").font(.system(size: 12)).foregroundStyle(Color.muted) }
+                Section { Text("Milo Motion can only see files it made. Projects and their clips go in a folder called Milo Motion. If a project changed in two places, both versions are kept.").font(.note).foregroundStyle(Color.muted) }
             }.listRowBackground(Color.raised) }.sheetStyle().navigationTitle("Storage").navigationBarTitleDisplayMode(.inline).tint(.coral)
         }
     }

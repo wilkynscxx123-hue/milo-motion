@@ -18,7 +18,7 @@ struct GraphPanel: View {
     }
 
     var body: some View {
-        VStack(spacing: 8) {
+        VStack(spacing: Gap.one) {
             HStack {
                 Menu(options.first { $0.1 == model.param }?.0 ?? "Choose a value") {
                     ForEach(options, id: \.1) { o in Button(o.0) { model.param = o.1 } }
@@ -29,10 +29,10 @@ struct GraphPanel: View {
                 IconButton(symbol: "square.and.arrow.down", label: "Save curve") { name = ""; naming = true }.disabled(index == nil)
             }
             if let index, let ease = animated?.keys[index].ease {
-                HStack(spacing: 10) {
+                HStack(spacing: Gap.one) {
                     curve(ease, index).frame(maxWidth: .infinity)
                     ScrollView {
-                        VStack(alignment: .leading, spacing: 6) {
+                        VStack(alignment: .leading, spacing: Gap.one) {
                             ForEach(Ease.presets, id: \.0) { p in Button(p.0) { set(p.1, index) }.buttonStyle(Chip(on: ease == p.1)) }
                             ForEach(Presets.shared.curves) { c in
                                 Button(c.name) { set(c.ease, index) }.buttonStyle(Chip(on: ease == c.ease))
@@ -44,10 +44,10 @@ struct GraphPanel: View {
                 }
             } else {
                 Text(model.layer == nil ? "Select a layer to shape its motion." : "Add two keys to a value with the diamond button, then shape the curve between them here.")
-                    .font(.system(size: 12)).foregroundStyle(Color.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .font(.note).foregroundStyle(Color.muted).multilineTextAlignment(.center).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
-        .padding(10)
+        .padding(Gap.one)
         .background(Color.panel)
         .accessibilityIdentifier("graph")
         .alert("Save curve", isPresented: $naming) {
@@ -66,13 +66,13 @@ struct GraphPanel: View {
             let at = { (x: Double, y: Double) in CGPoint(x: x * w, y: h * (0.8 - y * 0.6)) }
             let point = { (p: CGPoint) in (x: min(max(p.x / w, 0), 1), y: min(max((0.8 - p.y / h) / 0.6, -0.33), 1.33)) }
             ZStack {
-                RoundedRectangle(cornerRadius: 10).fill(Color.ink).strokeBorder(Color.line, lineWidth: 1)
-                Path { p in for y in [0.0, 1.0] { p.move(to: at(0, y)); p.addLine(to: at(1, y)) } }.stroke(.white.opacity(0.15))
+                RoundedRectangle(cornerRadius: Round.control).fill(Color.ink).strokeBorder(Color.line, lineWidth: 1)
+                Path { p in for y in [0.0, 1.0] { p.move(to: at(0, y)); p.addLine(to: at(1, y)) } }.stroke(Color.lineStrong)
                 if e.hold {
                     Path { p in p.move(to: at(0, 0)); p.addLine(to: at(1, 0)); p.addLine(to: at(1, 1)) }.stroke(Color.coral, lineWidth: 3)
                 } else {
                     Path { p in p.move(to: at(0, 0)); p.addLine(to: at(e.x1, e.y1)); p.move(to: at(1, 1)); p.addLine(to: at(e.x2, e.y2)) }.stroke(Color.soft.opacity(0.6), lineWidth: 1)
-                    Path { p in p.move(to: at(0, 0)); p.addCurve(to: at(1, 1), control1: at(e.x1, e.y1), control2: at(e.x2, e.y2)) }.stroke(Color.coral, lineWidth: 2.5).shadow(color: .coral.opacity(0.5), radius: 6)
+                    Path { p in p.move(to: at(0, 0)); p.addCurve(to: at(1, 1), control1: at(e.x1, e.y1), control2: at(e.x2, e.y2)) }.stroke(Color.coral, lineWidth: 2.5)
                     knob("Start handle", at(e.x1, e.y1)) { let q = point($0); var n = e; n.x1 = q.x; n.y1 = q.y; set(n, i) }
                     knob("End handle", at(e.x2, e.y2)) { let q = point($0); var n = e; n.x2 = q.x; n.y2 = q.y; set(n, i) }
                 }
@@ -81,7 +81,7 @@ struct GraphPanel: View {
     }
 
     private func knob(_ label: String, _ p: CGPoint, _ move: @escaping (CGPoint) -> Void) -> some View {
-        Circle().fill(.white).frame(width: 14, height: 14).overlay { Circle().strokeBorder(Color.coral, lineWidth: 2.5) }.frame(width: 44, height: 44).contentShape(Circle()).position(p)
+        Circle().fill(Color.paper).frame(width: 14, height: 14).overlay { Circle().strokeBorder(Color.coral, lineWidth: 2.5) }.frame(width: 44, height: 44).contentShape(Circle()).position(p)
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("curve")).onChanged { move($0.location) })
             .accessibilityLabel(label)
     }
@@ -106,13 +106,13 @@ struct NodePanel: View {
                     Spacer()
                     IconButton(symbol: "scope", label: "Center nodes") { pan = .zero; scale = 1 }
                     EffectMenu(model: model)
-                }.padding(.horizontal, 10)
+                }.padding(.horizontal, Gap.one)
                 canvas(layer)
                 if let id = model.node, let e = layer.effects.first(where: { $0.id == id }) {
-                    ScrollView { EffectControls(model: model, effect: e).padding(10) }.frame(maxHeight: 130).background(Color.raised)
+                    ScrollView { EffectControls(model: model, effect: e).padding(Gap.one) }.frame(maxHeight: 130).background(Color.raised)
                 }
             } else {
-                Text("Select a visual layer to wire its effects.").font(.system(size: 12)).foregroundStyle(Color.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
+                Text("Select a visual layer to wire its effects.").font(.note).foregroundStyle(Color.muted).frame(maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .background(Color.panel)
@@ -166,9 +166,9 @@ struct NodePanel: View {
     private func node(_ id: UUID, _ title: String, _ l: Layer, inputs: Int, on: Bool = true) -> some View {
         let isEffect = id != Wire.source && id != Wire.output
         return ZStack {
-            RoundedRectangle(cornerRadius: 10).fill(isEffect ? Color.raised : .pressed)
+            RoundedRectangle(cornerRadius: Round.control).fill(isEffect ? Color.raised : .pressed)
                 .strokeBorder(model.node == id ? Color.coral : .lineStrong, lineWidth: model.node == id ? 2 : 1)
-            Text(title).font(.system(size: 12, weight: .semibold)).opacity(on ? 1 : 0.4)
+            Text(title).font(.section).opacity(on ? 1 : 0.4)
             if id != Wire.output { port(linking == id, "From \(title)") { linking = linking == id ? nil : id }.offset(x: Self.size.width / 2) }
             ForEach(0..<inputs, id: \.self) { n in
                 port(false, "To \(title) \(n + 1)") {

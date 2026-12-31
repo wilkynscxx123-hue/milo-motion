@@ -37,6 +37,11 @@ jobs:
             # everything the others do not run, so a new test is never left out
             ui2) ONLY="-skip-testing:$F/testPanels -skip-testing:$F/testEveryWorkspaceShowsTheSameProject -skip-testing:$F/testCutoutScreen -skip-testing:$F/testExport -skip-testing:$F/testCommunityJoinPostAndReply -skip-testing:$F/testCommunityModerator" ;;
           esac
+          case "${{ matrix.part }}" in ui2|ui4)   # a recording, to see the movement and not only its ends
+            xcrun simctl boot "$ID" || true; xcrun simctl bootstatus "$ID" -b > /dev/null || true
+            mkdir -p out; xcrun simctl io "$ID" recordVideo --codec h264 --force out/screen.mp4 > /dev/null 2>&1 & REC=$! ;;
+          esac
+          trap 'if [ -n "${REC:-}" ]; then kill -INT $REC; for _ in $(seq 20); do kill -0 $REC 2>/dev/null || break; sleep 1; done; kill -9 $REC 2>/dev/null || true; fi' EXIT
           xcodebuild test -project MiloMotion.xcodeproj -scheme "$SCHEME" $ONLY -destination "id=$ID" -derivedDataPath dd -resultBundlePath out.xcresult 2>&1 | tee log.txt | grep -E "error:|Test Case.*(passed|failed|skipped)|FLOW|MEMORY|DETECTOR|skipped|TEST|BUILD"
       - name: Collect
         if: always()

@@ -45,6 +45,9 @@ struct HomeView: View {
     @State private var filing: Project?
     @State private var folderName = ""
     @State private var problem: String?
+    @Namespace private var stage
+    @State private var opened = ""          // the picture that grew into the editor
+    @State private var returning = false    // coming back, everything is already in its place
     @Environment(\.scenePhase) private var phase
 
     private var folders: [String] { Array(Set(library.projects.compactMap(\.folder))).sorted() }
@@ -63,43 +66,46 @@ struct HomeView: View {
     }
 
     var body: some View {
-        if let editor {
-            EditorView(model: editor, drive: drive) {
-                let done = editor.project
-                self.editor = nil
-                Task { await Thumbs.shared.draw(done); await drive.sync() }
-            }.id(editor.project.id)
-        } else { home }
+        ZStack {
+            if let editor {
+                EditorView(model: editor, drive: drive, stage: stage, from: opened) {
+                    let done = editor.project
+                    returning = true
+                    Motion.run { self.editor = nil }
+                    Task { await Thumbs.shared.draw(done); await drive.sync() }
+                }.id(editor.project.id).transition(.opacity).zIndex(1)
+            } else { home.transition(.opacity) }
+        }
     }
 
     private var home: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
+            VStack(alignment: .leading, spacing: Gap.two) {
                 HStack {
-                    Text("Milo Motion").font(.screen).tracking(-0.48).foregroundStyle(.white).accessibilityAddTraits(.isHeader)
+                    Text("Milo Motion").font(.screen).tracking(-0.4).foregroundStyle(Color.paper).accessibilityAddTraits(.isHeader)
                     Spacer()
                     round("bubble.left.and.bubble.right", "Community") { social = true }.accessibilityIdentifier("Community")
                     round(driveSymbol, "Storage and Google Drive") { storage = true }.accessibilityIdentifier("Storage")
                 }
-                if library.unreadable > 0 { Label("\(library.unreadable) project file could not be read. It was left untouched.", systemImage: "exclamationmark.triangle").font(.system(size: 12)).foregroundStyle(Color.danger) }
-                if let last = library.projects.first, search.isEmpty, shelf == .projects { resume(last) }
-                HStack(spacing: 8) {
-                    ForEach(Shelf.allCases, id: \.self) { s in Button(s.rawValue) { shelf = s }.buttonStyle(Chip(on: shelf == s)) }
+                if library.unreadable > 0 { Label("\(library.unreadable) project file could not be read. It was left untouched.", systemImage: "exclamationmark.triangle").font(.note).foregroundStyle(Color.danger) }
+                if let last = library.projects.first, search.isEmpty, shelf == .projects { resume(last).arrive(place(1)) }
+                HStack(spacing: Gap.one) {
+                    Tabs(items: Shelf.allCases, selection: $shelf) { $0.rawValue }
                     Spacer()
                     if shelf == .projects {
                         Menu { Picker("Order", selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.rawValue) } } } label: { Label(order.rawValue, systemImage: "arrow.up.arrow.down") }.buttonStyle(Chip())
                     }
                 }
                 if shelf == .projects { projects } else { saved }
-            }.padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 16)
+            }.padding(.horizontal, Gap.two).padding(.top, Gap.one).padding(.bottom, Gap.two)
         }
         .scrollDismissesKeyboard(.immediately)
         .background(Color.ink.ignoresSafeArea())
         .safeAreaInset(edge: .bottom, spacing: 0) {
-            VStack(spacing: 10) {
-                Button { creating = true } label: { Label("New project", systemImage: "plus") }.buttonStyle(BigButton()).accessibilityIdentifier("New project")
+            VStack(spacing: Gap.one) {
+                Button { creating = true } label: { Text("New project") }.buttonStyle(BigButton()).accessibilityIdentifier("New project")
                 SearchField(prompt: "Search projects", text: $search)
-            }.padding(.horizontal, 16).padding(.top, 10).padding(.bottom, 12).background(Color.ink.ignoresSafeArea(edges: .bottom)).hairline(.top)
+            }.padding(.horizontal, Gap.two).padding(.top, Gap.one).padding(.bottom, Gap.two).background(Color.ink.ignoresSafeArea(edges: .bottom)).hairline(.top)
         }
         .sheet(isPresented: $creating) { NewProjectSheet { p in attempt { try library.create(p); open(p) } }.preferredColorScheme(.dark) }
         .sheet(isPresented: $storage) { DriveSheet(drive: drive, library: library).preferredColorScheme(.dark) }
@@ -122,27 +128,23 @@ struct HomeView: View {
     }
 
     private func round(_ symbol: String, _ label: String, _ action: @escaping () -> Void) -> some View {
-        Button(action: action) { Image(systemName: symbol).font(.system(size: 15)).foregroundStyle(.white).frame(width: 36, height: 36).surface(radius: 18).frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel(label)
+        Button(action: action) { Image(systemName: symbol).font(.icon(15)).foregroundStyle(Color.paper).frame(width: 36, height: 36).surface().frame(width: 44, height: 44).contentShape(Rectangle()) }.accessibilityLabel(label)
     }
 
     // MARK: Projects
 
     private func resume(_ p: Project) -> some View {
-        Button { open(p) } label: {
-            Color.clear.aspectRatio(16 / 9, contentMode: .fit).overlay { picture(p) }
-                .overlay { LinearGradient(stops: [.init(color: .ink.opacity(0.95), location: 0), .init(color: .ink.opacity(0.4), location: 0.55), .init(color: .clear, location: 1)], startPoint: .bottom, endPoint: .top) }
-                .overlay(alignment: .bottom) {
-                    HStack(alignment: .bottom) {
-                        VStack(alignment: .leading, spacing: 3) {
-                            Text("Pick up where you left off").font(.micro).foregroundStyle(Color.soft)
-                            Text(p.name).font(.system(size: 18, weight: .bold)).foregroundStyle(.white).lineLimit(1)
-                        }
-                        Spacer()
-                        Image(systemName: "arrow.right").font(.system(size: 15, weight: .semibold)).foregroundStyle(.white).frame(width: 38, height: 38).background(Color.coral, in: Circle()).shadow(color: .black.opacity(0.45), radius: 8, y: 3)
-                    }.padding(14)
+        Button { open(p, from: "last-\(p.id)") } label: {
+            VStack(alignment: .leading, spacing: Gap.one) {
+                Color.clear.aspectRatio(16 / 9, contentMode: .fit).overlay { framed(p, "last-\(p.id)") }
+                Strip(project: p)
+                HStack(alignment: .firstTextBaseline) {
+                    Text(p.name).font(.title).foregroundStyle(Color.paper).lineLimit(1)
+                    Spacer()
+                    Text(clock(p.duration, p.fps)).font(.time).foregroundStyle(Color.soft)
                 }
-                .clipShape(RoundedRectangle(cornerRadius: 16))
-                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(Color.line, lineWidth: 1) }
+                Text("Pick up where you left off").font(.note).foregroundStyle(Color.muted)
+            }.contentShape(Rectangle())
         }.buttonStyle(Press()).accessibilityLabel("Continue \(p.name)").accessibilityIdentifier("continue")
     }
 
@@ -156,28 +158,28 @@ struct HomeView: View {
             }
         }
         if library.projects.isEmpty {
-            ContentUnavailableView("Make something move", systemImage: "point.topleft.down.to.point.bottomright.curvepath", description: Text("Tap New project to start."))
+            Blank("Make something move", symbol: "film", hint: "Tap New project to start.")
         } else if shown.isEmpty {
-            ContentUnavailableView("Nothing here", systemImage: "folder", description: Text("Try another folder or search."))
+            Blank("Nothing here", symbol: "folder", hint: "Try another folder or search.")
         }
         ForEach(sections, id: \.title) { s in
             if !s.items.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    if !s.title.isEmpty { Text(s.title).font(.section).foregroundStyle(.white) }
-                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 14) { ForEach(s.items) { card($0) } }
+                VStack(alignment: .leading, spacing: Gap.one) {
+                    if !s.title.isEmpty { Text(s.title).font(.section).foregroundStyle(Color.paper) }
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: Gap.two)], spacing: Gap.three) { ForEach(Array(s.items.enumerated()), id: \.element.id) { i, p in card(p).arrive(place(i + 3)) } }
                 }
             }
         }
     }
 
     private func card(_ p: Project) -> some View {
-        Button { open(p) } label: {
-            VStack(alignment: .leading, spacing: 5) {
-                picture(p).frame(height: 104).frame(maxWidth: .infinity).clipShape(RoundedRectangle(cornerRadius: 12))
-                    .overlay { RoundedRectangle(cornerRadius: 12).strokeBorder(Color.line, lineWidth: 1) }
-                    .overlay(alignment: .topTrailing) { if library.inDrive.contains(p.id) { Image(systemName: "checkmark.icloud.fill").foregroundStyle(Color.lilac).padding(7).accessibilityLabel("In Google Drive") } }
-                Text(p.name).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white).lineLimit(1)
-                Text(verbatim: "\(clock(p.duration, p.fps)) · \(min(p.width, p.height))p · \(p.fps) fps").font(.micro.monospacedDigit()).foregroundStyle(Color.muted)
+        Button { open(p, from: "card-\(p.id)") } label: {
+            VStack(alignment: .leading, spacing: Gap.half) {
+                framed(p, "card-\(p.id)").frame(height: 104).frame(maxWidth: .infinity)
+                    .overlay(alignment: .topTrailing) { if library.inDrive.contains(p.id) { Image(systemName: "checkmark.icloud.fill").font(.icon(15)).foregroundStyle(Color.good).padding(Gap.one).accessibilityLabel("In Google Drive") } }
+                Strip(project: p).padding(.vertical, Gap.half)
+                Text(p.name).font(.strong).foregroundStyle(Color.paper).lineLimit(1)
+                Text(verbatim: "\(clock(p.duration, p.fps)) · \(min(p.width, p.height))p · \(p.fps) fps").font(.micro).foregroundStyle(Color.muted)
                 if library.unsaved.contains(p.id) { Text("Over the 500 KB limit. Kept here until there is room.").font(.micro).foregroundStyle(Color.coral) }
             }.contentShape(Rectangle())
         }
@@ -194,11 +196,15 @@ struct HomeView: View {
         }
     }
 
+    /// The picture that travels between its place here and the editor.
+    private func framed(_ p: Project, _ id: String) -> some View {
+        picture(p).clipShape(RoundedRectangle(cornerRadius: Round.card)).overlay { RoundedRectangle(cornerRadius: Round.card).strokeBorder(Color.line, lineWidth: 1) }.matchedGeometryEffect(id: id, in: stage)
+    }
     private func picture(_ p: Project) -> some View {
         Color.raised
             .overlay {
                 if let image = Thumbs.shared.image(p.id) { Image(uiImage: image).resizable().scaledToFill() }
-                else { Image(systemName: p.layers.last?.kind.symbol ?? "sparkles").font(.system(size: 22)).foregroundStyle(p.layers.last?.kind.tint ?? .muted) }
+                else { Image(systemName: p.layers.last?.kind.symbol ?? "film").font(.icon(22)).foregroundStyle(p.layers.last?.kind.tint ?? .muted) }
             }
             .clipped()
             .task(id: p.id) { await Thumbs.shared.load(p) }
@@ -209,23 +215,28 @@ struct HomeView: View {
     @ViewBuilder private var saved: some View {
         let store = Presets.shared
         if store.looks.isEmpty && store.curves.isEmpty {
-            ContentUnavailableView("Nothing saved yet", systemImage: "wand.and.stars", description: Text("Save a look or a curve while editing and it shows up here for every project."))
+            Blank("Nothing saved yet", symbol: "swatchpalette", hint: "Save a look or a curve while editing and it shows up here for every project.")
         }
-        ForEach(store.looks) { k in keepsake(k.name, "\(k.effects.count) effects", "wand.and.stars") { store.looks.removeAll { $0.id == k.id } } }
+        ForEach(store.looks) { k in keepsake(k.name, "\(k.effects.count) effects", "swatchpalette") { store.looks.removeAll { $0.id == k.id } } }
         ForEach(store.curves) { c in keepsake(c.name, "Curve", "point.topleft.down.to.point.bottomright.curvepath") { store.curves.removeAll { $0.id == c.id } } }
     }
     private func keepsake(_ name: String, _ kind: String, _ symbol: String, _ remove: @escaping () -> Void) -> some View {
         HStack {
-            Image(systemName: symbol).foregroundStyle(Color.lilac).frame(width: 34)
-            VStack(alignment: .leading) { Text(name).font(.system(size: 14, weight: .semibold)).foregroundStyle(.white); Text(kind).font(.micro).foregroundStyle(Color.muted) }
+            Image(systemName: symbol).font(.icon(17)).foregroundStyle(Color.soft).frame(width: 34)
+            VStack(alignment: .leading) { Text(name).font(.strong).foregroundStyle(Color.paper); Text(kind).font(.micro).foregroundStyle(Color.muted) }
             Spacer()
             IconButton(symbol: "trash", label: "Delete \(name)", action: remove)
-        }.padding(10).surface(radius: 12)
+        }.padding(Gap.one).surface(radius: Round.card)
     }
 
     // MARK: Actions
 
-    private func open(_ p: Project) { editor = EditorModel(p, library: library) }
+    private func open(_ p: Project, from picture: String = "") {
+        let model = EditorModel(p, library: library)
+        opened = picture
+        Motion.run { editor = model }
+    }
+    private func place(_ i: Int) -> Int { returning ? Motion.last + 1 : i }
     private func file(_ p: Project, _ name: String?) {
         var q = p
         q.folder = name

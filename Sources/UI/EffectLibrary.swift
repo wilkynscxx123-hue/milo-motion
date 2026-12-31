@@ -22,32 +22,28 @@ struct EffectLibrary: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            ZStack {
-                Text("Effects").font(.sheetTitle)
-                HStack {
-                    Button("Close") { dismiss() }.buttonStyle(Chip(height: 30))
-                    Spacer()
-                    IconButton(symbol: shelf == "Favorites" ? "heart.fill" : "heart", label: "Show favorites", on: shelf == "Favorites") { shelf = shelf == "Favorites" ? "All" : "Favorites" }
-                }
-            }.padding(.horizontal, 14).padding(.top, 18).padding(.bottom, 6)
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 6) { ForEach(["All", "Recent", "Favorites"] + EffectSpec.categories, id: \.self) { s in Button(s) { shelf = s }.buttonStyle(Chip(on: shelf == s, height: 30)) } }.padding(.horizontal, 14).padding(.vertical, 8)
-            }
+            HStack(spacing: Gap.one) {
+                Text("Effects").font(.screen).tracking(-0.4).accessibilityAddTraits(.isHeader)
+                Spacer()
+                IconButton(symbol: shelf == "Favorites" ? "heart.fill" : "heart", label: "Show favorites", on: shelf == "Favorites") { shelf = shelf == "Favorites" ? "All" : "Favorites" }
+                Button("Close") { dismiss() }.buttonStyle(Chip(height: 36))
+            }.padding(.horizontal, Gap.two).padding(.top, Gap.three)
+            ScrollView(.horizontal, showsIndicators: false) { Tabs(["All", "Recent", "Favorites"] + EffectSpec.categories, $shelf).padding(.horizontal, Gap.two) }.hairline(.bottom)
             ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 10), count: 3), spacing: 14) { ForEach(shown) { tile($0) } }.padding(14)
-                if shown.isEmpty { Text(shelf == "Favorites" ? "Hold an effect to add it to your favorites." : "No effects here yet.").font(.system(size: 12)).foregroundStyle(Color.muted).padding(30) }
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Gap.one), count: 3), spacing: Gap.two) { ForEach(Array(shown.enumerated()), id: \.element.id) { i, s in tile(s).arrive(i) } }.padding(Gap.two).id(shelf)
+                if shown.isEmpty { Blank("Nothing here", symbol: "camera.filters", hint: shelf == "Favorites" ? "Hold an effect to add it to your favorites." : "Try another category or search.") }
             }
             .scrollDismissesKeyboard(.immediately)
             // The inset pushes the last row clear of the search bar on every screen size.
             .safeAreaInset(edge: .bottom, spacing: 0) {
-                SearchField(prompt: "Search effects", text: $search, height: 40, line: .lineStrong).padding(.horizontal, 14).padding(.vertical, 10)
+                SearchField(prompt: "Search effects", text: $search).padding(.horizontal, Gap.two).padding(.vertical, Gap.one)
                     .background(Color.panel.ignoresSafeArea(edges: .bottom)).hairline(.top)
             }
         }
-        .foregroundStyle(.white)
+        .foregroundStyle(Color.paper)
         .presentationDragIndicator(.visible)
-        .presentationCornerRadius(20)
-        .presentationBackground { ZStack { Rectangle().fill(.ultraThinMaterial); Color.panel.opacity(0.96) } }
+        .presentationCornerRadius(Round.sheet)
+        .presentationBackground(Color.panel)
         .task { EffectSamples.shared.prepare() }
     }
 
@@ -60,13 +56,13 @@ struct EffectLibrary: View {
             store.recent = Array(([s.id] + store.recent.filter { $0 != s.id }).prefix(12))
             dismiss()
         } label: {
-            VStack(spacing: 6) {
+            VStack(spacing: Gap.one) {
                 Color.raised.aspectRatio(16 / 10, contentMode: .fit)
                     .overlay { if let image = EffectSamples.shared.images[s.id] { Image(uiImage: image).resizable().scaledToFill().allowsHitTesting(false) } }
-                    .clipShape(RoundedRectangle(cornerRadius: 8))
-                    .overlay { RoundedRectangle(cornerRadius: 8).strokeBorder(.white.opacity(0.08), lineWidth: 1) }
-                    .overlay(alignment: .topTrailing) { if liked { Image(systemName: "heart.fill").font(.system(size: 11)).foregroundStyle(Color.coral).padding(6) } }
-                Text(s.id).font(.tiny).foregroundStyle(Color(hex: 0xE5E7EB)).lineLimit(1)
+                    .clipShape(RoundedRectangle(cornerRadius: Round.control))
+                    .overlay { RoundedRectangle(cornerRadius: Round.control).strokeBorder(Color.line, lineWidth: 1) }
+                    .overlay(alignment: .topTrailing) { if liked { Image(systemName: "heart.fill").font(.icon(11)).foregroundStyle(Color.coral).padding(Gap.one) } }
+                Text(s.id).font(.tiny).foregroundStyle(Color.paper).lineLimit(1)
             }.contentShape(Rectangle())
         }
         .buttonStyle(Press())
