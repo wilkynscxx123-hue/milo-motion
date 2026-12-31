@@ -99,7 +99,7 @@ struct HomeView: View {
                 HStack(spacing: Gap.one) {
                     Tabs(items: Shelf.allCases, selection: $shelf) { $0.rawValue }
                     Spacer()
-                    if shelf == .projects {
+                    if shelf == .projects, library.projects.count > 1 {
                         Menu { Picker("Order", selection: $order) { ForEach(Order.allCases, id: \.self) { Text($0.rawValue) } } } label: { Label(order.rawValue, systemImage: "arrow.up.arrow.down") }.buttonStyle(Chip())
                     }
                 }
@@ -171,6 +171,8 @@ struct HomeView: View {
             Blank("Make something move", symbol: "film", hint: "Tap New project to start.", inset: 0)
         } else if shown.isEmpty, latest == nil {
             Blank("Nothing here", symbol: "folder", hint: "Try another folder or search.", inset: 0)
+        } else if library.projects.count == 1, latest != nil {
+            Text("Your other projects will be listed here.").font(.note).foregroundStyle(Color.muted).padding(.top, Gap.one)
         }
         ForEach(sections, id: \.title) { s in
             if !s.items.isEmpty {

@@ -15,7 +15,13 @@ final class FlowTests: XCTestCase {
         sleep(2)
     }
     override func tearDown() { XCUIDevice.shared.orientation = .portrait }
-    private func shot(_ name: String) { let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
+    private func shot(_ name: String) {
+        // The whole screen, redrawn upright: the app's own screenshot comes out cropped when the phone is on its side.
+        let raw = XCUIScreen.main.screenshot().image, format = UIGraphicsImageRendererFormat()
+        format.scale = raw.scale
+        let a = XCTAttachment(image: UIGraphicsImageRenderer(size: raw.size, format: format).image { _ in raw.draw(at: .zero) })
+        a.name = name; a.lifetime = .keepAlways; add(a)
+    }
     private func layout(_ name: String) {
         app.buttons["Workspace"].tap()
         let b = app.buttons["layout-\(name)"]
@@ -92,8 +98,14 @@ final class FlowTests: XCTestCase {
         app.buttons["Undo"].tap()
         turn(.landscapeLeft); shot("sideways quick cut")
         XCTAssertFalse(app.buttons["Close panel"].exists, "no button that does nothing")
-        app.descendants(matching: .any)["clip-Clip"].firstMatch.tap(); app.buttons["tool-Edit"].tap(); app.buttons["Cutout"].tap()
-        XCTAssertTrue(app.buttons["render"].waitForExistence(timeout: 5)); sleep(1); shot("sideways cutout"); app.buttons["Done"].tap()
+        // The clip's row can be scrolled out of sight on its side, so it is chosen upright.
+        turn(.portrait)
+        if app.buttons["Close panel"].exists { app.buttons["Close panel"].tap(); sleep(1) }
+        let clip = app.descendants(matching: .any)["clip-Clip"].firstMatch
+        clip.tap(); XCTAssertTrue(clip.isSelected)
+        turn(.landscapeLeft); app.buttons["tool-Edit"].tap(); app.buttons["Cutout"].tap()
+        XCTAssertTrue(app.buttons["render"].waitForExistence(timeout: 5)); sleep(1); shot("sideways cutout")
+        XCTAssertTrue(app.buttons["render"].isHittable, "Render must be in reach on its side"); app.buttons["Done"].tap()
         app.buttons["Close project"].tap(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(4); shot("sideways home")
         app.buttons["Community"].tap(); sleep(2); shot("sideways community")
     }

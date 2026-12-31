@@ -136,7 +136,7 @@ struct ExportSheet: View {
                 }
             }.listRowBackground(Color.raised) }.sheetStyle()
             // Always in reach, whatever the height of the sheet.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
+            .safeAreaInset(edge: .bottom, spacing: Gap.two) {
                 Group {
                     switch exporter.state {
                     case .running: EmptyView()
