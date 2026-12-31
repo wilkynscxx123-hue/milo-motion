@@ -131,4 +131,17 @@ final class RenderTests: XCTestCase {
         print("MEMORY \(before) -> \(after) MB")
         XCTAssertLessThan(after - before, 150)
     }
+
+    func testEffectThumbnailsChangeThePhoto() throws {
+        let photo = try XCTUnwrap(EffectSamples.photo("EffectSample")), green = try XCTUnwrap(EffectSamples.photo("EffectSampleGreen"))
+        func bytes(_ c: CGImage) -> Data { c.dataProvider!.data! as Data }
+        let plain = bytes(try XCTUnwrap(Renderer.shared.context.createCGImage(photo, from: photo.extent)))
+        for spec in EffectSpec.all {
+            let image = try XCTUnwrap(EffectSamples.draw(spec, spec.id == "Green Screen" ? green : photo), spec.id)
+            XCTAssertEqual(CGSize(width: image.width, height: image.height), EffectSamples.size, spec.id)
+            let b = bytes(image), n = min(b.count, plain.count)
+            let change = stride(from: 0, to: n, by: 7).reduce(0) { $0 + abs(Int(b[$1]) - Int(plain[$1])) } * 7 / n
+            XCTAssertGreaterThan(change, 1, "\(spec.id) looks the same as the plain photo")
+        }
+    }
 }

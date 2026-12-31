@@ -28,6 +28,11 @@ enum Demo {
         let args = ProcessInfo.processInfo.arguments
         guard args.contains("-demo"), !made else { return nil }
         made = true
+        // Its own task: the screen restarting must not cancel it halfway.
+        return await Task { await make(library) }.value
+    }
+
+    @MainActor private static func make(_ library: Library) async -> Project? {
         for p in library.projects { library.delete(p.id) }
         do {
             var p = Project()
@@ -58,7 +63,7 @@ enum Demo {
             p.beats = [0.5, 1, 1.5, 2]
             try library.create(p)
             return p
-        } catch { return nil }
+        } catch { print("DEMO failed: \(error)"); return nil }
     }
 }
 #endif

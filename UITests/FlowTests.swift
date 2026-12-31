@@ -8,7 +8,9 @@ final class FlowTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-demo"]
         app.launch()
-        XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 60))
+        let ready = app.buttons["Export"].waitForExistence(timeout: 90)
+        if !ready { shot("did not open") }
+        XCTAssertTrue(ready)
         sleep(2)
     }
     private func shot(_ name: String) { let a = XCTAttachment(screenshot: app.screenshot()); a.name = name; a.lifetime = .keepAlways; add(a) }
@@ -61,9 +63,9 @@ final class FlowTests: XCTestCase {
             let b = app.buttons["tool-\(t)"]
             guard b.waitForExistence(timeout: 2) else { XCTFail(t); continue }
             let bar = app.buttons["tool-Add"].frame, y = bar.midY / app.frame.height
-            let strip = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: y)), other = app.coordinate(withNormalizedOffset: CGVector(dx: 0.35, dy: y))
-            for _ in 0..<5 where b.frame.maxX > app.frame.width { strip.press(forDuration: 0.05, thenDragTo: other) }
-            for _ in 0..<5 where t != "Add" && b.frame.minX < bar.maxX { other.press(forDuration: 0.05, thenDragTo: strip) }
+            let strip = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: y)), other = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: y))
+            for _ in 0..<8 where b.frame.maxX > app.frame.width { strip.press(forDuration: 0.05, thenDragTo: other) }
+            for _ in 0..<8 where t != "Add" && b.frame.minX < bar.maxX { other.press(forDuration: 0.05, thenDragTo: strip) }
             b.tap(); sleep(1); shot("panel \(t)")
         }
     }

@@ -42,7 +42,8 @@ struct EditorTimeline: View {
                 if zoomStart == nil { zoomStart = zoom }
                 zoom = min(max(zoomStart! * v.magnification, 8), 900)
             }.onEnded { _ in zoomStart = nil })
-            .onChange(of: fit) { zoom = max(min((geo.size.width - head) * 0.9 / model.project.duration, 900), 8) }
+            // The playhead stays in the middle, so half the width has to hold everything.
+            .onChange(of: fit) { zoom = max(min((geo.size.width - head) * 0.47 / model.project.duration, 900), 8) }
         }
         .background(Color.ink)
         .clipped()
@@ -74,7 +75,7 @@ struct EditorTimeline: View {
                 let x = centre + (t - model.time) * zoom
                 if x > size.width { break }
                 ctx.fill(Path(CGRect(x: x, y: 13, width: 1, height: 11)), with: .color(.faint))
-                ctx.draw(Text(step < 1 ? String(format: "%.2g", t) : "\(Int(t))s").font(.system(size: 10).monospacedDigit()).foregroundStyle(Color.faint), at: CGPoint(x: x + 4, y: 11), anchor: .leading)
+                ctx.draw(Text(step < 1 ? String(format: "%gs", (t * 100).rounded() / 100) : "\(Int(t))s").font(.system(size: 10).monospacedDigit()).foregroundStyle(Color.faint), at: CGPoint(x: x + 4, y: 11), anchor: .leading)
                 t += step
             }
             for b in model.project.beats {
