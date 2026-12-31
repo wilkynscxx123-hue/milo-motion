@@ -27,22 +27,31 @@ struct EditorView: View {
             let same = whole.width == geo.size.width, wide = geo.size.width > (same ? whole.height : geo.size.height), typing = same && whole.height - geo.size.height > 120
             VStack(spacing: 0) {
                 top.arrive(1)
-                if wide {
-                    HStack(spacing: 0) {
-                        VStack(spacing: 0) { picture; transport.arrive(2); timeline.arrive(3) }
-                        VStack(spacing: 0) { if work.quickBar { quickBar.arrive(3) }; side.arrive(3); if !work.inspector, !typing { tools(fixed: docks.isEmpty).arrive(4) } }.frame(width: min(max(geo.size.width * 0.4, 320), 460))
+                // The picture stays the same view when the device turns: a fresh one could miss the frame it should show.
+                (wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))) {
+                    VStack(spacing: 0) {
+                        picture
+                        transport.arrive(2)
+                        if wide { timeline.arrive(3) }
                     }
-                } else {
-                    picture
-                    transport.arrive(2)
-                    if work.quickBar, !typing { quickBar.arrive(3) }
-                    if open && !work.inspector {
-                        panel().frame(height: typing ? 150 : geo.size.height * 0.34)
+                    if wide {
+                        VStack(spacing: 0) {
+                            if work.quickBar { quickBar.arrive(3) }
+                            side.arrive(3)
+                            if !work.inspector, !typing { tools(fixed: docks.isEmpty).arrive(4) }
+                        }.frame(width: min(max(geo.size.width * 0.4, 320), 460))
                     } else {
-                        if !typing { timeline.frame(height: geo.size.height * (docks.isEmpty ? 0.34 : 0.18)).arrive(3) }   // as tall as the panel, so the picture never jumps
-                        if !docks.isEmpty { dockView.frame(height: typing ? 170 : geo.size.height * 0.3).arrive(4) }
+                        VStack(spacing: 0) {
+                            if work.quickBar, !typing { quickBar.arrive(3) }
+                            if open && !work.inspector {
+                                panel().frame(height: typing ? 150 : geo.size.height * 0.34)
+                            } else {
+                                if !typing { timeline.frame(height: geo.size.height * (docks.isEmpty ? 0.34 : 0.18)).arrive(3) }   // as tall as the panel, so the picture never jumps
+                                if !docks.isEmpty { dockView.frame(height: typing ? 170 : geo.size.height * 0.3).arrive(4) }
+                            }
+                            if !work.inspector, !typing { tools().arrive(4) }
+                        }
                     }
-                    if !work.inspector, !typing { tools().arrive(4) }
                 }
             }
         }
@@ -97,7 +106,7 @@ struct EditorView: View {
             IconButton(symbol: "metronome", label: "Beat marker", width: 32) { model.toggleBeat() }
             IconButton(symbol: "scissors", label: "Split at playhead", width: 32) { model.split() }.disabled(l == nil).opacity(l == nil ? 0.35 : 1)
             IconButton(symbol: "arrow.left.and.right.square", label: "Fit timeline", width: 32) { fit += 1 }
-        }.padding(.horizontal, Gap.one).frame(height: 44).background(Color.panel).hairline(.top)
+        }.padding(.horizontal, Gap.one).frame(height: 44).background(Color.panel, ignoresSafeAreaEdges: []).hairline(.top)
     }
 
     private var timeline: some View { EditorTimeline(model: model, style: work.timeline, fit: fit) }
@@ -155,7 +164,7 @@ struct EditorView: View {
                     }
                 }.padding(.trailing, Gap.one)
             }
-        }.padding(.leading, Gap.one).padding(.vertical, Gap.one).background(Color.panel.ignoresSafeArea(edges: .bottom)).hairline(.top).motion(Motion.slide, value: open ? model.panel.rawValue + model.source.rawValue : "")
+        }.padding(.leading, Gap.one).padding(.vertical, Gap.one).background(Color.panel.ignoresSafeArea(edges: [.bottom, .trailing])).hairline(.top).motion(Motion.slide, value: open ? model.panel.rawValue + model.source.rawValue : "")
     }
     private func choose(_ p: Panel, _ fixed: Bool) { open = fixed || !(open && model.panel == p); model.panel = p }
     private func action(_ title: String, _ symbol: String, _ color: Color = .paper, _ run: @escaping () -> Void) -> some View {

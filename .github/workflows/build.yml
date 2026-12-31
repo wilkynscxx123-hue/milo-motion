@@ -8,6 +8,7 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
+      max-parallel: 5   # what the account may run at once; jobs left waiting for a Mac are dropped
       matrix: { part: [ipa, tests, ui1, ui2, ui3, ui4, ui5] }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4

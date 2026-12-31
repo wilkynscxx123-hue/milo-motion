@@ -142,8 +142,8 @@ struct CutoutScreen: View {
 
     private var brush: some View {
         HStack(spacing: Gap.one) {
-            Button("Keep") { keep = true }.buttonStyle(Chip(on: keep))
-            Button("Remove") { keep = false }.buttonStyle(Chip(on: !keep))
+            Button("Keep") { keep = true }.buttonStyle(Chip(on: keep)).fixedSize()
+            Button("Remove") { keep = false }.buttonStyle(Chip(on: !keep)).fixedSize()
             Fader(value: $radius, range: 0.005...0.12, label: "Brush size")
             IconButton(symbol: "arrow.uturn.backward", label: "Undo stroke") {
                 change { c in

@@ -22,6 +22,23 @@ final class FlowTests: XCTestCase {
         let a = XCTAttachment(image: UIGraphicsImageRenderer(size: raw.size, format: format).image { _ in raw.draw(at: .zero) })
         a.name = name; a.lifetime = .keepAlways; add(a)
     }
+    /// Looks at the pixels: the demo's background must be on screen, not black.
+    private func pictureShows() -> Bool {
+        let picture = app.descendants(matching: .any)["preview"].firstMatch
+        for _ in 0..<12 {
+            let f = picture.frame, format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            let raw = XCUIScreen.main.screenshot().image
+            let dot = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { _ in raw.draw(at: CGPoint(x: -(f.minX + f.width * 0.1), y: -(f.minY + f.height * 0.2))) }
+            var px = [UInt8](repeating: 0, count: 4)
+            let c = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+            if let cg = dot.cgImage { c?.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1)) }
+            print("FLOW picture \(px[0]) \(px[1]) \(px[2]) in \(f)")
+            if Int(px[0]) + Int(px[1]) + Int(px[2]) > 120 { return true }
+            sleep(1)
+        }
+        return false
+    }
     private func layout(_ name: String) {
         app.buttons["Workspace"].tap()
         let b = app.buttons["layout-\(name)"]
@@ -85,7 +102,7 @@ final class FlowTests: XCTestCase {
     /// Runs on a phone and on a tablet.
     func testSidewaysAndTyping() {
         layout("Beat Edit"); shot("upright beat edit")
-        turn(.landscapeLeft); shot("sideways beat edit")
+        turn(.landscapeLeft); shot("sideways beat edit"); XCTAssertTrue(pictureShows())
         XCTAssertTrue(app.buttons["Camera rig"].isHittable, "the quick bar must not vanish on its side")
         turn(.portrait); layout("Layer Stack"); turn(.landscapeLeft); shot("sideways layer stack")
         turn(.portrait); layout("Quick Cut")
@@ -97,9 +114,10 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue((field.value as? String ?? "").contains("X"), "typing must reach the title")
         app.buttons["Undo"].tap()
         turn(.landscapeLeft); shot("sideways quick cut")
+        XCTAssertTrue(pictureShows(), "turning right after an undo must not lose the picture")
         XCTAssertFalse(app.buttons["Close panel"].exists, "no button that does nothing")
         // The clip's row can be scrolled out of sight on its side, so it is chosen upright.
-        turn(.portrait)
+        turn(.portrait); XCTAssertTrue(pictureShows())
         if app.buttons["Close panel"].exists { app.buttons["Close panel"].tap(); sleep(1) }
         let clip = app.descendants(matching: .any)["clip-Clip"].firstMatch
         clip.tap(); XCTAssertTrue(clip.isSelected)
