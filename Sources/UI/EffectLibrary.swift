@@ -50,7 +50,7 @@ struct EffectLibrary: View {
                 EffectSample(spec: s).frame(height: 66).clipShape(RoundedRectangle(cornerRadius: 12))
                     .overlay(alignment: .topTrailing) { if liked { Image(systemName: "heart.fill").font(.caption).foregroundStyle(Color.coral).padding(6) } }
                 Text(s.id).font(.caption2.weight(.medium)).foregroundStyle(.white).lineLimit(1)
-            }
+            }.contentShape(Rectangle())
         }
         .accessibilityLabel(s.id).accessibilityIdentifier("effect-\(s.id)")
         .contextMenu { Button(liked ? "Remove from favorites" : "Add to favorites", systemImage: liked ? "heart.slash" : "heart") { if liked { store.favorites.removeAll { $0 == s.id } } else { store.favorites.append(s.id) } } }
@@ -64,7 +64,7 @@ private struct EffectSample: View {
     @MainActor private static var made: [String: UIImage] = [:]
 
     var body: some View {
-        Color.raised.overlay { if let image { Image(uiImage: image).resizable().scaledToFill() } }
+        Color.raised.overlay { if let image { Image(uiImage: image).resizable().scaledToFill().allowsHitTesting(false) } }
             .task {
                 if let hit = Self.made[spec.id] { image = hit; return }
                 let id = spec.id

@@ -81,15 +81,16 @@ struct EditorView: View {
             IconButton(symbol: "mappin.and.ellipse", label: "Beat marker") { model.toggleBeat() }
             Spacer()
             IconButton(symbol: "scissors", label: "Split at playhead") { model.split() }.disabled(model.layer == nil).opacity(model.layer == nil ? 0.35 : 1)
+            if work.inspector {   // the other layouts have Add in the bottom bar
+                Button { model.panel = .add; dock = .inspector } label: {
+                    Image(systemName: "plus").font(.headline.weight(.bold)).foregroundStyle(Color.ink).frame(width: 44, height: 34).background(Color.coral, in: Capsule()).contentShape(Rectangle())
+                }.accessibilityLabel("Add layer").accessibilityIdentifier("Add layer")
+            }
         }.padding(.horizontal, 12).background(Color.panel)
     }
 
     private var timeline: some View {
-        EditorTimeline(model: model, style: work.timeline).overlay(alignment: .bottomTrailing) {
-            Button { model.panel = .add; if work.inspector { dock = .inspector } else { open = true } } label: {
-                Image(systemName: "plus").font(.title3.weight(.bold)).foregroundStyle(Color.ink).frame(width: 46, height: 46).background(Color.coral, in: RoundedRectangle(cornerRadius: 15))
-            }.padding(10).accessibilityLabel("Add layer").accessibilityIdentifier("Add layer")
-        }
+        EditorTimeline(model: model, style: work.timeline)
     }
 
     private var panel: some View {

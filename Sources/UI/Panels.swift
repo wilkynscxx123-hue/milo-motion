@@ -191,7 +191,7 @@ struct PanelView: View {
         }
     }
 
-    private static let tiles = [GridItem(.adaptive(minimum: 96), spacing: 8)]
+    private static let tiles = [GridItem(.adaptive(minimum: 80), spacing: 8)]
     private func tile(_ title: String, _ symbol: String, _ action: @escaping () -> Void) -> some View { Button(action: action) { Tile(title: title, symbol: symbol) } }
 
     private var tools: some View {
