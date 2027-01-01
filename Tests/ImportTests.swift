@@ -309,6 +309,21 @@ final class ImportTests: XCTestCase {
         XCTAssertTrue(isRed(color(p, 20, 1080))); XCTAssertTrue(isRed(color(p, 3820, 40)))
     }
 
+    /// The same as above with a font this phone has never seen: the app's own one under another name.
+    func testAFontInsideAProjectIsInstalled() throws {
+        func wide(_ s: String) -> Data { Data(s.utf8.flatMap { [0, $0] }) }
+        var ttf = try Data(contentsOf: XCTUnwrap(Bundle.main.url(forResource: "Archivo", withExtension: "ttf")))
+        while let r = ttf.range(of: wide("Archivo")) { ttf.replaceSubrange(r, with: wide("Brchivo")) }
+        let xml = """
+            <scene title="Maki" width="1920" height="1080" fps="60" totalTime="2000" am="app.makimotion">
+              <text id="2" label="Title" startTime="0" endTime="2000" fillType="color" size="18" font="imported?name=AmaticSC_Bold.ttf"><content>HELLO</content></text>
+            </scene>
+            """
+        let title = try XCTUnwrap(file(zip([("project.xml", Data(xml.utf8)), ("fonts/1_AmaticSC_Bold.ttf", ttf)]), "font.makiproj").build(0).project.layers.first)
+        XCTAssertTrue(title.font.hasPrefix("Brchivo"), title.font)
+        XCTAssertEqual(UIFont(name: title.font, size: 20)?.fontName.hasPrefix("Brchivo"), true)
+    }
+
     /// The colours in the four corners of a frame that is decoded and drawn the way the editor does it.
     private func corners(_ p: Project, at t: Double) async throws -> [[Int]] {
         let line = try await Timeline.build(p), g = AVAssetImageGenerator(asset: line.composition)
