@@ -52,15 +52,17 @@ struct AccountSheet: View {
         NavigationStack {
             Form { Group {
                 if let who = drive.account {
-                    Section("Google account") {
+                    Section {
                         VStack(alignment: .leading, spacing: Gap.hair) {
                             if !who.name.isEmpty { Text(who.name).font(.strong).foregroundStyle(Color.paper) }
                             Text(who.email).font(.note).foregroundStyle(Color.soft)
                         }.accessibilityElement(children: .combine).accessibilityIdentifier("account")
                         Text(status).foregroundStyle(problem ? Color.danger : .paper).accessibilityIdentifier("drive status")
-                        if drive.connected { Button("Save now") { Task { await drive.sync() } }.disabled(syncing) }
-                        else { Button("Sign in again") { signIn() } }
-                        Button(role: .destructive) { leaving = true } label: { HStack { Text("Sign out"); Spacer(); if busy { ProgressView() } } }.accessibilityIdentifier("Sign out")
+                        if drive.connected { Button("Save now", systemImage: "arrow.triangle.2.circlepath") { Task { await drive.sync() } }.disabled(syncing) }
+                        else { Button("Sign in again", systemImage: "person.crop.circle") { signIn() } }
+                        Button(role: .destructive) { leaving = true } label: { HStack { Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right"); Spacer(); if busy { ProgressView() } } }.accessibilityIdentifier("Sign out")
+                    } header: { Text("Google account") } footer: {
+                        Text("Projects, their clips and their fonts are in a Drive folder called Milo Motion, the only files this app can open there. If a project changed in two places, both versions are kept. Cutouts are rendered again on a new device.")
                     }.disabled(busy)
                 } else {
                     Section("Google account") {
@@ -72,7 +74,6 @@ struct AccountSheet: View {
                     ProgressView(value: min(Double(library.used) / Double(Library.limit), 1)).tint(library.used > Library.limit * 9 / 10 ? .danger : .paper)
                     Text("\(library.used / 1000) of \(Library.limit / 1000) KB used by projects. Projects saved to your account do not count, and neither do your clips.").font(.note).foregroundStyle(Color.muted)
                 }
-                Section { Text("Projects, their clips and their fonts are in a Drive folder called Milo Motion, the only files this app can open there. If a project changed in two places, both versions are kept. Cutouts are rendered again on a new device.").font(.note).foregroundStyle(Color.muted) }
             }.listRowBackground(Color.raised) }.sheetStyle().navigationTitle("Account").navigationBarTitleDisplayMode(.inline).tint(.accent)
         }
         .interactiveDismissDisabled(busy)

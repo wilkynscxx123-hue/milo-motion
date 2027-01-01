@@ -119,7 +119,7 @@ struct ExportSheet: View {
                         Label("Export finished", systemImage: "checkmark.circle.fill").foregroundStyle(Color.good).accessibilityIdentifier("export done")
                         LabeledContent("Video") { Text(verbatim: facts(url)).foregroundStyle(Color.soft) }.accessibilityIdentifier("export facts")
                         ShareLink(item: url)
-                        Button("Export again") { exporter.cancel() }
+                        Button("Export again", systemImage: "arrow.clockwise") { exporter.cancel() }
                         if let note { Text(note).font(.note).foregroundStyle(Color.muted) }
                     }
                 case .idle, .failed:
@@ -131,7 +131,7 @@ struct ExportSheet: View {
                         LabeledContent("Video") { Text(verbatim: "\(clock(project.duration, project.fps)) at \(width) × \(height)").foregroundStyle(Color.soft) }
                     } footer: { if let w = warning { Text(w).foregroundStyle(Color.sand) } }
                     Section {
-                        Button("Save this frame to Photos") { dismiss(); saveFrame() }
+                        Button("Save this frame to Photos", systemImage: "photo") { dismiss(); saveFrame() }
                     }
                 }
             }.listRowBackground(Color.raised) }.sheetStyle()

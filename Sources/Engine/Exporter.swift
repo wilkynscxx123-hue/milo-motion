@@ -12,9 +12,11 @@ final class Exporter {
     private var task: Task<Void, Never>?
 
     func start(_ project: Project, height: Int, fps: Int, hevc: Bool) {
+        let before = task
         cancel()
         state = .running(0)
-        task = Task { await run(project, height, fps, hevc) }
+        // A cancelled export still has to put its file away, and that file has the same name.
+        task = Task { await before?.value; if !Task.isCancelled { await run(project, height, fps, hevc) } }
     }
 
     func cancel() {
@@ -65,6 +67,7 @@ final class Exporter {
         } catch is CancellationError {
         } catch {
             try? FileManager.default.removeItem(at: url)
+            if Task.isCancelled { return }
             state = .failed((error as NSError).code == NSFileWriteOutOfSpaceError || (error as? AVError)?.code == .diskFull
                 ? "The phone ran out of storage. Free some space or pick a smaller size." : error.localizedDescription)
         }

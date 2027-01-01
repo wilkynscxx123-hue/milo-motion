@@ -197,6 +197,10 @@ final class ModelTests: XCTestCase {
         for b in beats { XCTAssertEqual((b / 0.5).rounded() * 0.5, b, accuracy: 0.06) }
         let words = (0..<8).map { Captions.Line(text: "w\($0)", start: Double($0) * 0.3, end: Double($0) * 0.3 + 0.25) }
         XCTAssertEqual(Captions.group(words).map(\.text), ["w0 w1 w2 w3 w4", "w5 w6 w7"])
+        // A clip cut in the middle of a line keeps the words it still plays.
+        var l = video(); l.start = 10; l.trim = 0.55; l.duration = 1
+        let lines = Captions.lines(words, in: l)
+        XCTAssertEqual(lines.map(\.text), ["w2 w3 w4"]); XCTAssertEqual(lines[0].start, 10.05, accuracy: 0.001)
     }
 }
 

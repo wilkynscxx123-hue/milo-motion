@@ -92,7 +92,7 @@ struct ImportSheet: View {
             }
             if !r.looks.isEmpty {
                 let title = saved ? "Saved to your looks" : r.looks.count == 1 ? "Save as preset" : "Save \(r.looks.count) presets"
-                if projects { Button(title) { keep(r) }.buttonStyle(Chip(height: 44)).disabled(saved).accessibilityIdentifier("save presets") }
+                if projects { Button { keep(r) } label: { Text(title).frame(maxWidth: .infinity) }.buttonStyle(Chip(height: 48)).disabled(saved).accessibilityIdentifier("save presets") }
                 else { Button(title) { keep(r) }.buttonStyle(BigButton()).disabled(saved).accessibilityIdentifier("save presets") }
             }
         }.padding(.horizontal, Gap.two).padding(.vertical, Gap.one).bar()

@@ -26,6 +26,11 @@ struct EditorView: View {
         GeometryReader { geo in
             // With nothing selected the panel only offers a row of things to add, so the timeline gets the rest.
             let panel = docks == [.inspector] && model.layer == nil ? max(geo.size.height * 0.18, 136) : geo.size.height * 0.26
+            // Wide pictures leave bars in portrait. A strip of the timeline takes that room, so keyframes stay in reach while a tool is open.
+            let strip: CGFloat = 78, bars: CGFloat = work.quickBar ? 216 : 166, tall: CGFloat = geo.size.width * model.project.canvas.height / model.project.canvas.width
+            let spare: CGFloat = geo.size.height * 0.66 - bars - tall
+            let lower = docks.isEmpty ? geo.size.height * 0.34 + (spare >= strip ? min(spare, 120) : 0) : geo.size.height * 0.48
+            let using = open && !work.inspector, peek = !docks.isEmpty || spare >= strip ? strip : 0
             let same = whole.width == geo.size.width, wide = geo.size.width > (same ? whole.height : geo.size.height), typing = same && whole.height - geo.size.height > 120
             VStack(spacing: 0) {
                 top.arrive(1)
@@ -45,12 +50,10 @@ struct EditorView: View {
                     } else {
                         VStack(spacing: 0) {
                             if work.quickBar, !typing { quickBar.arrive(3) }
-                            if open && !work.inspector {
-                                self.panel().frame(height: typing ? 150 : geo.size.height * 0.34)
-                            } else {
-                                if !typing { timeline.frame(height: docks.isEmpty ? geo.size.height * 0.34 : geo.size.height * 0.48 - panel).arrive(3) }   // as tall as the panel, so the picture never jumps
-                                if !docks.isEmpty { dockView.frame(height: typing ? 170 : panel).arrive(4) }
-                            }
+                            // Together always as tall, so the picture never jumps.
+                            if !typing, !using || peek > 0 { timeline.frame(height: using ? peek : docks.isEmpty ? lower : lower - panel).arrive(3) }
+                            if using { self.panel().frame(height: typing ? 150 : lower - peek) }
+                            else if !docks.isEmpty { dockView.frame(height: typing ? 170 : panel).arrive(4) }
                             if !work.inspector, !typing { tools().arrive(4) }
                         }
                     }
@@ -122,8 +125,8 @@ struct EditorView: View {
     /// `fixed` when nothing else could take its place, so there is nothing to close.
     private func panel(fixed: Bool = false) -> some View {
         VStack(spacing: 0) {
-            HStack { Text(model.panel.rawValue).font(.section); Spacer(); if !fixed { IconButton(symbol: "chevron.down", label: "Close panel") { open = false } } }.frame(minHeight: 44).padding(.horizontal, Gap.two).background(Color.panel)
-            PanelView(model: model)
+            HStack { if model.panel == .add { SourceTabs(model: model) } else { Text(model.panel.rawValue).font(.section); Spacer() }; if !fixed { IconButton(symbol: "chevron.down", label: "Close panel") { open = false } } }.frame(minHeight: 44).padding(.horizontal, Gap.two).background(Color.panel)
+            PanelView(model: model, tabs: false)
         }
     }
 

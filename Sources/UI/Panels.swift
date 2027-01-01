@@ -94,8 +94,17 @@ struct PickedFile: Transferable {
     }
 }
 
+/// What can be added, by kind.
+struct SourceTabs: View {
+    var model: EditorModel
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) { Tabs(items: Source.allCases, selection: Binding(get: { model.source }, set: { model.source = $0 })) { $0.rawValue } }
+    }
+}
+
 struct PanelView: View {
     @Bindable var model: EditorModel
+    var tabs = true   // off where the bar above already shows them
     @State private var picks: [PhotosPickerItem] = []
     @State private var files = false
     @State private var naming = false
@@ -155,7 +164,7 @@ struct PanelView: View {
 
     private var add: some View {
         Group {
-            ScrollView(.horizontal, showsIndicators: false) { Tabs(items: Source.allCases, selection: Binding(get: { model.source }, set: { model.source = $0 })) { $0.rawValue } }
+            if tabs { SourceTabs(model: model) }
             switch model.source {
             case .media:
                 LazyVGrid(columns: Self.tiles, spacing: Gap.one) {

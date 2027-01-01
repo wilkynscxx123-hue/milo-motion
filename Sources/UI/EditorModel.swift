@@ -389,7 +389,7 @@ final class EditorModel {
                     p.layers.append(t)
                 }
             }
-            message = lines.isEmpty ? "No speech found in this layer." : "Added \(lines.count) caption\(lines.count == 1 ? "" : "s")"
+            message = "Added \(lines.count) caption\(lines.count == 1 ? "" : "s")"
         } catch { message = error.localizedDescription }
     }
 

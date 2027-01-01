@@ -135,6 +135,30 @@ final class RenderTests: XCTestCase {
         m.close()
     }
 
+    /// Volume keyframes on clips that touch, at times that do not fall on round numbers. Overlapping pieces would stop the app.
+    func testVolumeKeyframesNeverOverlap() async throws {
+        let name = try await Demo.clip(frames: 60)
+        let sound = Files.media(name).deletingLastPathComponent().appending(path: UUID().uuidString + ".caf")
+        defer { try? FileManager.default.removeItem(at: sound) }
+        try Self.tone(sound)
+        var p = Project(), at = 1.0 / 3
+        for length in [0.7000001, 0.9, 1.1 / 3, 0.8] {
+            var l = try await Media.layer(for: sound.lastPathComponent, title: "s")
+            l.start = at; l.duration = length; at += length
+            l[.volume] = Animated(100, keys: [Key(time: 0, value: 0), Key(time: length, value: 100)])
+            p.layers.append(l)
+        }
+        let t = try await Timeline.build(p)
+        XCTAssertFalse(t.audioMix.inputParameters.isEmpty)
+    }
+    private static func tone(_ url: URL) throws {
+        let format = AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1)!
+        let file = try AVAudioFile(forWriting: url, settings: format.settings), b = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 88200)!
+        b.frameLength = 88200
+        for i in 0..<88200 { b.floatChannelData![0][i] = Float(sin(Double(i) * 0.06)) * 0.3 }
+        try file.write(from: b)
+    }
+
     @MainActor func testALockedLayerKeepsItsSpeed() async throws {
         var l = try await Media.layer(for: Demo.clip(frames: 30), title: "a"); l.locked = true
         var p = Project(); p.layers = [l]

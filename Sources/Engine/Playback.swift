@@ -37,7 +37,7 @@ struct Timeline {
             base.scaleTimeRange(CMTimeRange(start: .zero, duration: range.duration), toDuration: cm(duration))
         }
 
-        var uses: [Use] = [], volumes: [CMPersistentTrackID: AVMutableAudioMixInputParameters] = [:]
+        var uses: [Use] = [], volumes: [CMPersistentTrackID: AVMutableAudioMixInputParameters] = [:], ramped: [CMPersistentTrackID: CMTime] = [:]
         for layer in project.layers.sorted(by: { $0.start < $1.start }) where layer.hasSpeed && !layer.hidden {
             guard let name = layer.media, FileManager.default.fileExists(atPath: Files.media(name).path) else { continue }
             let asset = AVURLAsset(url: Files.media(name), options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
@@ -72,11 +72,15 @@ struct Timeline {
                 if level.keys.isEmpty {
                     mix.setVolume(Float(level.value / 100), at: cm(layer.start))
                 } else {
-                    for s in stride(from: 0, to: layer.duration, by: 0.1) {
-                        let e = min(s + 0.1, layer.duration), from = cm(layer.start + s)
-                        mix.setVolumeRamp(fromStartVolume: Float(level.at(s) / 100), toEndVolume: Float(level.at(e) / 100),
-                                          timeRange: CMTimeRange(start: from, end: cm(layer.start + e)))
+                    // Each piece begins exactly where the last one ended. AVFoundation stops the app if two overlap, even by a rounding error.
+                    var from = CMTimeMaximum(cm(layer.start), ramped[t.trackID] ?? .zero)
+                    for i in 0..<Int((layer.duration * 10).rounded(.up)) {
+                        let s = Double(i) / 10, e = min(s + 0.1, layer.duration), to = cm(layer.start + e)
+                        guard to > from else { continue }
+                        mix.setVolumeRamp(fromStartVolume: Float(level.at(s) / 100), toEndVolume: Float(level.at(e) / 100), timeRange: CMTimeRange(start: from, end: to))
+                        from = to
                     }
+                    ramped[t.trackID] = from
                 }
                 volumes[t.trackID] = mix
             }

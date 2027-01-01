@@ -100,13 +100,17 @@ enum Captions {
                 } else if let error { finished = true; c.resume(throwing: error) }
             }
         }
-        // Back to timeline time, keeping only what the trimmed clip actually plays.
-        let lines = group(words).compactMap { line -> Line? in
-            guard let a = local(line.start, layer), let b = local(line.end, layer), b > a else { return nil }
-            return Line(text: line.text, start: layer.start + a, end: layer.start + b)
-        }
+        let lines = Self.lines(words, in: layer)
         if lines.isEmpty { throw Problem.silent }
         return lines
+    }
+
+    /// Back to timeline time, keeping the words the trimmed clip actually plays. Words first, so a cut never costs a whole line.
+    static func lines(_ words: [Line], in layer: Layer) -> [Line] {
+        group(words.compactMap { w in
+            guard let a = local(w.start, layer), let b = local(w.end, layer), b > a else { return nil }
+            return Line(text: w.text, start: layer.start + a, end: layer.start + b)
+        })
     }
 
     static func group(_ words: [Line]) -> [Line] {

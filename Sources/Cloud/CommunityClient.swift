@@ -121,10 +121,14 @@ actor CommunityClient {
     func deleteAccount() async throws {
         let folder = try me()
         struct Item: Decodable { var name: String }
+        var before: [String] = []
         while true {
             let data = try await call("POST", "storage/v1/object/list/media", json: ["prefix": folder, "limit": 100])
             let names = try JSONDecoder().decode([Item].self, from: data).map { "\(folder)/\($0.name)" }
             if names.isEmpty { break }
+            // The server can say yes and still keep them. Asking for ever would never end.
+            guard names != before else { throw CommunityError.server(0, "Your pictures and videos could not be removed, so your account is still there. Try again later.") }
+            before = names
             try await removeFiles(names)
         }
         _ = try await call("POST", "rest/v1/rpc/delete_account", json: [:])
