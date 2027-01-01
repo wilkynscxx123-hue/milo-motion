@@ -210,6 +210,8 @@ struct AlightMotion {
         if l.kind == .text || (l.kind == .shape && !resized && stroke(n, length) == nil) { b.sharpen(&l, canvas) }
         for e in n.all("effect") where e["hidden"] != "true" && e["enabled"] != "false" { effect(e, &l, length, unit, scene) }
 
+        if let m = n.first("brushMask"), m["on"] != "false" { b.notes.drop("Brush masks") }
+
         guard l.kind == .group, let inner = n.first("scene"), s.depth < 12 else {
             b.add(l, s)
             if l.kind == .shape || pictured { border(n, l, s) }

@@ -407,7 +407,7 @@ final class EditorModel {
     /// Swapping the video composition redraws the paused frame without touching the decoders.
     func redraw() {
         guard let timeline, let item = player.currentItem else { return }
-        item.videoComposition = timeline.video(project, height: min(project.height, 540), final: !playing)
+        item.videoComposition = timeline.video(project, height: min(project.height, 540), fps: playing ? min(project.fps, 60) : project.fps, final: !playing)
     }
 
     private func rebuild() {
@@ -424,7 +424,7 @@ final class EditorModel {
                 timeline = t
                 built = Self.timing(snapshot)
                 let item = AVPlayerItem(asset: t.composition)
-                item.videoComposition = t.video(project, height: min(project.height, 540), final: !resume)
+                item.videoComposition = t.video(project, height: min(project.height, 540), fps: resume ? min(project.fps, 60) : project.fps, final: !resume)
                 item.audioMix = t.audioMix
                 item.audioTimePitchAlgorithm = .spectral
                 player.replaceCurrentItem(with: item)
