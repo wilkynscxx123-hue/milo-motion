@@ -101,14 +101,15 @@ struct ImportSheet: View {
 }
 
 extension View {
-    /// A file chooser that ends in the import sheet.
-    func importing(_ choosing: Binding<Bool>, open: ((Project) throws -> Void)? = nil, problem: @escaping (String) -> Void) -> some View {
-        modifier(Importing(choosing: choosing, open: open, problem: problem))
+    /// A file chooser that ends in the import sheet. So does a file sent from another app.
+    func importing(_ choosing: Binding<Bool>, incoming: Binding<URL?> = .constant(nil), open: ((Project) throws -> Void)? = nil, problem: @escaping (String) -> Void) -> some View {
+        modifier(Importing(choosing: choosing, incoming: incoming, open: open, problem: problem))
     }
 }
 
 private struct Importing: ViewModifier {
     @Binding var choosing: Bool
+    @Binding var incoming: URL?
     var open: ((Project) throws -> Void)?
     var problem: (String) -> Void
     @State private var chosen: Chosen?
@@ -117,6 +118,7 @@ private struct Importing: ViewModifier {
     func body(content: Content) -> some View {
         content
             .pickFiles(asking, [.item]) { load($0[0]) }
+            .task(id: incoming) { if let url = incoming { incoming = nil; load(url) } }
             .sheet(item: $chosen) { ImportSheet(file: $0.file, open: open).preferredColorScheme(.dark) }
             #if DEBUG
             .onChange(of: choosing) { _, now in if now, let sample = Demo.importFile { choosing = false; load(sample) } }
@@ -134,6 +136,9 @@ private struct Importing: ViewModifier {
         Task {
             do { chosen = Chosen(file: try await Task.detached(priority: .userInitiated) { try ImportFile(url) }.value) }
             catch { problem(error.localizedDescription) }
+            // iOS leaves its copy of a sent file here. Never anything outside Milo's own folder.
+            let inbox = URL.documentsDirectory.appending(path: "Inbox").resolvingSymlinksInPath().path + "/"
+            if url.resolvingSymlinksInPath().path.hasPrefix(inbox) { try? FileManager.default.removeItem(at: url) }
         }
     }
 }

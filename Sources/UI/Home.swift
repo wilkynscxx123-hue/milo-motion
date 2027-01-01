@@ -36,6 +36,7 @@ struct HomeView: View {
     var library: Library
     var drive: DriveSync
     var community: Community
+    @Binding var incoming: URL?
     enum Shelf: String, CaseIterable { case projects = "Projects", saved = "Saved" }
     enum Order: String, CaseIterable { case recent = "Newest", name = "Name", length = "Length" }
 
@@ -90,6 +91,7 @@ struct HomeView: View {
                 }.id(editor.project.id).transition(.opacity).zIndex(1)
             } else { home.transition(.stay) }
         }
+        .onChange(of: incoming) { _, url in if url != nil { editor?.message = "Close this project to import the file." } }
     }
 
     private var home: some View {
@@ -127,7 +129,7 @@ struct HomeView: View {
                     Button { creating = true } label: { Text("New project") }.buttonStyle(BigButton()).accessibilityIdentifier("New project")
                     Button { importing = true } label: { Label("Import", systemImage: "square.and.arrow.down") }.buttonStyle(Chip(height: 48)).accessibilityIdentifier("Import")
                         .accessibilityHint("Opens a Maki Motion, Alight Motion or After Effects file")
-                        .importing($importing, open: { p in try library.create(p); open(p) }) { problem = $0 }
+                        .importing($importing, incoming: $incoming, open: { p in try library.create(p); open(p) }) { problem = $0 }
                 }
                 SearchField(prompt: "Search projects", text: $search)
             }.padding(.horizontal, Gap.two).padding(.top, Gap.one).padding(.bottom, Gap.two).bar()

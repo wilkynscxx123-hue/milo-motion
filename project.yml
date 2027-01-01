@@ -5,8 +5,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.5.2"
-    CURRENT_PROJECT_VERSION: "9"
+    MARKETING_VERSION: "1.5.3"
+    CURRENT_PROJECT_VERSION: "10"
     TARGETED_DEVICE_FAMILY: "1,2"
     CODE_SIGNING_ALLOWED: "NO"
 targets:
@@ -34,6 +34,22 @@ targets:
         NSPhotoLibraryAddUsageDescription: Saves your exported videos and frames to Photos.
         NSSpeechRecognitionUsageDescription: Turns speech in your clips into captions on this device.
         ITSAppUsesNonExemptEncryption: false
+        # Lets Files and other apps send projects and presets here.
+        LSSupportsOpeningDocumentsInPlace: false
+        CFBundleDocumentTypes:
+          - CFBundleTypeName: Project or preset
+            CFBundleTypeRole: Viewer
+            LSHandlerRank: Alternate
+            LSItemContentTypes: [app.makimotion.project, app.milomotion.aftereffects, public.xml, public.zip-archive]
+        UTImportedTypeDeclarations:
+          - UTTypeIdentifier: app.makimotion.project
+            UTTypeDescription: Maki Motion project
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification: { public.filename-extension: [makiproj] }
+          - UTTypeIdentifier: app.milomotion.aftereffects
+            UTTypeDescription: After Effects project or preset
+            UTTypeConformsTo: [public.data]
+            UTTypeTagSpecification: { public.filename-extension: [aep, aepx, ffx] }
   Tests:
     type: bundle.unit-test
     platform: iOS

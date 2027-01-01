@@ -5,6 +5,7 @@ struct MiloMotionApp: App {
     @State private var library: Library
     @State private var drive: DriveSync
     @State private var community: Community
+    @State private var incoming: URL?      // a file another app sent here
     @Environment(\.scenePhase) private var phase
 
     init() {
@@ -35,8 +36,9 @@ struct MiloMotionApp: App {
         WindowGroup {
             ZStack {
                 if drive.welcome { WelcomeView(drive: drive).transition(.opacity).zIndex(1) }
-                else { HomeView(library: library, drive: drive, community: community) }
+                else { HomeView(library: library, drive: drive, community: community, incoming: $incoming) }
             }
+            .onOpenURL { if $0.isFileURL { incoming = $0 } }
             .motion(Motion.settle, value: drive.welcome)
             .font(.text).preferredColorScheme(.dark).tint(.accent)
         }
