@@ -233,7 +233,7 @@ struct Preview: View {
             let c = model.project.canvas, s = min(geo.size.width / c.width, geo.size.height / c.height), size = CGSize(width: c.width * s, height: c.height * s)
             ZStack {
                 if !ready, let poster { Image(uiImage: poster).resizable().accessibilityHidden(true) }
-                PlayerSurface(player: model.player) { ready = true }.accessibilityIdentifier("preview")
+                PlayerSurface(player: model.player, model: model) { ready = true }.accessibilityIdentifier("preview")
                 Rectangle().strokeBorder(.white.opacity(0.1), lineWidth: 1 / zoom).allowsHitTesting(false)
                 if centred[0] { Color.accent.frame(width: 1 / zoom).allowsHitTesting(false) }
                 if centred[1] { Color.accent.frame(height: 1 / zoom).allowsHitTesting(false) }
@@ -395,14 +395,33 @@ private extension CGSize {
 
 struct PlayerSurface: UIViewRepresentable {
     var player: AVPlayer
+    var model: EditorModel?
     var ready: () -> Void
     final class Surface: UIView {
         var watch: NSKeyValueObservation?
         override static var layerClass: AnyClass { AVPlayerLayer.self }
         var video: AVPlayerLayer { layer as! AVPlayerLayer }
+        private let still = CALayer()
+        private var settled = true
+
+        /// A player shows nothing between two items. The last picture covers that gap, or every cut would flash black.
+        func hold(_ on: Bool) {
+            settled = !on
+            guard on else { return release() }
+            guard let now = video.displayedPixelBuffer().map({ CIImage(cvPixelBuffer: $0) }), let picture = Renderer.shared.context.createCGImage(now, from: now.extent) else { return }
+            change {
+                if still.superlayer == nil { still.contentsGravity = .resizeAspect; layer.addSublayer(still) }
+                still.frame = bounds
+                still.contents = picture
+            }
+        }
+        func release() { if settled, video.isReadyForDisplay, still.contents != nil { change { still.contents = nil } } }
+        override func layoutSubviews() { super.layoutSubviews(); change { still.frame = bounds } }
+        private func change(_ c: () -> Void) { CATransaction.begin(); CATransaction.setDisableActions(true); c(); CATransaction.commit() }
     }
     func makeUIView(context: Context) -> Surface { let v = Surface(); v.video.player = player; v.video.videoGravity = .resizeAspect; v.backgroundColor = .clear
-        v.watch = v.video.observe(\.isReadyForDisplay, options: [.initial, .new]) { layer, _ in if layer.isReadyForDisplay { DispatchQueue.main.async(execute: ready) } }
+        v.watch = v.video.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak v] layer, _ in if layer.isReadyForDisplay { DispatchQueue.main.async { v?.release(); ready() } } }
+        model?.hold = { [weak v] in v?.hold($0) }
         return v
     }
     func updateUIView(_ v: Surface, context: Context) { v.video.player = player }

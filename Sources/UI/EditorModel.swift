@@ -68,6 +68,7 @@ final class EditorModel {
     @ObservationIgnored private var wanted: Double?
     @ObservationIgnored private var observer: Any?
     @ObservationIgnored private var stops: [Any] = []
+    @ObservationIgnored var hold: (Bool) -> Void = { _ in }   // the preview keeps its picture while this is on
     @ObservationIgnored private var left: Date?   // the version that was saved when this editor closed
 
     var layer: Layer? { selection.flatMap { project[$0] } }
@@ -290,7 +291,7 @@ final class EditorModel {
         } catch { message = error.localizedDescription }
     }
     func reorder(_ step: Int) {
-        guard let id = selection else { return }
+        guard let id = selection, unlocked else { return }
         edit { p in
             guard let i = p.layers.firstIndex(where: { $0.id == id }) else { return }
             let peers = p.layers.indices.filter { p.layers[$0].group == p.layers[i].group }
@@ -456,9 +457,11 @@ final class EditorModel {
                 item.videoComposition = t.video(project, height: min(project.height, 540), fps: resume ? min(project.fps, 60) : project.fps, final: !resume)
                 item.audioMix = t.audioMix
                 item.audioTimePitchAlgorithm = .spectral
+                hold(true)
                 player.replaceCurrentItem(with: item)
                 seeking = false
                 await player.seek(to: cm(min(time, project.duration - project.frame)), toleranceBefore: .zero, toleranceAfter: .zero)
+                hold(false)
                 if resume { player.play() }
             } catch { if !(error is CancellationError) { message = "Preview failed. \(error.localizedDescription)" } }
             loading = false

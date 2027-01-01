@@ -28,9 +28,9 @@ final class FlowTests: XCTestCase {
         a.name = name; a.lifetime = .keepAlways; add(a)
     }
     /// Looks at the pixels: the demo's background must be on screen, not black.
-    private func pictureShows() -> Bool {
+    private func pictureShows(tries: Int = 12) -> Bool {
         let picture = app.descendants(matching: .any)["preview"].firstMatch
-        for _ in 0..<12 {
+        for n in 1...tries {
             let f = picture.frame, format = UIGraphicsImageRendererFormat()
             format.scale = 1
             let raw = XCUIScreen.main.screenshot().image
@@ -40,7 +40,7 @@ final class FlowTests: XCTestCase {
             if let cg = dot.cgImage { c?.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1)) }
             print("FLOW picture \(px[0]) \(px[1]) \(px[2]) in \(f)")
             if Int(px[0]) + Int(px[1]) + Int(px[2]) > 120 { return true }
-            sleep(1)
+            if n < tries { sleep(1) }
         }
         return false
     }
@@ -114,7 +114,9 @@ final class FlowTests: XCTestCase {
         for name in ["Cutout", "Extract audio", "Bring forward"] { XCTAssertTrue(app.buttons[name].exists, name) }
         let before = clips.count
         let copy = app.buttons.matching(identifier: "Duplicate").allElementsBoundByIndex.first { $0.isHittable }   // the tool bar has one too, out of sight
-        XCTAssertNotNil(copy); copy?.tap(); sleep(1); shot("clip duplicated")
+        XCTAssertNotNil(copy); copy?.tap()
+        for _ in 0..<6 { XCTAssertTrue(pictureShows(tries: 1), "an edit must not blank the preview") }
+        shot("clip duplicated")
         XCTAssertGreaterThan(clips.count, before, "the copy shows in the timeline")
         app.buttons["Undo"].tap(); sleep(1)
         XCTAssertEqual(clips.count, before)
