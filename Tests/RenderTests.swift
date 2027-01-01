@@ -18,7 +18,7 @@ final class RenderTests: XCTestCase {
     private func star() -> Layer { var l = Layer(name: "s", kind: .shape); l.shape = .star; l.size = 260; l.color = RGBA(r: 1, g: 0.5, b: 0.2, a: 1); return l }
 
     func testKernelsLoad() {
-        for k in [Kernels.tile, Kernels.lens, Kernels.wave, Kernels.glitch, Kernels.particles, Kernels.flow, Kernels.key] { XCTAssertNotNil(k) }
+        for k in [Kernels.tile, Kernels.lens, Kernels.wave, Kernels.glitch, Kernels.particles, Kernels.flow, Kernels.key, Kernels.luma, Kernels.dissolve] { XCTAssertNotNil(k) }
     }
 
     func testEveryEffectDrawsAndMatchesAcrossResolutions() {

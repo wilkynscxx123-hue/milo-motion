@@ -7,10 +7,11 @@ struct AlightMotion {
     private let root: Node
     private let files: [String: Node]      // media, by the address layers use for it
     private let canvas: CGSize             // in units
+    private let fonts: [String: String]    // fonts that came inside the file, by file name
 
-    static func read(_ root: Node, name: String) throws -> Imported {
+    static func read(_ root: Node, name: String, fonts: [String: String] = [:]) throws -> Imported {
         guard root.name == "scene" else { throw ImportProblem.unknown }
-        let reader = AlightMotion(root)
+        let reader = AlightMotion(root, fonts)
         var p = Project()
         let w = reader.width(root), h = reader.height(root)
         let title = root["title"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -25,8 +26,9 @@ struct AlightMotion {
         return reader.b.finish(p, looksNamed: p.name)
     }
 
-    private init(_ root: Node) {
+    private init(_ root: Node, _ fonts: [String: String]) {
         self.root = root
+        self.fonts = fonts
         var found: [String: Node] = [:]
         func look(_ n: Node, _ depth: Int) {
             for m in n.children {
@@ -198,13 +200,14 @@ struct AlightMotion {
         if l.hasSpeed {
             l.trim = max((n.number("inTime") ?? 0) / 1000, 0)
             l[.speed] = Animated(((n.number("speed") ?? 1) / s.pace).clamped(0.05, 20))
-            l[.volume] = property(n, "volume").map { track($0, [1], length)[0].scaled(100) } ?? Animated((n.number("volume") ?? 1) * 100)
+            l[.volume] = (property(n, "volume") ?? n.first("gain")).map { track($0, [1], length)[0].scaled(100) } ?? Animated((n.number("volume") ?? 1) * 100)
         }
         if let mode = n["blending"], !mode.isEmpty, l.isVisual { l.blend = blend(mode) }
 
         place(n.first("transform"), &l, CGSize(width: width(scene), height: height(scene)), unit, length, resized ? size : nil)
         if l.kind != .group || fill == "color" { paint(n, fill, &l, length) }
-        if l.kind == .text, (n.number("wrapWidth") ?? 0) <= 0 { b.settle(&l, canvas) }
+        if l.kind == .text { lines(n, &l, unit) }
+        if l.kind == .text || (l.kind == .shape && !resized && stroke(n, length) == nil) { b.sharpen(&l, canvas) }
         for e in n.all("effect") where e["hidden"] != "true" && e["enabled"] != "false" { effect(e, &l, length, unit, scene) }
 
         guard l.kind == .group, let inner = n.first("scene"), s.depth < 12 else {
@@ -214,7 +217,7 @@ struct AlightMotion {
         }
         let w = width(inner) * unit, h = height(inner) * unit, shrink = min(1, canvas.width / w, canvas.height / h)
         if abs(w - canvas.width) > 1 || abs(h - canvas.height) > 1 { l.box = Box(width: w * shrink, height: h * shrink) }
-        if shrink < 1 { l[.scale] = l[.scale].scaled(1 / shrink) }
+        b.fit(&l, shrink)
         b.add(l, s)
         let pace = s.pace / (n.number("speed") ?? 1).clamped(0.05, 20)
         let window = (max(l.start, s.from), min(l.end, s.to))
@@ -234,6 +237,9 @@ struct AlightMotion {
         l[.anchorY] = pivot[1].scaled(unit)
         l[.rotation] = track(t?.first("rotation"), [0], length)[0]
         l[.opacity] = track(t?.first("opacity"), [1], length)[0].scaled(100)
+        let lean = track(t?.first("tilt"), [0, 0], length)
+        l[.tiltX] = lean[0]; l[.tiltY] = lean[1]
+        if track(t?.first("skew"), [0, 0], length).contains(where: { $0.still != 0 }) { b.notes.drop("Skew") }
 
         let scale = track(t?.first("scale"), [1, 1], length)
         let even = scale[0] == scale[1] && scale[0].value >= 0 && !scale[0].keys.contains { $0.value < 0 }
@@ -257,10 +263,22 @@ struct AlightMotion {
         let font = n["font"] ?? "", query = font.split(separator: "?").last.map(String.init) ?? font
         var parts: [String: String] = [:]
         for p in query.split(separator: "&") { let kv = p.split(separator: "=", maxSplits: 1).map(String.init); if kv.count == 2 { parts[kv[0]] = kv[1].replacingOccurrences(of: "+", with: " ").removingPercentEncoding ?? kv[1] } }
-        let name = parts["name"] ?? font, found = Typeface.match(name, weight: parts["weight"].flatMap(Int.init))
+        let name = parts["name"] ?? font, brought = fonts[name.lowercased()]
+        let found = brought.map { (font: $0, exact: true) } ?? Typeface.match(name, weight: parts["weight"].flatMap(Int.init))
         l.font = found.font
         if !found.exact, !name.isEmpty { b.notes.near("Font “\(name)” is not on this phone, so a similar one is used") }
         if let a = n["align"], a != "center", l.text.contains("\n") { b.notes.near("Lines of text are centred") }
+    }
+
+    /// Text sits in a box that is centred on the layer. Left and right mean the sides of that box.
+    private func lines(_ n: Node, _ l: inout Layer, _ unit: Double) {
+        let box = (n.number("wrapWidth") ?? 0) * unit
+        if box > 1 {
+            l.text = Building.wrap(l, box)
+            let room = box - Double(Renderer.text(l, 1, room: 1e6).1.width)
+            if room > 0, n["align"] == "left" || n["align"] == "right" { b.shift(&l, (n["align"] == "left" ? -0.5 : 0.5) * room) }
+        }
+        b.settle(&l, canvas)
     }
 
     /// The outline a shape is drawn with or a picture is cut to. True when the size itself moves.
@@ -395,18 +413,25 @@ struct AlightMotion {
 
     // MARK: Effects
 
+    private static let alias = ["blur": "gaussianblur", "directionalblur": "dblur", "rgbsplit": "rgbsep", "brightnesscontrast": "brightcont", "saturationvibrance": "satvib",
+                                "solid": "solidcolor", "pulsesize": "pulsate", "randomjitter": "jitter", "twirl": "swirl", "bulge": "pinchbulge", "rastertransform": "transform"]
+
     private func effect(_ e: Node, _ l: inout Layer, _ length: Double, _ unit: Double, _ scene: Node) {
         guard let id = e["id"], !id.isEmpty else { return }
         let full = id.replacingOccurrences(of: "com.alightcreative.", with: "").replacingOccurrences(of: "effects.", with: "")
         var name = full
         while let c = name.last, c.isNumber { name.removeLast() }
+        // Maki Motion names its own effects differently, and add-ons by who made them.
+        let maki = name.hasPrefix("maki."), title = e["name"] ?? full
+        if maki { name.removeFirst(5); name = Self.alias[name] ?? name }
+        if name.hasPrefix("user.") { name = name.split(separator: ".").last.map(String.init) ?? name }
 
         func v(_ key: String, _ normal: Double) -> Animated { track(property(e, key), [normal], length)[0] }
         func pair(_ key: String, _ x: Double, _ y: Double) -> [Animated] { track(property(e, key), [x, y], length) }
         func color(_ key: String, _ normal: [Double]) -> [Animated] { track(property(e, key), normal, length) }
         func on(_ key: String, _ normal: Bool) -> Bool { property(e, key)?["value"].map { $0 == "true" || $0 == "1" } ?? normal }
         func add(_ type: String, _ values: [String: Animated] = [:]) { l.addEffect(.made(type, values)) }
-        func near(_ type: String) { b.notes.near("\(type) stands in for “\(full)”") }
+        func near(_ type: String) { b.notes.near("\(type) stands in for “\(title)”") }
 
         // Movement effects push the layer across the scene. Milo moves the picture inside the layer, so size and turn are taken out.
         let middle = length / 2, size = max(abs(l[.scale].at(middle) * l[.width].at(middle)) / 1e4, 0.05)
@@ -415,6 +440,23 @@ struct AlightMotion {
         let wide = width(scene) * unit
 
         switch name {
+        case "lumakey": add("Luma Key", ["Level": v("threshold", 0.4).scaled(100), "Softness": v("softness", 0.15).scaled(100)])
+        case "mirror" where maki:
+            // The bigger side is the one that can fill the picture.
+            let at = pair("center", 0.5, 0.5), a = v("angle", 90), turn = a.at(0) * .pi / 180
+            let side = (at[0].at(0) - 0.5) * sin(turn) + (at[1].at(0) - 0.5) * cos(turn) < 0
+            add("Mirror", ["Angle": a, "Center X": at[0].scaled(100), "Center Y": at[1].scaled(100), "Side": Animated(side ? 1 : 0)]); near("Mirror")
+        case "textprogress":
+            add("Wipe", ["Start": v("start", 0).scaled(100), "End": v("progress", 1).scaled(100), "Angle": Animated(0), "Softness": Animated(0)]); near("Wipe")
+        case "dissolve-digital-damage":
+            add("Digital Dissolve", ["Amount": v("completion", 0.5).scaled(100), "Block": v("blockSize", 48), "Strength": v("glitchStrength", 0.72).scaled(130),
+                                     "Split": v("chromaSplit", 0.7).scaled(30), "Rate": v("speed", 1).scaled(12), "Seed": v("seed", 19)]); near("Digital Dissolve")
+        case "3d-tilt":
+            l[.tiltX] = Animated.join([l[.tiltX], v("tiltX", 20)]) { $0[0] + $0[1] }
+            l[.tiltY] = Animated.join([l[.tiltY], v("tiltY", 25)]) { $0[0] - $0[1] }
+            if v("zoom", 1).still != 1 { add("Transform", ["Scale": v("zoom", 1).scaled(100)]) }
+            near("Tilt")
+        case "edge-rays-ultra-motion": add("Deep Glow", ["Amount": v("intensity", 1).scaled(40), "Radius": v("reach", 0.2).scaled(300), "Threshold": v("threshold", 0.6).scaled(100)]); near("Deep Glow")
         case "gaussianblur", "boxblur", "fastboxblur", "innerblur", "lensblur", "maskblur":
             add("Gaussian Blur", ["Radius": v("strength", 0.15).scaled(80 * unit)])
             if name != "gaussianblur" { near("Gaussian Blur") }
@@ -491,8 +533,9 @@ struct AlightMotion {
         case "lift":
             l.kind = .adjustment
             b.notes.near("“Copy background” layers change everything below them")
-        default: b.notes.drop("Effect “\(full)”")
+        default: b.notes.drop("Effect “\(title)”"); return
         }
+        if maki, !["lumakey", "mirror", "textprogress"].contains(name) { b.notes.near("“\(title)” is set up from the settings both apps share") }
     }
 }
 

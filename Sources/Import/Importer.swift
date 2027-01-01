@@ -1,6 +1,6 @@
 import Foundation
 
-/// A project or preset from Alight Motion or After Effects, opened but not yet turned into layers.
+/// A project or preset from Alight Motion, Maki Motion or After Effects, opened but not yet turned into layers.
 /// The kind is told by what is inside the file, never by its name.
 final class ImportFile {
     enum Scene { case alight(Node), composition(AfterEffects, Int), preset(AfterEffects) }
@@ -9,6 +9,7 @@ final class ImportFile {
     private(set) var app = ""
     private(set) var scenes: [(name: String, scene: Scene)] = []
     private var zip: Zip?
+    private var fonts: [String: String] = [:]
 
     init(_ url: URL) throws {
         name = Files.title(url.deletingPathExtension().lastPathComponent)
@@ -26,6 +27,13 @@ final class ImportFile {
             let wanted = z.entries.filter { e in
                 let n = e.name.lowercased()
                 return !n.contains("__macosx") && [".xml", ".aep", ".aepx", ".ffx"].contains { n.hasSuffix($0) }
+            }
+            for e in z.entries.filter({ [".ttf", ".otf"].contains(($0.name as NSString).lastPathComponent.lowercased().suffix(4)) }).prefix(40) {
+                guard let d = try? z.data(e, limit: 40 << 20), let font = Typeface.install(d) else { continue }
+                // Inside the file they are numbered: 1_Name.ttf.
+                let file = (e.name as NSString).lastPathComponent.lowercased()
+                fonts[file] = font
+                if let cut = file.firstIndex(of: "_"), file[..<cut].allSatisfy(\.isNumber) { fonts[String(file[file.index(after: cut)...])] = font }
             }
             for e in wanted.prefix(50) { try? read(z.data(e, limit: 200 << 20), (e.name as NSString).lastPathComponent, wanted.count > 1) }
         } else {
@@ -50,7 +58,7 @@ final class ImportFile {
         }
         func scene(_ n: Node, _ depth: Int) -> Node? { n.name == "scene" ? n : depth > 6 ? nil : n.children.lazy.compactMap { scene($0, depth + 1) }.first }
         guard let found = scene(root, 0) else { throw ImportProblem.unknown }
-        app = "Alight Motion"
+        app = found["am"] == "app.makimotion" ? "Maki Motion" : "Alight Motion"
         let title = found["title"]?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         scenes.append((title.isEmpty ? (file as NSString).deletingPathExtension : title, .alight(found)))
     }
@@ -65,7 +73,7 @@ final class ImportFile {
     func build(_ i: Int) throws -> Imported {
         var out: Imported
         switch scenes[i].scene {
-        case .alight(let n): out = try AlightMotion.read(n, name: scenes[i].name)
+        case .alight(let n): out = try AlightMotion.read(n, name: scenes[i].name, fonts: fonts)
         case .composition(let ae, let c): out = try ae.project(ae.comps[c])
         case .preset(let ae): out = try ae.look(named: scenes[i].name)
         }

@@ -244,6 +244,49 @@ final class ImportTests: XCTestCase {
         XCTAssertFalse(isRed(color(still, 810, 480, at: 0)))
     }
 
+    /// What a real Maki Motion project turned out to hold: boxes for text, layers attached to scaled text, brightness keys, clip volume.
+    func testMakiMotionProject() throws {
+        func scene(_ key: String) -> String { """
+            <scene title="Maki" width="3840" height="2160" fps="60" totalTime="2000" bgcolor="#ff000000" am="app.makimotion">
+              <audio id="9" startTime="0" endTime="2000" src="amproj:media/song.mp3"><gain value="0.5" /></audio>
+              <embedScene id="1" label="Inner" startTime="0" endTime="2000" parent="2">
+                <transform><location value="-100,0,0" /><scale value="0.125,0.125" /></transform>
+                <scene width="2160" height="2160" totalTime="2000">
+                  <shape id="4" label="Red" s=".rect" startTime="0" endTime="2000" fillType="color"><transform><location value="1480,1080,0" /></transform>
+                    <fillColor value="#ffff0000" /><property name="size" type="vec2" value="400,400" /></shape>
+                  <shape id="5" label="Matte" s=".rect" startTime="0" endTime="2000" fillType="color" blending="mask"><transform><location value="1480,1080,0" /></transform>
+                    <fillColor value="\(key)" /><property name="size" type="vec2" value="200,200" />
+                    <effect id="maki.lumakey"><property name="threshold" type="float" value="0.416667" /><property name="softness" type="float" value="0.166667" /></effect></shape>
+                </scene>
+              </embedScene>
+              <text id="2" label="Title" startTime="0" endTime="2000" fillType="color" size="18" font="imported?name=Custom.ttf" wrapWidth="512" align="left" parent="3">
+                <transform><location value="100,50,0" /><scale value="4,4" /></transform><fillColor value="#ffffffff" /><content>HHHH</content>
+                <effect id="user.toji-motion.3d-tilt" name="3D Tilt"><property name="tiltX" type="float" value="0" /><property name="tiltY" type="float" value="0" /></effect>
+                <effect id="user.someone.odd" name="Odd One" />
+              </text>
+              <nullobj id="3" label="Null" startTime="0" endTime="2000"><transform><location value="1920,1080,0" /><scale value="2,2" /></transform></nullobj>
+            </scene>
+            """ }
+        let ttf = try Data(contentsOf: XCTUnwrap(Bundle.main.url(forResource: "Archivo", withExtension: "ttf")))
+        let f = try file(zip([("project.xml", Data(scene("#ffffffff").utf8)), ("fonts/1_Custom.ttf", ttf)]), "real.makiproj")
+        XCTAssertEqual(f.app, "Maki Motion")
+        let r = try f.build(0), p = r.project, title = try XCTUnwrap(p.layers.first { $0.name == "Title" })
+        XCTAssertTrue(title.font.contains("Archivo"), title.font)
+        XCTAssertEqual(r.notes.left.map(\.text), ["Effect “Odd One”"])
+        XCTAssertEqual(p.layers.first { $0.kind == .audio }?[.volume].value, 50)
+        XCTAssertEqual(r.missing.keys.sorted(), ["media/song.mp3"])
+        // The title starts at the left side of its box: 2120 - 256 * 8 = 72.
+        func lit(_ xs: StrideTo<Int>) -> Bool { xs.contains { x in color(p, x, 1180)[1] > 120 } }
+        XCTAssertFalse(lit(stride(from: 0, to: 60, by: 6)))
+        XCTAssertTrue(lit(stride(from: 72, to: 260, by: 6)))
+        XCTAssertFalse(lit(stride(from: 1900, to: 2400, by: 12)), "not in the middle of the box")
+        // Attached to the title, which is attached to the null: 2120 - 100 * 8 + 400 = 1720.
+        XCTAssertTrue(isRed(color(p, 1720, 1180)), "\(color(p, 1720, 1180))")
+        XCTAssertFalse(isRed(color(p, 1860, 1180)), "outside the matte")
+        let dark = try file(Data(scene("#ff202020").utf8), "dark.xml").build(0).project
+        XCTAssertFalse(isRed(color(dark, 1720, 1180)), "a dark matte hides everything")
+    }
+
     /// Alight Motion shares a project as a zip with its clips inside.
     private func zip(_ files: [(String, Data)]) throws -> Data {
         func le(_ v: Int, _ n: Int) -> Data { Data((0..<n).map { UInt8(truncatingIfNeeded: v >> ($0 * 8)) }) }

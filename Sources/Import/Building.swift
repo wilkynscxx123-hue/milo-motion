@@ -1,3 +1,4 @@
+import CoreText
 import UIKit
 
 /// What came over, what is only close, and what had to stay behind.
@@ -40,6 +41,7 @@ final class Building {
     var notes = ImportNotes()
     var missing: [String: [UUID]] = [:]
     private var ghosts = Set<UUID>()  // never seen themselves, but something may still follow them
+    private var moved: [UUID: (k: Double, x: Double, y: Double)] = [:]   // how the inside of a layer differs from the file's
     private var drawn = 0             // keys made by sampling a curve
 
     func add(_ layer: Layer, _ s: Scope) {
@@ -90,18 +92,64 @@ final class Building {
 
     /// Milo wraps text near the canvas edge and other apps do not, so long lines are set smaller and scaled back up.
     func settle(_ l: inout Layer, _ canvas: CGSize) {
-        let wide = Renderer.text(l, 1, room: 1e6).1.width, room = canvas.width * 0.93
+        let wide = Double(Renderer.text(l, 1, room: 1e6).1.width), room = Double(canvas.width) * 0.93
         guard wide > room, wide.isFinite else { return }
-        let k = room / wide
+        l.size *= room / wide
+        fit(&l, room / wide)
+    }
+
+    /// Small things scaled up a lot are made big instead, so they are drawn sharp.
+    func sharpen(_ l: inout Layer, _ canvas: CGSize) {
+        func most(_ p: Prop) -> Double { (l[p].keys.map(\.value) + [l[p].keys.isEmpty ? l[p].value : 0]).map(abs).max() ?? 100 }
+        var k = most(.scale) * max(most(.width), most(.height)) / 1e4
+        if l.kind == .text { k = min(k, Double(canvas.width) * 0.93 / max(Double(Renderer.text(l, 1, room: 1e6).1.width), 1)) }
+        k = min(k, 3800 / max(l.size, 1))
+        guard k > 1.2, k.isFinite else { return }
         l.size *= k
-        l[.scale] = l[.scale].scaled(1 / k)
-        l[.anchorX] = l[.anchorX].scaled(k)
-        l[.anchorY] = l[.anchorY].scaled(k)
+        if let b = l.box { l.box?.width = b.width * k; l.box?.height = b.height * k }
+        fit(&l, k)
+    }
+
+    /// Call when what a layer draws was made `k` times as big: it looks the same again, and so does everything attached to it.
+    func fit(_ l: inout Layer, _ k: Double, pivots: Bool = true) {
+        guard k > 0, k != 1 else { return }
+        if l[.scale].still == 100, l[.width].still != 100 || l[.height].still != 100 {
+            l[.width] = l[.width].scaled(1 / k); l[.height] = l[.height].scaled(1 / k)
+        } else { l[.scale] = l[.scale].scaled(1 / k) }
+        if pivots { l[.anchorX] = l[.anchorX].scaled(k); l[.anchorY] = l[.anchorY].scaled(k) }
+        let m = moved[l.id] ?? (1, 0, 0)
+        moved[l.id] = (m.k * k, m.x * k, m.y * k)
+    }
+
+    /// Moves what a layer draws, but not what is attached to it.
+    func shift(_ l: inout Layer, _ x: Double) {
+        l[.anchorX] = l[.anchorX].scaled(1, -x)
+        let m = moved[l.id] ?? (1, 0, 0)
+        moved[l.id] = (m.k, m.x - x, m.y)
+    }
+
+    /// Breaks lines where the other app did.
+    static func wrap(_ l: Layer, _ width: Double) -> String {
+        func long(_ s: String) -> Double { var t = l; t.text = s; return Double(Renderer.text(t, 1, room: 1e6).1.width) }
+        return l.text.prefix(5000).split(separator: "\n", omittingEmptySubsequences: false).map { line in
+            var out: [String] = [], now = ""
+            for w in line.split(separator: " ", omittingEmptySubsequences: false) {
+                let next = now.isEmpty ? String(w) : now + " " + String(w)
+                if !now.isEmpty, long(next) > width { out.append(now); now = String(w) } else { now = next }
+            }
+            return (out + [now]).joined(separator: "\n")
+        }.joined(separator: "\n")
     }
 
     func finish(_ project: Project, looksNamed name: String) -> Imported {
         var p = project
         let parents = Set(layers.compactMap(\.parent))
+        for i in layers.indices {
+            guard let m = layers[i].parent.flatMap({ moved[$0] }) else { continue }
+            layers[i][.x] = layers[i][.x].scaled(m.k, m.x)
+            layers[i][.y] = layers[i][.y].scaled(m.k, m.y)
+            layers[i][.scale] = layers[i][.scale].scaled(m.k)
+        }
         p.layers = layers.filter { !ghosts.contains($0.id) || parents.contains($0.id) }.map(Self.tidy)
         p.mend()
         var out = Imported(project: p, notes: notes, missing: missing)
@@ -207,6 +255,25 @@ extension Effect {
 
 /// The closest font on this phone.
 enum Typeface {
+    private static var folder: URL { Files.root.appending(path: "Fonts") }
+
+    /// Fonts that came with imported projects have to be announced each time the app starts.
+    static func announce() {
+        for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] { CTFontManagerRegisterFontsForURL(f as CFURL, .process, nil) }
+    }
+
+    /// Keeps a font that travelled inside a project. Returns the name layers use for it.
+    static func install(_ data: Data) -> String? {
+        guard let font = CGDataProvider(data: data as CFData).flatMap({ CGFont($0) }), let name = font.postScriptName as String?,
+              !name.isEmpty, name.count < 100, name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_".contains($0)) }) else { return nil }
+        if UIFont(name: name, size: 12) != nil { return name }
+        let url = folder.appending(path: name + ".ttf")
+        try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        guard (try? data.write(to: url, options: .atomic)) != nil else { return nil }
+        CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
+        return UIFont(name: name, size: 12) != nil ? name : nil
+    }
+
     private static func plain(_ s: some StringProtocol) -> String { String(s.lowercased().filter { $0.isLetter || $0.isNumber }) }
 
     static func match(_ name: String, weight: Int? = nil) -> (font: String, exact: Bool) {
@@ -219,6 +286,7 @@ enum Typeface {
             let face = heavy || bold ? faces.first { $0.hasSuffix("-Bold") } ?? faces.first { $0.contains("Bold") } : faces.first { $0.hasSuffix("-Regular") || !$0.contains("-") }
             if let face = face ?? faces.first { return (face, true) }
         }
+        if ["condensed", "compressed", "narrow", "bebas", "oswald", "anton", "league", "fjalla"].contains(where: { plain(name).contains($0) }) { return ("AvenirNextCondensed-" + (heavy ? "Heavy" : "Bold"), false) }
         return (heavy ? "AvenirNext-Heavy" : bold ? "AvenirNext-Bold" : "AvenirNext-DemiBold", false)
     }
 }

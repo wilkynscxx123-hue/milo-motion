@@ -5,9 +5,10 @@ enum Kernels {
     private static let library: Data? = Bundle.main.url(forResource: "default", withExtension: "metallib").flatMap { try? Data(contentsOf: $0) }
     private static func make(_ name: String) -> CIKernel? { library.flatMap { try? CIKernel(functionName: name, fromMetalLibraryData: $0) } }
 
-    static let tile = make("miloTile"), lens = make("miloLens"), wave = make("miloWave"), glitch = make("miloGlitch")
+    static let tile = make("miloTile"), lens = make("miloLens"), wave = make("miloWave"), glitch = make("miloGlitch"), dissolve = make("miloDissolve")
     static let particles = make("miloParticles"), flow = make("miloFlow")
     static let light = library.flatMap { try? CIColorKernel(functionName: "miloLight", fromMetalLibraryData: $0) }
+    static let luma = library.flatMap { try? CIColorKernel(functionName: "miloLuma", fromMetalLibraryData: $0) }
     static let key = library.flatMap { try? CIColorKernel(functionName: "miloKey", fromMetalLibraryData: $0) }
 }
 
@@ -176,6 +177,9 @@ struct EffectSpec: Identifiable {
             let c = hue(v("Key hue"), 1, 1)
             return Kernels.key?.apply(extent: i.extent, arguments: [i, CIVector(x: c.red, y: c.green, z: c.blue), v("Tolerance") / 100, v("Softness") / 100]) ?? i
         },
+        one("Luma Key", "Color", [p("Level", 0, 100, 40), p("Softness", 0, 100, 15)]) { i, v, _ in
+            Kernels.luma?.apply(extent: i.extent, arguments: [i, v("Level") / 100, v("Softness") / 100]) ?? i
+        },
 
         // Blur
         one("Gaussian Blur", "Blur", [p("Radius", 0, 150, 20)]) { i, v, e in blur(i, v("Radius") * e.u) },
@@ -211,6 +215,31 @@ struct EffectSpec: Identifiable {
             guard !r.isInfinite, let k = Kernels.glitch else { return i }
             return k.apply(extent: r.insetBy(dx: -reach, dy: 0), roiCallback: { _, q in q.insetBy(dx: -reach, dy: 0) },
                            arguments: [i, v("Amount") * e.u, max(v("Block") * e.u, 1), v("Split") * e.u, (e.time * v("Rate")).rounded(.down)]) ?? i
+        },
+        one("Digital Dissolve", "Distort", [p("Amount", 0, 100, 35), p("Block", 4, 200, 48), p("Strength", 0, 300, 90), p("Split", 0, 60, 20), p("Rate", 0, 30, 12), p("Seed", 0, 100, 19)]) { i, v, e in
+            let r = i.extent, gone = v("Amount") / 100, reach = (v("Strength") + v("Split")) * e.u
+            guard gone > 0.001 else { return i }
+            guard gone < 0.999 else { return .empty() }
+            guard !r.isInfinite, let k = Kernels.dissolve else { return i }
+            return k.apply(extent: r.insetBy(dx: -reach, dy: 0), roiCallback: { _, q in q.insetBy(dx: -reach, dy: 0) },
+                           arguments: [i, gone, max(v("Block") * e.u, 1), v("Strength") * e.u, v("Split") * e.u, (e.time * v("Rate")).rounded(.down), v("Seed")]) ?? i
+        },
+        one("Mirror", "Distort", [p("Angle", 0, 360, 90), p("Center X", 0, 100, 50), p("Center Y", 0, 100, 50), p("Side", 0, 1, 0)]) { i, v, _ in
+            let r = i.extent, a = v("Angle") * .pi / 180
+            guard !r.isInfinite, !r.isEmpty else { return i }
+            // The line runs along the angle. n points across it, away from the side that is kept.
+            let way: Double = v("Side") < 0.5 ? 1 : -1, nx = sin(a) * way, ny = -cos(a) * way
+            let cx = r.minX + v("Center X") / 100 * r.width, cy = r.maxY - v("Center Y") / 100 * r.height, off = 2 * (cx * nx + cy * ny)
+            func half(_ i: CIImage, _ s: Double) -> CIImage {
+                let g = CIFilter.smoothLinearGradient()
+                g.point0 = CGPoint(x: cx + nx * s * 0.5, y: cy + ny * s * 0.5)
+                g.point1 = CGPoint(x: cx - nx * s * 0.5, y: cy - ny * s * 0.5)
+                g.color0 = .clear
+                g.color1 = .white
+                return i.applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: g.outputImage!])
+            }
+            let turned = i.transformed(by: CGAffineTransform(a: 1 - 2 * nx * nx, b: -2 * nx * ny, c: -2 * nx * ny, d: 1 - 2 * ny * ny, tx: off * nx, ty: off * ny)).cropped(to: r)
+            return half(i, 1).applyingFilter("CIAdditionCompositing", parameters: [kCIInputBackgroundImageKey: half(turned, -1)]).cropped(to: r)
         },
         one("Wave", "Distort", [p("Height", 0, 200, 30), p("Length", 20, 1000, 260), p("Speed", 0, 20, 5)]) { i, v, e in
             let r = i.extent, a = v("Height") * e.u

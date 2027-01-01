@@ -126,7 +126,7 @@ struct HomeView: View {
                 HStack(spacing: Gap.one) {
                     Button { creating = true } label: { Text("New project") }.buttonStyle(BigButton()).accessibilityIdentifier("New project")
                     Button { importing = true } label: { Label("Import", systemImage: "square.and.arrow.down") }.buttonStyle(Chip(height: 48)).accessibilityIdentifier("Import")
-                        .accessibilityHint("Opens an Alight Motion or After Effects file")
+                        .accessibilityHint("Opens a Maki Motion, Alight Motion or After Effects file")
                         .importing($importing, open: { p in try library.create(p); open(p) }) { problem = $0 }
                 }
                 SearchField(prompt: "Search projects", text: $search)
@@ -188,7 +188,7 @@ struct HomeView: View {
         if library.projects.isEmpty, case .syncing = drive.state {
             Blank("Getting your projects", symbol: "icloud.and.arrow.down", hint: "They appear here as they arrive from your account.", inset: 0)
         } else if library.projects.isEmpty {
-            Blank("Make something move", symbol: "film", hint: "Tap New project to start, or Import to open an Alight Motion or After Effects file.", inset: 0)
+            Blank("Make something move", symbol: "film", hint: "Tap New project to start, or Import to open a Maki Motion, Alight Motion or After Effects file.", inset: 0)
         } else if shown.isEmpty, latest == nil {
             Blank("Nothing here", symbol: "folder", hint: "Try another folder or search.", inset: 0)
         } else if library.projects.count == 1, latest != nil {

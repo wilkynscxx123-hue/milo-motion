@@ -55,6 +55,24 @@ float4 miloKey(sample_t s, float3 key, float tolerance, float softness) {
     return s * smoothstep(tolerance, tolerance + max(softness, 0.001), d);
 }
 
+// Keeps what is brighter than a level, judged the way the eye sees it.
+float4 miloLuma(sample_t s, float level, float softness) {
+    float3 c = linear_to_srgb(s.a > 0.0 ? s.rgb / s.a : s.rgb);
+    return s * smoothstep(level, level + max(softness, 0.001), dot(c, float3(0.2126, 0.7152, 0.0722)));
+}
+
+// Blocks drop out one after another. Halfway through, the ones that are left also jump sideways and lose their colours.
+float4 miloDissolve(sampler s, float amount, float block, float jump, float split, float tick, float seed, destination dest) {
+    float2 p = dest.coord(), cell = floor(p / float2(block * 2.0, block));
+    float row = floor(p.y * 4.0 / block), force = sin(amount * 3.14159);
+    float order = hash21(cell + seed) * 0.7 + hash21(float2(row + seed, cell.x)) * 0.3;
+    float keep = smoothstep(amount - 0.02, amount + 0.02, order * 0.96 + 0.02);
+    float moved = hash21(cell + tick * 1.7 + seed) > 0.5 ? (hash21(cell.yx + tick + seed) - 0.5) * 2.0 * jump * force : 0.0;
+    float2 q = p + float2(moved, 0.0), apart = float2(split * force, 0.0);
+    float4 r = s.sample(s.transform(q + apart)), g = s.sample(s.transform(q)), b = s.sample(s.transform(q - apart));
+    return float4(r.r, g.g, b.b, max(g.a, max(r.a, b.a))) * keep;
+}
+
 float4 miloParticles(float cell, float radius, float2 drift, float twinkle, float t, destination dest) {
     float light = 0.0;
     for (int layer = 0; layer < 3; layer++) {

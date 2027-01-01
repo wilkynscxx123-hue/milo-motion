@@ -103,7 +103,7 @@ final class EffectSamples {
         "Lens": ["Curve": 70], "RGB Split": ["Distance": 40], "Glitch": ["Amount": 140, "Block": 60, "Split": 40],
         "Wave": ["Height": 60, "Length": 420], "Twirl": ["Angle": 200, "Radius": 480], "Pixelate": ["Size": 70], "Particles": ["Size": 26, "Spacing": 170],
         "Transform": ["Scale": 72, "Rotation": 12], "Oscillate": ["Distance": 260], "Swing": ["From": -14, "To": 14], "Pulse": ["Smallest": 60, "Largest": 75], "Spin": ["Turns a minute": 4],
-        "Wipe": ["Softness": 12], "Drop Shadow": ["Distance": 70, "Softness": 24, "Opacity": 100], "Fill": ["Red": 30, "Green": 58, "Blue": 100, "Amount": 65], "Sharpen": ["Amount": 300, "Radius": 24], "Flicker": ["Speed": 5],
+        "Wipe": ["Softness": 12], "Drop Shadow": ["Distance": 70, "Softness": 24, "Opacity": 100], "Fill": ["Red": 30, "Green": 58, "Blue": 100, "Amount": 65], "Sharpen": ["Amount": 300, "Radius": 24], "Flicker": ["Speed": 5], "Mirror": ["Center X": 42],
     ]
 
     nonisolated static func draw(_ spec: EffectSpec, _ photo: CIImage) -> CGImage? {

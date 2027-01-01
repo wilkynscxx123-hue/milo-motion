@@ -4,7 +4,7 @@ A native iPhone and iPad motion editor. Swift, SwiftUI, AVFoundation and Core Im
 
 - `Sources/Model`: the project document and every edit. All workspaces share it.
 - `Sources/Engine`: one renderer for preview and export, effects, cutout, slow motion, sound.
-- `Sources/Import`: opens Alight Motion (`.amproj`, XML) and After Effects (`.aep`, `.aepx`, `.ffx`) files and lists what it could not bring over.
+- `Sources/Import`: opens Maki Motion (`.makiproj`), Alight Motion (`.amproj`, XML) and After Effects (`.aep`, `.aepx`, `.ffx`) files and lists what it could not bring over.
 - `Sources/Cloud`: signing in with Google, saving to Drive, and the community. `Google.clientID` names the app to Google.
 - `Sources/UI`: screens. A `Workspace` only says which panels show.
 

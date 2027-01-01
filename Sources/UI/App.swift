@@ -11,6 +11,7 @@ struct MiloMotionApp: App {
         Keychain.forgetAfterReinstall()
         let l = Library()
         l.cleanUp()
+        Typeface.announce()
         Files.clearTemporary()
         // Bars are drawn by UIKit, which does not see SwiftUI's fonts.
         UINavigationBar.appearance().titleTextAttributes = [.font: UIFont.archivo(16, 680, width: 114), .foregroundColor: UIColor(Color.paper)]

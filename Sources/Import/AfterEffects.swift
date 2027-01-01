@@ -289,7 +289,7 @@ struct AfterEffects {
             } else { b.notes.drop("Layers whose source is missing from the file"); if l.name.isEmpty { l.name = "Missing" } }
 
             transform(Dictionary((group("ADBE Transform Group")?.properties ?? []).map { ($0.name, $0.node) }) { a, _ in a }, &l, place)
-            if shrink < 1 { l[.scale] = l[.scale].scaled(1 / shrink) }
+            b.fit(&l, shrink, pivots: false)
             if i.threeD, l[.tiltX].still != 0 || l[.tiltY].still != 0 { b.notes.near("3D turns are drawn as a simple tilt") }
             if l.isVisual, let m = group("ADBE Mask Parade") { masks(m, &l) }
             if l.isVisual {

@@ -7,7 +7,7 @@ enum ImportProblem: LocalizedError {
     case unknown, damaged, empty, tooBig
     var errorDescription: String? {
         switch self {
-        case .unknown: "This is not a file Milo can import. Choose an Alight Motion project or XML, or an After Effects .aep, .aepx or .ffx file."
+        case .unknown: "This is not a file Milo can import. Choose a Maki Motion project, an Alight Motion project or XML, or an After Effects .aep, .aepx or .ffx file."
         case .damaged: "This file is damaged or was saved in a way Milo cannot read."
         case .empty: "There is nothing in this file that Milo can use."
         case .tooBig: "This file is too big to import."
