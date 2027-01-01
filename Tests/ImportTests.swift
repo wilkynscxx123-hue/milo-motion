@@ -96,7 +96,7 @@ final class ImportTests: XCTestCase {
     // MARK: After Effects
 
     private func scene() -> [Piece] {
-        let words = "<< /0 << /1 << /0 [ << /0 << /0 << /0 (HelveticaNeue-Bold) >> >> >> ] >> >> /1 << /1 [ << /0 << /0 (HELLO\\r) /5 << /0 [ << /0 << /0 << /5 << /0 2 >> >> >> >> ] >> /6 << /0 [ << /0 << /0 << /6 << /0 0 /1 120 /53 << /0 << /1 [ 1 0 1 0 ] >> >> >> >> >> >> ] >> >> >> ] >> >>"
+        let words = "/0 << /1 << /0 [ << /0 << /0 << /0 (HelveticaNeue-Bold) >> >> >> ] >> >> /1 << /1 [ << /0 << /0 (HELLO\r) /5 << /0 [ << /0 << /0 << /5 << /0 2 >> >> >> >> ] >> /6 << /0 [ << /0 << /0 << /6 << /0 0 /1 120 /53 << /0 << /1 [ 1 0 1 0 ] >> >> >> >> >> >> ] >> >> >> ] >>"
         let document: Piece = .list("btds", [.list("tdbs", []), .bare("btdk", Data(words.utf8))])
         let inner = comp(2, "Inner", 1920, 1080, [layer(21, "Inside", source: 10, [transform([("ADBE Position", value([1440, 810, 0]))])])])
         let main = comp(1, "Main", 1920, 1080, [
@@ -119,6 +119,7 @@ final class ImportTests: XCTestCase {
         XCTAssertEqual([p.width, p.height, p.fps], [1920, 1080, 30])
         XCTAssertEqual(p.duration, 4, accuracy: 0.01)
         XCTAssertEqual(p.layers.map(\.name), ["Clip", "Nested", "Inside", "Square", "Title"], "bottom first")
+        guard p.layers.count == 5 else { return }
         XCTAssertEqual(p.layers.map(\.kind), [.video, .group, .shape, .shape, .text])
         XCTAssertEqual(r.missing, ["holiday.mp4": [p.layers[0].id]])
 
@@ -236,7 +237,7 @@ final class ImportTests: XCTestCase {
         XCTAssertEqual(square.effects.map(\.type), ["Oscillate"])
         XCTAssertEqual(r.missing.keys.sorted(), ["holiday.mp4"])
         XCTAssertEqual(r.notes.left.map(\.text), ["Effect “strangefilter”"])
-        XCTAssertTrue(r.looks.contains { $0.name.hasSuffix("Square") })
+        XCTAssertEqual(r.looks.map(\.name), ["Neon intro"], "only the square moves, so there is one preset")
         var still = p
         for i in still.layers.indices { still.layers[i].effects = [] }
         XCTAssertTrue(isRed(color(still, 270, 480, at: 0)), "\(color(still, 270, 480, at: 0))")
