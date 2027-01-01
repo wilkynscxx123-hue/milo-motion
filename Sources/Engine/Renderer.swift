@@ -145,15 +145,22 @@ final class Renderer {
         let grown = layer[.scale].at(local) / 100 * max(abs(layer[.width].at(local)), abs(layer[.height].at(local))) / 100
         var zoom = min(max(grown, 1).rounded(.up), 4)
         if layer.kind == .shape { zoom = min(zoom, 7900 / max(layer.outline.width, layer.outline.height, 1) / pass.u) }   // big shapes stay drawable
-        let k = pass.u * zoom
+        var k = pass.u * zoom
         let c = layer.color
-        let key = "\(layer.kind)|\(layer.text)|\(layer.font)|\(layer.kind == .text && UIFont(name: layer.font, size: 12) == nil)|\(layer.size)|\(layer.lettering.map { "\($0)" } ?? "")|\(layer.shape)|\(layer.box.map { "\($0)" } ?? "")|\(c)|\(k)|\(pass.size.width)"
-        if let hit = cache.object(forKey: key as NSString) { return hit.transformed(by: CGAffineTransform(scaleX: 1 / zoom, y: 1 / zoom)) }
+        let key = "\(layer.kind)|\(layer.text)|\(layer.font)|\(layer.kind == .text && UIFont(name: layer.font, size: 12) == nil)|\(layer.size)|\(layer.lettering.map { "\($0)" } ?? "")|\(layer.shape)|\(layer.box.map { "\($0)" } ?? "")|\(c)|\(k)|\(zoom)|\(pass.size.width)"
+        if let hit = cache.object(forKey: key as NSString) { return hit }
 
         let color = UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a)
         var size: CGSize, draw: () -> Void
         if layer.kind == .text {
-            let (s, box) = Self.text(layer, k, room: pass.size.width * zoom)
+            var (s, box) = Self.text(layer, k, room: pass.size.width * zoom)
+            // Long or tall text enlarged for a 4K video would pass the limit and vanish. A little softer is better.
+            let most = max(box.width, box.height) + layer.size * k * 0.5 + 2
+            if most > 7900 {
+                zoom *= 7900 / most
+                k = pass.u * zoom
+                (s, box) = Self.text(layer, k, room: pass.size.width * zoom)
+            }
             let pad = layer.size * k * 0.25
             size = CGSize(width: box.width.rounded(.up) + pad * 2, height: box.height.rounded(.up) + pad * 2)
             draw = { s.draw(with: CGRect(x: pad, y: pad, width: box.width.rounded(.up), height: box.height.rounded(.up)), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil) }
@@ -162,11 +169,11 @@ final class Renderer {
             let path = layer.shape.path(in: CGRect(origin: .zero, size: size), layer.box)
             draw = { color.setFill(); path.fill() }
         }
-        return picture(key, size, draw)?.transformed(by: CGAffineTransform(scaleX: 1 / zoom, y: 1 / zoom))
+        return picture(key, size, scale: 1 / zoom, draw)
     }
 
     /// Draws once, centred on the origin, and remembers it.
-    private func picture(_ name: String, _ size: CGSize, _ draw: () -> Void) -> CIImage? {
+    private func picture(_ name: String, _ size: CGSize, scale: Double = 1, _ draw: () -> Void) -> CIImage? {
         let key = name as NSString
         if let hit = cache.object(forKey: key) { return hit }
         // Phones cap textures at 8192 or more; staying under it avoids a blank layer.
@@ -175,7 +182,7 @@ final class Renderer {
         format.scale = 1
         let drawing = UIGraphicsImageRenderer(size: size, format: format).image { _ in draw() }
         guard let cg = drawing.cgImage else { return nil }
-        let image = CIImage(cgImage: cg).transformed(by: CGAffineTransform(translationX: -size.width / 2, y: -size.height / 2))
+        let image = CIImage(cgImage: cg).transformed(by: CGAffineTransform(scaleX: scale, y: scale).translatedBy(x: -size.width / 2, y: -size.height / 2))
         cache.setObject(image, forKey: key)
         return image
     }

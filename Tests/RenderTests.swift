@@ -43,6 +43,17 @@ final class RenderTests: XCTestCase {
         XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("lettering")); XCTAssertEqual(try JSONDecoder().decode(Layer.self, from: data), l)
     }
 
+    /// Drawn in one piece it would be wider, or taller, than a phone can hold.
+    func testEnlargedTextDoesNotVanishAt4K() {
+        for words in [String(repeating: "W", count: 12), Array(repeating: "W", count: 9).joined(separator: "\n")] {
+            var p = Project(), l = Layer(name: "t", kind: .text); l.text = words; l.size = 140; l[.scale] = Animated(400)
+            p.layers = [l]
+            let small = pixels(draw(p, 0, 360), 160, 90), large = pixels(draw(p, 0, 2160), 160, 90)
+            XCTAssertGreaterThan(small.reduce(0, +), 14400 + 50)
+            XCTAssertLessThan(gap(small, large), 0.05, "the video must look like the preview")
+        }
+    }
+
     func testEveryEffectDrawsAndMatchesAcrossResolutions() {
         for spec in EffectSpec.all {
             var p = Project(), l = star()
