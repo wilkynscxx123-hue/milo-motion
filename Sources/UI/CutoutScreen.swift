@@ -12,6 +12,7 @@ struct CutoutScreen: View {
     @State private var keep = true
     @State private var radius = 0.03
     @State private var stroke: [Cutout.Point] = []
+    @GestureState private var painting = false
     @State private var confirmClear = false
     @State private var playing = false
     @State private var player = AVPlayer()
@@ -111,10 +112,11 @@ struct CutoutScreen: View {
             }
             .frame(width: w, height: h)
             .contentShape(Rectangle())
-            .gesture(DragGesture(minimumDistance: 0).onChanged { v in
+            .gesture(DragGesture(minimumDistance: 0).marks($painting).onChanged { v in
                 guard !running, !playing else { return }
                 stroke.append(.init(x: min(max(v.location.x / w, 0), 1), y: min(max(v.location.y / h, 0), 1)))
             }.onEnded { _ in finishStroke() })
+            .whenOver(painting) { finishStroke() }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
         .accessibilityLabel("Frame \(frame). Tap a subject to select it, or drag to paint.")

@@ -10,13 +10,17 @@ struct EditorTimeline: View {
     @State private var zoomStart: Double?
     @State private var scrubStart: Double?
     @State private var ignoring = false
+    @State private var lanes: [[UUID]]?   // the rows as they were when a clip was picked up
+    @GestureState private var scrubbing = false
+    @GestureState private var pinching = false
 
     private var head: CGFloat { style == .tracks ? 0 : 44 }
     private let rowHeight: CGFloat = 48
 
     private var rows: [[Layer]] {
         let p = model.project
-        if style == .tracks { return p.lanes().reversed().map { $0.compactMap { p[$0] } } }
+        // Rows change as soon as two clips overlap, and a clip that changes rows loses the finger that moves it.
+        if style == .tracks { return (lanes ?? p.lanes()).reversed().map { $0.compactMap { p[$0] } } }
         func list(_ g: UUID?) -> [Layer] { p.layers.reversed().filter { $0.group == g }.flatMap { [$0] + ($0.kind == .group ? list($0.id) : []) } }
         return list(nil).map { [$0] }
     }
@@ -50,10 +54,12 @@ struct EditorTimeline: View {
             .contentShape(Rectangle())
             .onTapGesture(perform: leave)
             .simultaneousGesture(scrub)
-            .simultaneousGesture(MagnifyGesture().onChanged { v in
+            .simultaneousGesture(MagnifyGesture().marks($pinching).onChanged { v in
                 if zoomStart == nil { zoomStart = zoom }
                 zoom = min(max(zoomStart! * v.magnification, 8), 900)
             }.onEnded { _ in zoomStart = nil })
+            .whenOver(pinching) { zoomStart = nil }
+            .whenOver(scrubbing) { scrubStart = nil; ignoring = false }
             // The playhead stays in the middle, so half the width has to hold everything.
             .onChange(of: fit) { zoom = max(min((geo.size.width - head) * 0.47 / model.project.duration, 900), 8) }
         }
@@ -66,16 +72,15 @@ struct EditorTimeline: View {
     private struct Seen: Equatable { var id: UUID?; var height: CGFloat }
 
     private var scrub: some Gesture {
-        DragGesture(minimumDistance: 6).onChanged { v in
+        DragGesture(minimumDistance: 6).marks($scrubbing).onChanged { v in
             if scrubStart == nil, !ignoring {
                 // Vertical drags belong to the layer list.
                 if abs(v.translation.height) > abs(v.translation.width) { ignoring = true; return }
                 scrubStart = model.time
             }
-            if let s = scrubStart, !dragging { model.scrub(s - v.translation.width / zoom) }
+            if let s = scrubStart, lanes == nil { model.scrub(s - v.translation.width / zoom) }
         }.onEnded { _ in scrubStart = nil; ignoring = false }
     }
-    @State private var dragging = false
 
     private func ruler(_ centre: CGFloat) -> some View {
         Canvas { ctx, size in
@@ -89,7 +94,7 @@ struct EditorTimeline: View {
                 let x = centre + (t - model.time) * zoom
                 if x > size.width { break }
                 ctx.fill(Path(CGRect(x: x, y: 13, width: 1, height: 11)), with: .color(.faint))
-                ctx.draw(Text(step < 1 ? String(format: "%gs", (t * 100).rounded() / 100) : "\(Int(t))s").font(.micro).foregroundStyle(Color.muted), at: CGPoint(x: x + 4, y: 11), anchor: .leading)
+                ctx.draw(Text(step < 1 ? String(format: "%gs", (t * 100).rounded() / 100) : t < 60 ? "\(Int(t))s" : String(format: "%d:%02d", Int(t) / 60, Int(t) % 60)).font(.micro).foregroundStyle(Color.muted), at: CGPoint(x: x + 4, y: 11), anchor: .leading)
                 t += step
             }
             for b in model.project.beats {
@@ -106,7 +111,7 @@ struct EditorTimeline: View {
             }
             ForEach(row) { l in
                 let x = centre + (l.start - model.time) * zoom, long = l.duration * zoom, lo = min(max(-x, 0), long)
-                ClipView(model: model, layer: l, zoom: zoom, height: rowHeight - 4, window: lo...max(min(width - x, long), lo), dragging: $dragging)
+                ClipView(model: model, layer: l, zoom: zoom, height: rowHeight - 4, window: lo...max(min(width - x, long), lo), lanes: $lanes)
                     .offset(x: x, y: 2)
             }
             if head > 0, let l = row.first { header(l).frame(width: head, height: rowHeight).background(Color.panel) }
@@ -139,8 +144,9 @@ private struct ClipView: View {
     var zoom: Double
     var height: CGFloat
     var window: ClosedRange<CGFloat>
-    @Binding var dragging: Bool
+    @Binding var lanes: [[UUID]]?
     @State private var origin: Layer?
+    @GestureState private var moving = false
 
     private var selected: Bool { model.selection == layer.id }
 
@@ -164,6 +170,8 @@ private struct ClipView: View {
             .frame(width: width, height: height)
             .contentShape(Rectangle())
             .task(id: layer.media) { Reel.shared.load(layer) }
+            .whenOver(moving) { drop() }
+            .onDisappear { if origin != nil { drop() } }
             .onTapGesture { p in
                 if let t = key(at: p) { model.selection = layer.id; model.scrub(layer.start + t) } else { model.selection = selected ? nil : layer.id }
             }
@@ -213,10 +221,11 @@ private struct ClipView: View {
     }
 
     private func drag(_ change: @escaping (inout Project, Layer, Double) -> Void) -> some Gesture {
-        DragGesture(minimumDistance: 3, coordinateSpace: .global).onChanged { v in
-            if origin == nil { origin = layer; dragging = true }
+        DragGesture(minimumDistance: 3, coordinateSpace: .global).marks($moving).onChanged { v in
+            if origin == nil { origin = layer; lanes = model.project.lanes() }
             guard let from = origin else { return }
             model.edit("drag\(layer.id)") { change(&$0, from, v.translation.width / zoom) }
-        }.onEnded { _ in origin = nil; dragging = false }
+        }.onEnded { _ in drop() }
     }
+    private func drop() { origin = nil; lanes = nil }
 }

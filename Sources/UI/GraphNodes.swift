@@ -96,6 +96,9 @@ struct NodePanel: View {
     @State private var scaleStart: Double?
     @State private var linking: UUID?
     @State private var grabbed: CGPoint?
+    @GestureState private var panning = false
+    @GestureState private var pinching = false
+    @GestureState private var moving = false
     static let size = CGSize(width: 118, height: 50)
 
     var body: some View {
@@ -131,7 +134,7 @@ struct NodePanel: View {
         ZStack(alignment: .topLeading) {
             Color.ink.contentShape(Rectangle())
                 .onTapGesture { linking = nil; model.node = nil }
-                .gesture(DragGesture().onChanged { v in
+                .gesture(DragGesture().marks($panning).onChanged { v in
                     if panStart == nil { panStart = pan }
                     pan = CGSize(width: panStart!.width + v.translation.width, height: panStart!.height + v.translation.height)
                 }.onEnded { _ in panStart = nil })
@@ -152,10 +155,13 @@ struct NodePanel: View {
             .offset(pan)
         }
         .clipped()
-        .simultaneousGesture(MagnifyGesture().onChanged { v in
+        .simultaneousGesture(MagnifyGesture().marks($pinching).onChanged { v in
             if scaleStart == nil { scaleStart = scale }
             scale = min(max(scaleStart! * v.magnification, 0.4), 2)
         }.onEnded { _ in scaleStart = nil })
+        .whenOver(panning) { panStart = nil }
+        .whenOver(pinching) { scaleStart = nil }
+        .whenOver(moving) { grabbed = nil }
     }
 
     private func offset(_ id: UUID, _ port: Int, _ l: Layer) -> CGFloat {
@@ -182,7 +188,7 @@ struct NodePanel: View {
         }
         .frame(width: Self.size.width, height: Self.size.height)
         .onTapGesture { if isEffect { model.node = model.node == id ? nil : id } }
-        .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global).onChanged { v in
+        .gesture(DragGesture(minimumDistance: 4, coordinateSpace: .global).marks($moving).onChanged { v in
             guard isEffect, let e = l.effects.first(where: { $0.id == id }) else { return }
             if grabbed == nil { grabbed = CGPoint(x: e.nodeX, y: e.nodeY) }
             let g = grabbed!

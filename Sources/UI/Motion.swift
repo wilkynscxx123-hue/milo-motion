@@ -55,7 +55,15 @@ extension AnyTransition {
     static let stay = AnyTransition.modifier(active: Dim(to: 0.99), identity: Dim(to: 1))
 }
 
+// iOS can take a touch away, for a call or a second finger, and then `onEnded` never comes.
+extension Gesture {
+    /// True for as long as the gesture lasts, however it ends.
+    func marks(_ on: GestureState<Bool>) -> GestureStateGesture<Self, Bool> { updating(on) { _, now, _ in now = true } }
+}
+
 extension View {
+    /// Runs when a marked gesture is over, also one that was taken away.
+    func whenOver(_ on: Bool, _ done: @escaping () -> Void) -> some View { onChange(of: on) { _, now in if !now { done() } } }
     func motion<V: Equatable>(_ a: Animation, value: V) -> some View { modifier(Moves(animation: a, value: value)) }
     func arrive(_ index: Int = 0) -> some View { modifier(Arrive(index: index)) }
     func pressable(_ down: Bool) -> some View { modifier(Pressable(down: down)) }

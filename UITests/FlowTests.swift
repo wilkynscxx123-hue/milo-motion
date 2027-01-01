@@ -84,6 +84,18 @@ final class FlowTests: XCTestCase {
         XCTAssertGreaterThan(clips.count, before); shot("split")
         app.buttons["Undo"].tap(); sleep(1)
         XCTAssertEqual(clips.count, before)
+        // A clip that changes rows on the way must stay under the finger, and the timeline must still move afterwards.
+        func scroll(_ by: CGFloat) { let from = line.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)); from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: by, dy: 0))); sleep(1) }
+        scroll(-140)
+        let ring = app.descendants(matching: .any)["clip-Ring"].firstMatch
+        ring.tap(); sleep(1)
+        let at = ring.frame.minX, hold = ring.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.3))
+        hold.press(forDuration: 0.05, thenDragTo: hold.withOffset(CGVector(dx: 165, dy: 0))); sleep(1); shot("clip moved past its neighbours")
+        XCTAssertGreaterThan(ring.frame.minX - at, 130, "the clip follows the finger")
+        let put = ring.frame.minX
+        scroll(60)
+        XCTAssertGreaterThan(ring.frame.minX - put, 40, "the timeline still moves")
+        app.buttons["Undo"].tap(); sleep(1)
         // The key button, beat marker and fit moved into the transport bar.
         app.descendants(matching: .any)["clip-Title"].firstMatch.tap()
         app.buttons["Keyframe"].tap(); XCTAssertTrue(app.buttons["Undo"].isEnabled, "the diamond must add a key")

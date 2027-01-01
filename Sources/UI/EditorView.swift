@@ -223,6 +223,10 @@ struct Preview: View {
     @State private var pinchFrom: Double?       // the selected layer's size when two fingers landed on it
     @State private var skip = CGSize.zero       // how far the finger went during a pinch, which is not a move
     @State private var panFrom: CGSize?
+    @State private var began: CGPoint?          // where the finger of this drag landed
+    @State private var letGo: Date?
+    @GestureState private var touching = false
+    @GestureState private var pinching = false
 
     var body: some View {
         GeometryReader { geo in
@@ -240,7 +244,8 @@ struct Preview: View {
             .frame(width: geo.size.width, height: geo.size.height)
             .contentShape(Rectangle())
             .onTapGesture { p in pick(p, geo.size, s) }
-            .gesture(DragGesture(minimumDistance: 5).onChanged { v in
+            .gesture(DragGesture(minimumDistance: 5).marks($touching).onChanged { v in
+                if began != v.startLocation { began = v.startLocation; letGo = nil; hold = nil; panFrom = nil; skip = .zero }
                 if pinchFrom != nil { hold = nil; skip = v.translation; return }
                 if let l = held {
                     if hold == nil { hold = skip == .zero ? grab(l, v.startLocation, geo.size, s) : .move(x: model.value(.prop(.x)), y: model.value(.prop(.y))) }
@@ -256,14 +261,16 @@ struct Preview: View {
                     if panFrom == nil { panFrom = pan }
                     pan = CGSize(width: panFrom!.width + v.translation.width, height: panFrom!.height + v.translation.height)
                 }
-            }.onEnded { _ in hold = nil; panFrom = nil; skip = .zero; centred = [false, false] })
+            }.onEnded { _ in began = nil; hold = nil; panFrom = nil; skip = .zero; centred = [false, false] })
+            .whenOver(touching) { letGo = Date(); centred = [false, false] }   // `hold` stays a moment: a second finger ends the drag and still has to take it back
             .sensoryFeedback(.alignment, trigger: centred) { _, now in now.contains(true) }
-            .simultaneousGesture(MagnifyGesture().onChanged { v in
+            .simultaneousGesture(MagnifyGesture().marks($pinching).onChanged { v in
                 // Two fingers size the selected layer. With nothing selected they zoom the view.
                 if zoomFrom == nil, let l = held, !l.locked {
                     let t = model.local, tol = model.tolerance
                     if pinchFrom == nil {
                         pinchFrom = model.value(.prop(.scale))
+                        if let letGo, Date().timeIntervalSince(letGo) > 0.5 { hold = nil }
                         // The first finger may have begun to drag before the second one landed. That is taken back.
                         switch hold {
                         case .move(let x, let y): model.editLayer("resize") { l in l[.x].set(x, at: t, tolerance: tol); l[.y].set(y, at: t, tolerance: tol) }
@@ -285,6 +292,7 @@ struct Preview: View {
                 if zoomFrom == nil { zoomFrom = zoom }
                 zoom = min(max(zoomFrom! * v.magnification, 0.3), 8)
             }.onEnded { _ in zoomFrom = nil; pinchFrom = nil })
+            .whenOver(pinching) { zoomFrom = nil; pinchFrom = nil }
             .overlay(alignment: .topTrailing) {
                 if zoom != 1 || pan != .zero { Button { zoom = 1; pan = .zero } label: { Label("Reset view", systemImage: "arrow.down.right.and.arrow.up.left") }.buttonStyle(Chip()).padding(Gap.one) }
             }
