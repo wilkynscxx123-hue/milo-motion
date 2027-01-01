@@ -76,7 +76,7 @@ struct PostCard: View {
     private func picture(_ path: String) -> some View {
         let video = post.media_type == "video", shape = min(max(Double(post.width ?? 16) / Double(max(post.height ?? 9, 1)), 0.75), 2)
         return Button { viewing = true } label: {
-            RemoteImage(url: community.client.link(video ? path + ".jpg" : path)).aspectRatio(shape, contentMode: .fit)
+            RemoteImage(url: community.client.link(video ? path + ".jpg" : path), opened: viewing).aspectRatio(shape, contentMode: .fit)
                 .overlay { if video { Image(systemName: "play.fill").font(.icon(20)).foregroundStyle(Color.paper).frame(width: 54, height: 54).background(.black.opacity(0.55), in: Circle()) } }
                 .clipShape(RoundedRectangle(cornerRadius: Round.card)).overlay { RoundedRectangle(cornerRadius: Round.card).strokeBorder(Color.line, lineWidth: 1) }.zoomSource("media", in: frame)
         }.buttonStyle(Press()).accessibilityLabel(video ? "Play video" : "Open picture").accessibilityIdentifier("media-\(post.id)")
@@ -99,26 +99,46 @@ struct PostCard: View {
 private struct RemoteImage: View {
     var url: URL
     var fill = true
+    var opened = false   // opening and closing the full view also gives a picture that failed another go
+    private struct Go: Equatable { var url: URL, opened: Bool, tries: Int }
+    @State private var tries = 0
     @State private var image: UIImage?
+    @State private var shown: URL?
     @State private var failed = false
     private static let cache: NSCache<NSURL, UIImage> = { let c = NSCache<NSURL, UIImage>(); c.countLimit = 40; return c }()
 
     var body: some View {
         (fill ? Color.raised : Color.clear).overlay {
             if let image { Image(uiImage: image).resizable().aspectRatio(contentMode: fill ? .fill : .fit) }
-            else if failed { Image(systemName: "photo.badge.exclamationmark").font(.icon(22)).foregroundStyle(Color.muted).accessibilityLabel("Picture unavailable") }
+            else if failed {
+                VStack(spacing: Gap.two) {
+                    Image(systemName: "photo.badge.exclamationmark").font(.icon(22)).foregroundStyle(Color.muted).accessibilityLabel("Picture unavailable")
+                    // In a post the whole picture is a button already, and opening it tries again.
+                    if !fill { Button("Try again") { tries += 1 }.buttonStyle(Chip(on: false)) }
+                }
+            }
             else { ProgressView() }
         }.clipped()
-        .task(id: url) {
+        .task(id: Go(url: url, opened: opened, tries: tries)) {
+            if shown != url { image = nil; shown = url }
+            if image != nil { return }
             if let kept = Self.cache.object(forKey: url as NSURL) { image = kept; return }
             failed = false
-            do {
-                let (data, _) = try await URLSession.shared.data(from: url)
-                guard let cg = await Task.detached(operation: { Upload.small(data, 1600) }).value else { failed = true; return }
-                let new = UIImage(cgImage: cg)
-                Self.cache.setObject(new, forKey: url as NSURL)
-                image = new
-            } catch { if !Community.stopped(error) { failed = true } }
+            for wait in [1, 3, 0] {   // a weak signal often only needs a second go
+                do {
+                    let (data, answer) = try await URLSession.shared.data(from: url)
+                    if let cg = await Task.detached(operation: { Upload.small(data, 1600) }).value {
+                        let new = UIImage(cgImage: cg)
+                        Self.cache.setObject(new, forKey: url as NSURL)
+                        if !Task.isCancelled { image = new }
+                        return
+                    }
+                    if let code = (answer as? HTTPURLResponse)?.statusCode, code < 500 { break }   // gone or not a picture, so asking again changes nothing
+                } catch { if Community.stopped(error) { return } }
+                if wait > 0 { try? await Task.sleep(for: .seconds(wait)) }
+                if Task.isCancelled { return }
+            }
+            failed = true
         }
     }
 }

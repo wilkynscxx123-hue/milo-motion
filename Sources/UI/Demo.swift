@@ -43,13 +43,32 @@ enum Demo {
         return head.composited(over: body).composited(over: floor).composited(over: ground).cropped(to: all)
     }
 
+    private enum Trace {
+        static let most: Int32 = 64, frames = UnsafeMutablePointer<UnsafeMutableRawPointer?>.allocate(capacity: 64)
+        static var count: Int32 = 0
+    }
     /// Notes every time the screen stops answering, and how much the app itself worked meanwhile. Little work means the machine was the slow one.
     static func watch() {
+        let main = pthread_self()
+        _ = backtrace(Trace.frames, Trace.most)   // loads what it needs now, not in the middle of a pause
+        signal(SIGUSR1) { _ in Trace.count = backtrace(Trace.frames, Trace.most) }
         Thread.detachNewThread {
             while true {
                 let asked = Date(), work = Darwin.clock(), answered = DispatchSemaphore(value: 0)
                 DispatchQueue.main.async { answered.signal() }
                 if answered.wait(timeout: .now() + 1) == .timedOut {
+                    // Ask the main thread where it is. Its answer comes without waiting for it to finish.
+                    Trace.count = 0
+                    pthread_kill(main, SIGUSR1)
+                    usleep(50_000)
+                    if let names = backtrace_symbols(Trace.frames, Trace.count) {
+                        for i in 2..<max(Int(Trace.count), 2) {
+                            // "3  MiloMotion  0x0000 name + 12": the library and the name are what matter.
+                            let words: [String] = names[i].map { String(cString: $0).split(separator: " ").map(String.init) } ?? []
+                            if words.count > 3 { NSLog("DEMO busy %ld %@ %@", i, words[1], words[3]) }
+                        }
+                        free(names)
+                    }
                     answered.wait()
                     NSLog("DEMO stalled %.1f s with %.1f s of work", Date().timeIntervalSince(asked), Double(Darwin.clock() - work) / Double(CLOCKS_PER_SEC))
                 }

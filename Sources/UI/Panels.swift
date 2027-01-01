@@ -288,12 +288,12 @@ struct PanelView: View {
             button("Import a preset", "tray.and.arrow.down") { importing = true }.accessibilityIdentifier("import preset")
                 .importing($importing) { model.message = $0 }
             let match = { (n: String) in search.isEmpty || n.localizedCaseInsensitiveContains(search) }
-            Text("Transitions").font(.section)
+            Text("Transitions").font(.section).padding(.top, Gap.one)
             Flow { ForEach(Presets.builtIn.filter { match($0.name) }) { k in Button(k.name) { model.editLayer { $0.apply(k) } }.buttonStyle(Chip()) } }
-            Text("Filters").font(.section)
+            Text("Filters").font(.section).padding(.top, Gap.one)
             Flow { ForEach(Presets.filters.filter { match($0.0) }, id: \.0) { f in Button(f.0) { filter(f.1) }.buttonStyle(Chip()) } }
             if !Presets.shared.looks.isEmpty {
-                Text("Saved").font(.section)
+                Text("Saved").font(.section).padding(.top, Gap.one)
                 Flow { ForEach(Presets.shared.looks.filter { match($0.name) }) { k in
                     Button(k.name) { model.editLayer { $0.apply(k) } }.buttonStyle(Chip())
                         .contextMenu { Button("Delete", role: .destructive) { Presets.shared.looks.removeAll { $0.id == k.id } } }
@@ -414,7 +414,7 @@ struct PanelView: View {
                     Button(o.name) { model.editLayer { $0.parent = o.id } }.buttonStyle(Chip(on: l.parent == o.id))
                 }
             }
-            Text("Group").font(.section)
+            Text("Group").font(.section).padding(.top, Gap.one)
             Flow {
                 if l.kind == .group { button("Ungroup", "square.stack.3d.up.slash") { model.edit { $0.ungroup(l.id) } } }
                 button("New group", "square.stack.3d.up") { var g: UUID?; model.edit { g = $0.group([l.id]) }; if let g { model.selection = g } }
