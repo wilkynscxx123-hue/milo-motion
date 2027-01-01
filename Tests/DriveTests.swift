@@ -106,6 +106,28 @@ import XCTest
         XCTAssertEqual(lib.projects.count, 1, "and they come back")
     }
 
+    func testFontsAreSavedWithProjectsAndComeBack() async throws {
+        for bad in ["", "../x", "a/b", ".hidden", "a b"] { XCTAssertNil(Typeface.file(bad), bad) }
+        let bytes = try strangeFont("Crchivo"), font = try XCTUnwrap(Typeface.install(bytes)), file = try XCTUnwrap(Typeface.file(font))
+        func saved() -> [FakeDrive.Item] { FakeDrive.items.values.filter { $0.props["kind"] == "font" } }
+        let lib = try library(), s = door(lib)
+        await s.signIn(); await s.settle()
+        var p = Project(), l = Layer(name: "Title", kind: .text); l.font = font; p.layers = [l, Layer(name: "Plain", kind: .text)]
+        try lib.create(p); await s.settle()
+        XCTAssertEqual(saved().map(\.data), [bytes], "only the font that is not on every phone")
+
+        let left = await s.signOut(); XCTAssertTrue(left)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+        await s.signIn(); await s.settle()
+        XCTAssertEqual(lib.projects.count, 1); XCTAssertEqual(try Data(contentsOf: file), bytes, "kept for the next start")
+        XCTAssertEqual(UIFont(name: font, size: 12)?.fontName, font)
+
+        // A project that was saved before fonts were: nothing in it changed, but its font still goes along, once.
+        for i in saved() { FakeDrive.items[i.id] = nil }
+        await s.sync(); await s.sync()
+        XCTAssertEqual(saved().map(\.data), [bytes]); XCTAssertEqual(stored.count, 1); XCTAssertEqual(s.state, .idle)
+    }
+
     func testAnotherAccountCannotTakeOverADevice() async throws {
         let lib = try library(), s = door(lib)
         await s.signIn(); await s.settle(); try lib.create(Project()); await s.sync()

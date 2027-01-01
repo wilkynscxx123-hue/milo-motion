@@ -144,7 +144,7 @@ final class Renderer {
         if layer.kind == .shape { zoom = min(zoom, 7900 / max(layer.outline.width, layer.outline.height, 1) / pass.u) }   // big shapes stay drawable
         let k = pass.u * zoom
         let c = layer.color
-        let key = "\(layer.kind)|\(layer.text)|\(layer.font)|\(layer.size)|\(layer.shape)|\(layer.box.map { "\($0)" } ?? "")|\(c)|\(k)|\(pass.size.width)"
+        let key = "\(layer.kind)|\(layer.text)|\(layer.font)|\(layer.kind == .text && UIFont(name: layer.font, size: 12) == nil)|\(layer.size)|\(layer.shape)|\(layer.box.map { "\($0)" } ?? "")|\(c)|\(k)|\(pass.size.width)"
         if let hit = cache.object(forKey: key as NSString) { return hit.transformed(by: CGAffineTransform(scaleX: 1 / zoom, y: 1 / zoom)) }
 
         let color = UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a)

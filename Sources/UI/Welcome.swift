@@ -72,7 +72,7 @@ struct AccountSheet: View {
                     ProgressView(value: min(Double(library.used) / Double(Library.limit), 1)).tint(library.used > Library.limit * 9 / 10 ? .danger : .paper)
                     Text("\(library.used / 1000) of \(Library.limit / 1000) KB used by projects. Projects saved to your account do not count, and neither do your clips.").font(.note).foregroundStyle(Color.muted)
                 }
-                Section { Text("Projects and their clips are in a Drive folder called Milo Motion, the only files this app can open there. If a project changed in two places, both versions are kept. Cutouts are rendered again on a new device.").font(.note).foregroundStyle(Color.muted) }
+                Section { Text("Projects, their clips and their fonts are in a Drive folder called Milo Motion, the only files this app can open there. If a project changed in two places, both versions are kept. Cutouts are rendered again on a new device.").font(.note).foregroundStyle(Color.muted) }
             }.listRowBackground(Color.raised) }.sheetStyle().navigationTitle("Account").navigationBarTitleDisplayMode(.inline).tint(.accent)
         }
         .interactiveDismissDisabled(busy)

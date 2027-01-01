@@ -311,12 +311,24 @@ enum Typeface {
         for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] { CTFontManagerRegisterFontsForURL(f as CFURL, .process, nil) }
     }
 
-    /// Keeps a font that travelled inside a project. Returns the name layers use for it.
+    /// Where a font is kept. Names come from project files, so anything but a plain font name has no place.
+    static func file(_ name: String) -> URL? {
+        guard !name.isEmpty, name.count < 100, name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_".contains($0)) }) else { return nil }
+        return folder.appending(path: name + ".ttf")
+    }
+
+    /// Takes away fonts no project uses. A font that stayed announced would look installed, and not be kept the next time it comes along.
+    static func sweep(keep: Set<String>) {
+        for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] where !keep.contains(f.lastPathComponent) {
+            CTFontManagerUnregisterFontsForURL(f as CFURL, .process, nil)
+            try? FileManager.default.removeItem(at: f)
+        }
+    }
+
+    /// Keeps a font that travelled with a project. Returns the name layers use for it.
     static func install(_ data: Data) -> String? {
-        guard let font = CGDataProvider(data: data as CFData).flatMap({ CGFont($0) }), let name = font.postScriptName as String?,
-              !name.isEmpty, name.count < 100, name.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || "-_".contains($0)) }) else { return nil }
+        guard let font = CGDataProvider(data: data as CFData).flatMap({ CGFont($0) }), let name = font.postScriptName as String?, let url = file(name) else { return nil }
         if UIFont(name: name, size: 12) != nil { return name }
-        let url = folder.appending(path: name + ".ttf")
         try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         guard (try? data.write(to: url, options: .atomic)) != nil else { return nil }
         CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)

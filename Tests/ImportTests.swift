@@ -4,6 +4,14 @@ import UIKit
 import XCTest
 @testable import MiloMotion
 
+/// A font no phone has: the app's own one under another name.
+func strangeFont(_ name: String) throws -> Data {
+    func wide(_ s: String) -> Data { Data(s.utf8.flatMap { [0, $0] }) }
+    var ttf = try Data(contentsOf: XCTUnwrap(Bundle.main.url(forResource: "Archivo", withExtension: "ttf")))
+    while let r = ttf.range(of: wide("Archivo")) { ttf.replaceSubrange(r, with: wide(name)) }   // names of the same length only
+    return ttf
+}
+
 /// The files are built here piece by piece, the way the other apps lay them out.
 final class ImportTests: XCTestCase {
 
@@ -309,11 +317,8 @@ final class ImportTests: XCTestCase {
         XCTAssertTrue(isRed(color(p, 20, 1080))); XCTAssertTrue(isRed(color(p, 3820, 40)))
     }
 
-    /// The same as above with a font this phone has never seen: the app's own one under another name.
     func testAFontInsideAProjectIsInstalled() throws {
-        func wide(_ s: String) -> Data { Data(s.utf8.flatMap { [0, $0] }) }
-        var ttf = try Data(contentsOf: XCTUnwrap(Bundle.main.url(forResource: "Archivo", withExtension: "ttf")))
-        while let r = ttf.range(of: wide("Archivo")) { ttf.replaceSubrange(r, with: wide("Brchivo")) }
+        let ttf = try strangeFont("Brchivo")
         let xml = """
             <scene title="Maki" width="1920" height="1080" fps="60" totalTime="2000" am="app.makimotion">
               <text id="2" label="Title" startTime="0" endTime="2000" fillType="color" size="18" font="imported?name=AmaticSC_Bold.ttf"><content>HELLO</content></text>

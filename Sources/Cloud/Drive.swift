@@ -480,6 +480,18 @@ final class DriveSync {
         let mediaIDs = Dictionary(files.filter { $0.appProperties?["kind"] == "media" }.map { ($0.name, $0.id) }) { a, _ in a }
         let remote = Dictionary(files.compactMap { f in f.appProperties?["project"].flatMap(UUID.init(uuidString:)).map { ($0, f) } }) { a, _ in a }
 
+        /// Sends the fonts Drive does not have yet and gets the ones missing here.
+        var fonts = Dictionary(files.filter { $0.appProperties?["kind"] == "font" }.map { ($0.name, $0.id) }) { a, _ in a }
+        func share(fontsOf layers: [Layer]) async throws {
+            for name in Set(layers.filter { $0.kind == .text }.map(\.font)) {
+                guard let url = Typeface.file(name) else { continue }
+                let id = fonts[url.lastPathComponent]
+                if FileManager.default.fileExists(atPath: url.path) {
+                    if id == nil { fonts[url.lastPathComponent] = try await client.put(url, name: url.lastPathComponent, type: "application/octet-stream", properties: ["kind": "font"], folder: folder, replacing: nil).id }
+                } else if let id { _ = Typeface.install(try await client.download(id)) }
+            }
+        }
+
         func push(_ p: Project, over file: DriveClient.File?, copy: Bool = false) async throws {
             state = .syncing("Saving \(p.name)")
             // Media first: a project never appears in Drive before the clips it needs.
@@ -487,6 +499,7 @@ final class DriveSync {
                 _ = try await client.put(Files.media(name), name: name, type: "application/octet-stream", properties: ["kind": "media"], folder: folder, replacing: nil)
                 media.insert(name)
             }
+            try await share(fontsOf: p.layers)
             // Someone else may have saved while the clips were uploading.
             if let file, try await client.checksum(file.id) != file.md5Checksum { again = true; return }
             let temp = URL.temporaryDirectory.appending(path: UUID().uuidString)
@@ -505,6 +518,7 @@ final class DriveSync {
                 guard name == (name as NSString).lastPathComponent, !name.hasPrefix("."), let id = mediaIDs[name] else { continue }
                 try await client.download(id, to: Files.media(name))
             }
+            try await share(fontsOf: p.layers)
             return p
         }
 
@@ -517,6 +531,7 @@ final class DriveSync {
             catch { trouble = error }
         }
         try await each { try await self.pass(presets: client, files, folder) }
+        try await each { try await share(fontsOf: self.library.projects.flatMap(\.layers)) }   // also for projects that were saved without them
 
         for id in Set(library.projects.map(\.id)).union(remote.keys) { try await each {
             let local = library.projects.first { $0.id == id }, file = remote[id]
