@@ -13,7 +13,7 @@ enum Sound {
         reader.add(output)
         guard reader.startReading() else { throw reader.error ?? CocoaError(.fileReadCorruptFile) }
         while let sample = output.copyNextSampleBuffer() {
-            guard let block = CMSampleBufferGetDataBuffer(sample) else { continue }
+            guard let block = CMSampleBufferGetDataBuffer(sample), CMBlockBufferGetDataLength(block) >= 4 else { continue }
             var data = [Float](repeating: 0, count: CMBlockBufferGetDataLength(block) / 4)
             data.withUnsafeMutableBytes { _ = CMBlockBufferCopyDataBytes(block, atOffset: 0, dataLength: $0.count, destination: $0.baseAddress!) }
             each(data)
@@ -74,16 +74,21 @@ enum Captions {
     }
 
     static func make(for layer: Layer) async throws -> [Line] {
-        guard let name = layer.media else { throw Problem.silent }
+        guard let name = layer.media, let used = Self.used(by: layer) else { throw Problem.silent }
+        let asset = AVURLAsset(url: Files.media(name))
+        guard try await !asset.loadTracks(withMediaType: .audio).isEmpty else { throw Problem.silent }
+        let end = min(used.upperBound, try await asset.load(.duration).seconds)
+        guard end > used.lowerBound else { throw Problem.silent }
         let status = await withCheckedContinuation { c in SFSpeechRecognizer.requestAuthorization { c.resume(returning: $0) } }
         guard status == .authorized else { throw Problem.denied }
         guard let recognizer = SFSpeechRecognizer(), recognizer.supportsOnDeviceRecognition, recognizer.isAvailable else { throw Problem.unavailable }
 
         let audio = URL.temporaryDirectory.appending(path: UUID().uuidString + ".m4a")
         defer { try? FileManager.default.removeItem(at: audio) }
-        guard let session = AVAssetExportSession(asset: AVURLAsset(url: Files.media(name)), presetName: AVAssetExportPresetAppleM4A) else { throw Problem.silent }
+        guard let session = AVAssetExportSession(asset: asset, presetName: AVAssetExportPresetAppleM4A) else { throw Problem.silent }
         session.outputURL = audio
         session.outputFileType = .m4a
+        session.timeRange = CMTimeRange(start: cm(used.lowerBound), end: cm(end))   // not an hour of film for a cut of ten seconds
         await session.export()
         if session.status != .completed { throw session.error ?? Problem.silent }
 
@@ -96,13 +101,19 @@ enum Captions {
                 guard !finished else { return }
                 if let result, result.isFinal {
                     finished = true
-                    c.resume(returning: result.bestTranscription.segments.map { Line(text: $0.substring, start: $0.timestamp, end: $0.timestamp + $0.duration) })
+                    c.resume(returning: result.bestTranscription.segments.map { Line(text: $0.substring, start: used.lowerBound + $0.timestamp, end: used.lowerBound + $0.timestamp + $0.duration) })
                 } else if let error { finished = true; c.resume(throwing: error) }
             }
         }
         let lines = Self.lines(words, in: layer)
         if lines.isEmpty { throw Problem.silent }
         return lines
+    }
+
+    /// The part of the file this layer plays, with a little around it so a word at the cut is heard whole.
+    static func used(by layer: Layer) -> ClosedRange<Double>? {
+        guard let first = layer.segments().first, let last = layer.segments().last else { return nil }
+        return max(first.source - 0.5, 0)...max(last.source + last.length * last.rate + 0.5, 0.5)
     }
 
     /// Back to timeline time, keeping the words the trimmed clip actually plays. Words first, so a cut never costs a whole line.

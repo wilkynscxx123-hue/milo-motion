@@ -68,6 +68,7 @@ final class EditorModel {
     @ObservationIgnored private var wanted: Double?
     @ObservationIgnored private var observer: Any?
     @ObservationIgnored private var stops: [Any] = []
+    @ObservationIgnored private var left: Date?   // the version that was saved when this editor closed
 
     var layer: Layer? { selection.flatMap { project[$0] } }
     /// Playhead inside the selected layer.
@@ -102,6 +103,7 @@ final class EditorModel {
         pause()
         building?.cancel()
         saveNow()
+        left = project.updated
         if let observer { player.removeTimeObserver(observer) }
         observer = nil
         stops.forEach(NotificationCenter.default.removeObserver)
@@ -158,6 +160,11 @@ final class EditorModel {
     }
     func saveNow() {
         saving?.cancel()
+        if let left {
+            // Something slow, like adding a clip, finished after closing. Newer edits and a deleted project win over it.
+            guard library.projects.first(where: { $0.id == project.id })?.updated == left else { return }
+            self.left = project.updated
+        }
         do { try library.save(project) } catch { message = error.localizedDescription }
     }
 
@@ -312,6 +319,8 @@ final class EditorModel {
         guard let l = layer, l.kind == .video, let name = l.media, local >= 0, local < l.duration else { message = "Move the playhead over a video first."; return }
         guard unlocked else { return }
         let t = time, at = local   // both may move on while the frame is read
+        busy = "Freezing this frame"
+        defer { busy = nil }
         do {
             let image = try await Self.still(name, l.sourceTime(at))
             guard let data = UIImage(cgImage: image).pngData() else { return }
@@ -394,6 +403,8 @@ final class EditorModel {
     }
 
     func saveFrame() async {
+        busy = "Saving this frame"
+        defer { busy = nil }
         do {
             let t = try await Timeline.build(project)
             let g = AVAssetImageGenerator(asset: t.composition)
@@ -417,6 +428,7 @@ final class EditorModel {
     }
 
     private func refresh() {
+        guard left == nil else { return }
         if Self.timing(project) != built { rebuild() } else { redraw() }
     }
 

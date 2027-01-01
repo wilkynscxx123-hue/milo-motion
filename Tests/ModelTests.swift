@@ -113,6 +113,29 @@ final class ModelTests: XCTestCase {
         m.close()
     }
 
+    /// A clip that is still being added when the project closes finishes later, in an editor nobody sees.
+    @MainActor func testClosedEditorNeverUndoesNewerWork() throws {
+        let lib = Library(folder: try temp(), spare: try temp())
+        var p = Project(); p.layers = [video()]
+        try lib.create(p)
+        func open() -> EditorModel { EditorModel(lib.projects.first { $0.id == p.id }!, library: lib) }
+        func names() -> [String]? { lib.projects.first { $0.id == p.id }?.layers.map(\.name) }
+
+        let first = open()
+        first.close()
+        first.edit { $0.layers[0].name = "late" }; first.saveNow()
+        XCTAssertEqual(names(), ["late"], "nothing else changed, so the work is kept")
+
+        let second = open()
+        second.edit { $0.layers[0].name = "newer" }; second.close()
+        first.edit { $0.layers[0].name = "stale" }; first.saveNow()
+        XCTAssertEqual(names(), ["newer"])
+
+        lib.delete(p.id)
+        second.edit { $0.layers[0].name = "ghost" }; second.saveNow()
+        XCTAssertNil(names(), "a deleted project stays deleted")
+    }
+
     @MainActor func testStorageLimitHoldsAndNothingIsLost() throws {
         let lib = Library(folder: try temp(), spare: try temp())
         func project(_ bytes: Int) -> Project { var p = Project(), l = Layer(name: "t", kind: .text); l.text = String(repeating: "a", count: bytes); p.layers = [l]; return p }
@@ -200,6 +223,8 @@ final class ModelTests: XCTestCase {
         // A clip cut in the middle of a line keeps the words it still plays.
         var l = video(); l.start = 10; l.trim = 0.55; l.duration = 1
         let lines = Captions.lines(words, in: l)
+        let used = Captions.used(by: l)!
+        XCTAssertEqual(used.lowerBound, 0.05, accuracy: 0.001); XCTAssertEqual(used.upperBound, 2.05, accuracy: 0.001)
         XCTAssertEqual(lines.map(\.text), ["w2 w3 w4"]); XCTAssertEqual(lines[0].start, 10.05, accuracy: 0.001)
     }
 }

@@ -202,6 +202,8 @@ final class CutoutJob {
         let last = layer.kind == .image ? 0 : max(first, layer.sourceFrame(max(layer.duration - 0.001, 0)))
         let began = Date()
         task = Task {
+            UIApplication.shared.isIdleTimerDisabled = true   // a phone that locks itself stops the render
+            defer { UIApplication.shared.isIdleTimerDisabled = false }
             do {
                 let work = CutoutWork(url: Files.media(name), isImage: layer.kind == .image, fps: layer.mediaFPS, turns: layer.mediaTurns, cut: cut, detect: detect)
                 var count = 0

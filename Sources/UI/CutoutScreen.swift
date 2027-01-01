@@ -15,6 +15,9 @@ struct CutoutScreen: View {
     @State private var confirmClear = false
     @State private var playing = false
     @State private var player = AVPlayer()
+    @State private var heading = CutoutJob.Direction.forward
+    @State private var away: CutoutJob.Direction?   // a render to carry on with when the app is back
+    @Environment(\.scenePhase) private var phase
 
     private var layer: Layer { model.layer ?? Layer(name: "", kind: .image) }
     private var cut: Cutout { layer.cutout ?? Cutout() }
@@ -52,6 +55,14 @@ struct CutoutScreen: View {
         .task(id: Shown(frame: playing ? -1 : frame, cut: cut, ready: !playing && job.ready.contains(frame))) { if !playing { await load() } }
         .task(id: playing) { if playing { await play() } }
         .onChange(of: job.frame) { _, f in if running { frame = f } }
+        // iOS takes the GPU from an app that leaves the screen, and frames rendered without it are empty.
+        .onChange(of: phase) { _, p in
+            if p != .active { if running { away = heading; job.pause() } }
+            else if let d = away {
+                away = nil
+                Task { await job.finish(); if case .paused(let at) = job.state { frame = at; start(d) } }
+            }
+        }
         .confirmationDialog("Remove this cutout and its rendered frames?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Remove cutout", role: .destructive) { clear() }
         }
@@ -194,6 +205,7 @@ struct CutoutScreen: View {
     private func start(_ d: CutoutJob.Direction) {
         playing = false
         if layer.cutout == nil { change { _ in } }
+        heading = d
         job.render(layer, from: frame, d)
     }
 

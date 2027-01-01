@@ -44,6 +44,11 @@ final class FlowTests: XCTestCase {
         }
         return false
     }
+    /// The app's log has "close tapped" when it got the tap, so a lost one can be told from a broken button.
+    private func closeProject() {
+        app.buttons["Close project"].tap()
+        if !app.buttons["New project"].waitForExistence(timeout: 5), app.buttons["Close project"].exists { print("FLOW a tap was lost"); app.buttons["Close project"].tap() }
+    }
     private func layout(_ name: String) {
         app.buttons["Workspace"].tap()
         let b = app.buttons["layout-\(name)"]
@@ -131,7 +136,7 @@ final class FlowTests: XCTestCase {
         turn(.landscapeLeft); app.buttons["tool-Edit"].tap(); app.buttons["Cutout"].tap()
         XCTAssertTrue(app.buttons["render"].waitForExistence(timeout: 5)); sleep(1); shot("sideways cutout")
         XCTAssertTrue(app.buttons["render"].isHittable, "Render must be in reach on its side"); app.buttons["Done"].tap()
-        app.buttons["Close project"].tap(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(4); shot("sideways home")
+        closeProject(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(4); shot("sideways home")
         app.buttons["Community"].tap(); sleep(2); shot("sideways community")
     }
 
@@ -172,6 +177,10 @@ final class FlowTests: XCTestCase {
         app.buttons["tool-Edit"].tap(); app.buttons["Cutout"].tap()
         XCTAssertTrue(app.buttons["render"].waitForExistence(timeout: 5)); sleep(1)
         shot("cutout before"); app.buttons["render"].tap(); sleep(6); shot("cutout after")
+        if app.buttons["stop"].exists {
+            XCUIDevice.shared.press(.home); sleep(2); app.activate()
+            XCTAssertTrue(app.buttons["stop"].waitForExistence(timeout: 15), "the render carries on after coming back")
+        }
         if app.buttons["stop"].exists { app.buttons["stop"].tap(); sleep(1) }
         app.buttons["Play clip"].tap()
         XCTAssertTrue(app.buttons["Pause clip"].waitForExistence(timeout: 5)); shot("cutout playing")
@@ -190,7 +199,7 @@ final class FlowTests: XCTestCase {
     }
 
     func testWelcomeSignInSavesAndSignOut() {
-        app.buttons["Close project"].tap()
+        closeProject()
         XCTAssertTrue(app.buttons["Storage"].waitForExistence(timeout: 8)); app.buttons["Storage"].tap()
         let saved = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'All projects saved'")).firstMatch
         XCTAssertTrue(saved.waitForExistence(timeout: 60), "the project saves without being asked"); shot("account")
@@ -201,21 +210,21 @@ final class FlowTests: XCTestCase {
     }
 
     func testHomeNewProjectAndStorage() {
-        app.buttons["Close project"].tap()
+        closeProject()
         XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(5); shot("home")
         XCTAssertTrue(app.buttons["project-Demo"].exists, "a closed project must be in the list")
         app.buttons["project-Demo"].tap(); XCTAssertTrue(app.descendants(matching: .any)["clip-Title"].firstMatch.waitForExistence(timeout: 5))
-        app.buttons["Close project"].tap(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5))
+        closeProject(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5))
         app.buttons["Storage"].tap(); sleep(1); shot("storage"); app.swipeDown(velocity: .fast); sleep(1)
         app.buttons["start-Vertical"].tap(); XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 5)); sleep(1); shot("vertical")
-        app.buttons["Close project"].tap(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(1)
+        closeProject(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(1)
         app.buttons["New project"].tap(); sleep(1); shot("new project")
         app.buttons["Create"].tap()
         XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 5)); shot("empty editor")
     }
 
     func testImportAlightMotionProjectAndPreset() {
-        app.buttons["Close project"].tap()
+        closeProject()
         XCTAssertTrue(app.buttons["Import"].waitForExistence(timeout: 8)); sleep(1); app.buttons["Import"].tap()
         let open = app.buttons["open import"]
         XCTAssertTrue(open.waitForExistence(timeout: 15)); sleep(1); shot("import report")
@@ -234,7 +243,7 @@ final class FlowTests: XCTestCase {
     }
 
     private func openCommunity() {
-        app.buttons["Close project"].tap()
+        closeProject()
         XCTAssertTrue(app.buttons["Community"].waitForExistence(timeout: 5)); sleep(1)
         app.buttons["Community"].tap()
         XCTAssertTrue(app.buttons["enter"].waitForExistence(timeout: 10)); shot("community sign in"); app.buttons["enter"].tap()
