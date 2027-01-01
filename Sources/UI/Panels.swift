@@ -219,49 +219,65 @@ struct PanelView: View {
         }
     }
 
+    private func heading(_ title: String) -> some View { Text(title).font(.section).padding(.top, Gap.one) }
+
     private var edit: some View {
-        Flow {
-            button("Split", "scissors") { model.split() }
-            button("Delete", "trash") { model.delete() }
-            button("Delete and close gap", "arrow.left.to.line") { model.delete(ripple: true) }
-            button("Duplicate", "plus.square.on.square") { model.duplicate() }
-            button("Copy", "doc.on.doc") { model.copy() }
-            if !EditorModel.clipboard.isEmpty { button("Paste", "doc.on.clipboard") { model.paste() } }
-            button("Up", "square.2.layers.3d.top.filled") { model.reorder(1) }
-            button("Down", "square.2.layers.3d.bottom.filled") { model.reorder(-1) }
+        Group {
+            Flow {
+                button("Split", "scissors") { model.split() }
+                button("Duplicate", "plus.square.on.square") { model.duplicate() }
+                button("Copy", "doc.on.doc") { model.copy() }
+                if !EditorModel.clipboard.isEmpty { button("Paste", "doc.on.clipboard") { model.paste() } }
+                button("Delete", "trash") { model.delete() }
+                button("Delete and close gap", "arrow.left.to.line") { model.delete(ripple: true) }
+            }
             if let l = model.layer {
-                button(l.locked ? "Unlock" : "Lock", l.locked ? "lock.open" : "lock") { model.edit { $0[l.id]?.locked.toggle() } }
-                button(l.hidden ? "Show" : "Hide", l.hidden ? "eye" : "eye.slash") { model.edit { $0[l.id]?.hidden.toggle() } }
-                if l.hasSpeed || l.kind == .image {
-                    button("Replace from Files", "arrow.triangle.2.circlepath") { swapping = true }
-                        .pickFiles($swapping, l.kind == .audio ? [.audio, .movie] : [.movie, .image]) { urls in Task { await model.replaceClip(urls[0]) } }
-                    if l.kind != .audio {
-                        PhotosPicker(selection: $swap, matching: .any(of: [.videos, .images])) { Label("Replace from Photos", systemImage: "photo.on.rectangle") }.buttonStyle(Chip())
-                            .onChange(of: swap) { _, item in
-                                guard let item else { return }
-                                swap = nil
-                                Task {
-                                    do {
-                                        guard let f = try await item.loadTransferable(type: PickedFile.self) else { model.message = "That item could not be read."; return }
-                                        await model.replaceClip(f.url)
-                                        try? FileManager.default.removeItem(at: f.url)
-                                    } catch { model.message = error.localizedDescription }
-                                }
-                            }
-                    }
+                if l.kind == .video || l.kind == .image { heading(l.kind == .video ? "Clip" : "Picture"); picture(l) }
+                if l.hasSpeed { heading("Sound"); hearing(l) }
+                heading("Layer")
+                Flow {
+                    button("Bring forward", "square.2.layers.3d.top.filled") { model.reorder(1) }
+                    button("Send back", "square.2.layers.3d.bottom.filled") { model.reorder(-1) }
+                    button(l.locked ? "Unlock" : "Lock", l.locked ? "lock.open" : "lock") { model.edit { $0[l.id]?.locked.toggle() } }
+                    button(l.hidden ? "Show" : "Hide", l.hidden ? "eye" : "eye.slash") { model.edit { $0[l.id]?.hidden.toggle() } }
+                    if !l.hasSpeed, !model.project.beats.isEmpty { button("Cut to beats", "scissors.badge.ellipsis") { model.cutToBeats() } }
                 }
-                if model.canCut { button("Cutout", "person.crop.rectangle") { model.openCutout() } }
-                if l.kind == .video {
-                    button("Freeze frame", "snowflake") { Task { await model.freeze() } }
-                    button("Extract audio", "waveform") { model.extractAudio() }
-                }
-                if l.hasSpeed {
-                    button("Find beats", "metronome") { Task { await model.findBeats() } }
-                    button("Captions", "captions.bubble") { Task { await model.caption() } }
-                }
-                if !model.project.beats.isEmpty { button("Cut to beats", "scissors.badge.ellipsis") { model.cutToBeats() } }
             }
         }
+    }
+
+    private func picture(_ l: Layer) -> some View {
+        Flow {
+            button("Cutout", "person.crop.rectangle") { model.openCutout() }
+            if l.kind == .video { button("Freeze frame", "snowflake") { Task { await model.freeze() } } }
+            replace(l)
+            PhotosPicker(selection: $swap, matching: .any(of: [.videos, .images])) { Label("Replace from Photos", systemImage: "photo.on.rectangle") }.buttonStyle(Chip())
+                .onChange(of: swap) { _, item in
+                    guard let item else { return }
+                    swap = nil
+                    Task {
+                        do {
+                            guard let f = try await item.loadTransferable(type: PickedFile.self) else { model.message = "That item could not be read."; return }
+                            await model.replaceClip(f.url)
+                            try? FileManager.default.removeItem(at: f.url)
+                        } catch { model.message = error.localizedDescription }
+                    }
+                }
+        }
+    }
+
+    private func hearing(_ l: Layer) -> some View {
+        Flow {
+            if l.kind == .video { button("Extract audio", "waveform") { model.extractAudio() } } else { replace(l) }
+            button("Captions", "captions.bubble") { Task { await model.caption() } }
+            button("Find beats", "metronome") { Task { await model.findBeats() } }
+            if !model.project.beats.isEmpty { button("Cut to beats", "scissors.badge.ellipsis") { model.cutToBeats() } }
+        }
+    }
+
+    private func replace(_ l: Layer) -> some View {
+        button("Replace from Files", "arrow.triangle.2.circlepath") { swapping = true }
+            .pickFiles($swapping, l.kind == .audio ? [.audio, .movie] : [.movie, .image]) { urls in Task { await model.replaceClip(urls[0]) } }
     }
 
     private var blurToggle: some View {
@@ -288,12 +304,12 @@ struct PanelView: View {
             button("Import a preset", "tray.and.arrow.down") { importing = true }.accessibilityIdentifier("import preset")
                 .importing($importing) { model.message = $0 }
             let match = { (n: String) in search.isEmpty || n.localizedCaseInsensitiveContains(search) }
-            Text("Transitions").font(.section).padding(.top, Gap.one)
+            heading("Transitions")
             Flow { ForEach(Presets.builtIn.filter { match($0.name) }) { k in Button(k.name) { model.editLayer { $0.apply(k) } }.buttonStyle(Chip()) } }
-            Text("Filters").font(.section).padding(.top, Gap.one)
+            heading("Filters")
             Flow { ForEach(Presets.filters.filter { match($0.0) }, id: \.0) { f in Button(f.0) { filter(f.1) }.buttonStyle(Chip()) } }
             if !Presets.shared.looks.isEmpty {
-                Text("Saved").font(.section).padding(.top, Gap.one)
+                heading("Saved")
                 Flow { ForEach(Presets.shared.looks.filter { match($0.name) }) { k in
                     Button(k.name) { model.editLayer { $0.apply(k) } }.buttonStyle(Chip())
                         .contextMenu { Button("Delete", role: .destructive) { Presets.shared.looks.removeAll { $0.id == k.id } } }
@@ -404,6 +420,9 @@ struct PanelView: View {
         }
     }
 
+    /// Groups change more than the layer itself, but a locked layer still stays where it is.
+    private func change(_ c: (inout Project) -> Void) { if model.unlocked { model.edit(nil, c) } }
+
     @ViewBuilder private var link: some View {
         if let l = model.layer {
             let p = model.project
@@ -414,12 +433,12 @@ struct PanelView: View {
                     Button(o.name) { model.editLayer { $0.parent = o.id } }.buttonStyle(Chip(on: l.parent == o.id))
                 }
             }
-            Text("Group").font(.section).padding(.top, Gap.one)
+            heading("Group")
             Flow {
-                if l.kind == .group { button("Ungroup", "square.stack.3d.up.slash") { model.edit { $0.ungroup(l.id) } } }
-                button("New group", "square.stack.3d.up") { var g: UUID?; model.edit { g = $0.group([l.id]) }; if let g { model.selection = g } }
-                if l.group != nil { button("Take out of group", "arrow.up.left") { let outer = l.group.flatMap { p[$0]?.group }; model.edit { $0[l.id]?.group = outer } } }
-                ForEach(p.layers.filter { $0.kind == .group && $0.id != l.group && !p.isLinked($0.id, to: l.id, by: \.group) }) { g in button("Into \(g.name)", "arrow.down.right") { model.edit { $0[l.id]?.group = g.id } } }
+                if l.kind == .group { button("Ungroup", "square.stack.3d.up.slash") { change { $0.ungroup(l.id) } } }
+                button("New group", "square.stack.3d.up") { var g: UUID?; change { g = $0.group([l.id]) }; if let g { model.selection = g } }
+                if l.group != nil { button("Take out of group", "arrow.up.left") { let outer = l.group.flatMap { p[$0]?.group }; change { $0[l.id]?.group = outer } } }
+                ForEach(p.layers.filter { $0.kind == .group && $0.id != l.group && !p.isLinked($0.id, to: l.id, by: \.group) }) { g in button("Into \(g.name)", "arrow.down.right") { change { $0[l.id]?.group = g.id } } }
             }
         }
     }

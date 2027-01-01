@@ -258,7 +258,7 @@ final class EditorModel {
         } catch { message = "Could not use that file. \(error.localizedDescription)" }
     }
 
-    private var unlocked: Bool {
+    var unlocked: Bool {
         guard let l = layer, l.locked else { return true }
         message = "“\(l.name)” is locked. Unlock it in Edit."
         return false
@@ -278,16 +278,17 @@ final class EditorModel {
         selection = nil
     }
     func copy() { if let id = selection { Self.clipboard = project.copy(id); message = "Copied" } }
-    func paste(at t: Double? = nil, _ layers: [Layer]? = nil) {
+    func paste() { let at = time; put(Self.clipboard) { $0.paste($1, at: at) } }
+    func duplicate() { if let id = selection { put(project.copy(id)) { $0.duplicate(id, $1) } } }
+    /// Every copy gets its own cutout frames, so correcting one never changes the other.
+    private func put(_ layers: [Layer], _ place: (inout Project, [Layer]) -> UUID?) {
         do {
-            let items = try (layers ?? Self.clipboard).map { l in var l = l; l.cutout = try l.cutout.map(MatteStore.duplicate); return l }
+            let items = try layers.map { l in var l = l; l.cutout = try l.cutout.map(MatteStore.duplicate); return l }
             var new: UUID?
-            let at = t ?? time
-            edit { new = $0.paste(items, at: at) }
+            edit { new = place(&$0, items) }
             if let new { selection = new }
         } catch { message = error.localizedDescription }
     }
-    func duplicate() { if let id = selection, let l = layer { paste(at: l.start, project.copy(id)) } }
     func reorder(_ step: Int) {
         guard let id = selection else { return }
         edit { p in

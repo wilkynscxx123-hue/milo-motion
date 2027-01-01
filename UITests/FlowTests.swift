@@ -109,6 +109,15 @@ final class FlowTests: XCTestCase {
         for t in ["Move", "Effects", "Looks", "Style", "Blend", "Link", "Edit", "Add"] {
             tool(t); shot("panel \(t)")
         }
+        let clips = app.descendants(matching: .any).matching(identifier: "clip-Clip")
+        clips.firstMatch.tap(); sleep(1); tool("Edit"); shot("panel Edit for a clip")
+        for name in ["Cutout", "Extract audio", "Bring forward"] { XCTAssertTrue(app.buttons[name].exists, name) }
+        let before = clips.count
+        let copy = app.buttons.matching(identifier: "Duplicate").allElementsBoundByIndex.first { $0.isHittable }   // the tool bar has one too, out of sight
+        XCTAssertNotNil(copy); copy?.tap(); sleep(1); shot("clip duplicated")
+        XCTAssertGreaterThan(clips.count, before, "the copy shows in the timeline")
+        app.buttons["Undo"].tap(); sleep(1)
+        XCTAssertEqual(clips.count, before)
     }
     private func tool(_ t: String) {
         let b = app.buttons["tool-\(t)"]

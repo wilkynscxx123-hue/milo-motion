@@ -107,7 +107,19 @@ extension Project {
             l.start += time - origin
             layers.append(l)
         }
-        return copied.last.flatMap { ids[$0.id] }
+        // The group itself, wherever it lies among its members.
+        return copied.last { $0.group.flatMap { ids[$0] } == nil }.flatMap { ids[$0.id] }
+    }
+
+    /// Puts copies of a layer, or of a group with its members, right above it in the same group and at the same time.
+    mutating func duplicate(_ id: UUID, _ copies: [Layer]) -> UUID? {
+        guard let l = self[id], let first = copies.map(\.start).min(), let new = paste(copies, at: first) else { return nil }
+        let fresh = layers.suffix(copies.count)
+        layers.removeLast(copies.count)
+        let top = layers.lastIndex { isLinked($0.id, to: id, by: \.group) } ?? layers.count - 1
+        layers.insert(contentsOf: fresh, at: top + 1)
+        self[new]?.group = l.group
+        return new
     }
 
     /// Packs layers into rows without overlaps, bottom row first.

@@ -66,6 +66,23 @@ final class ModelTests: XCTestCase {
         p.ungroup(n); XCTAssertEqual(p.layers.count, 2); XCTAssertTrue(p.layers.allSatisfy { $0.group == nil })
     }
 
+    func testDuplicatesLandRightAboveInTheSameGroup() {
+        var p = Project()
+        let low = video(0), mid = video(2), high = video(1)
+        p.layers = [low, mid, high]
+        let one = p.duplicate(low.id, p.copy(low.id))!
+        XCTAssertEqual(p.layers.map(\.id), [low.id, one, mid.id, high.id]); XCTAssertEqual(p[one]!.start, 0)
+        let g = p.group([mid.id])!
+        let inner = p.duplicate(mid.id, p.copy(mid.id))!
+        XCTAssertEqual(p[inner]!.group, g, "a copy of a member stays a member")
+        // Moved into the group from above, so the group is not the last of its own layers.
+        p[high.id]?.group = g
+        let both = p.duplicate(g, p.copy(g))!
+        XCTAssertEqual(p[both]!.kind, .group); XCTAssertNil(p[both]!.group)
+        XCTAssertEqual(p.layers.filter { $0.group == both }.map(\.start), [2, 2, 1]); XCTAssertEqual(p.layers.filter { $0.group == g }.count, 3)
+        XCTAssertEqual(p.layers.first { $0.group == both }.map { l in p.layers.firstIndex { $0.id == l.id }! }, 6)
+    }
+
     func testLanesNeverOverlapAndKeepDrawingOrder() {
         var p = Project()
         p.layers = [video(0, 4), video(4, 4), video(2, 4), video(9, 1), video(0, 10)]
