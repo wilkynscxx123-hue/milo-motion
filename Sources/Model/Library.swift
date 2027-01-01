@@ -146,7 +146,7 @@ final class Library {
         }
         sweep(Files.root.appending(path: "Media"), keep: media)
         sweep(Files.mattes, keep: mattes)
-        Typeface.sweep(keep: Set(layers.map { $0.font + ".ttf" }))
+        sweep(Files.root.appending(path: "Fonts"), keep: Set(layers.map { $0.font + ".ttf" }))
     }
 }
 
