@@ -169,14 +169,14 @@ struct PanelView: View {
                     if model.layer?.kind == .video { tile("From this clip", "waveform") { model.extractAudio() } }
                 }
             case .shape:
-                LazyVGrid(columns: [GridItem(.adaptive(minimum: 62), spacing: Gap.one)], spacing: Gap.one) {
+                ScrollView(.horizontal, showsIndicators: false) { HStack(spacing: Gap.one) {
                     ForEach(ShapeKind.allCases, id: \.self) { s in
                         Button { model.addShape(s) } label: {
                             Path(s.path(in: CGRect(x: 0, y: 0, width: 30, height: 30)).cgPath).fill(LayerKind.shape.tint, style: FillStyle(eoFill: true)).frame(width: 30, height: 30)
-                                .frame(maxWidth: .infinity, minHeight: 56).surface()
+                                .frame(width: 62, height: 56).surface()
                         }.accessibilityLabel(s.rawValue.capitalized)
                     }
-                }
+                } }
             case .text:
                 LazyVGrid(columns: Self.tiles, spacing: Gap.one) {
                     tile("Plain", "textformat") { model.addText() }

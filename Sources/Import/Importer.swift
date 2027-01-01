@@ -87,9 +87,16 @@ final class ImportFile {
     /// Takes the clips that travel inside the same file.
     func unpack(_ out: inout Imported) async {
         guard let zip else { return }
+        // A small file can claim to hold far more than it weighs, so clips only come along while the phone keeps room to spare.
+        let disk = try? URL.temporaryDirectory.resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey, .volumeAvailableCapacityKey])
+        let free = max(Int(disk?.volumeAvailableCapacityForImportantUsage ?? 0), disk?.volumeAvailableCapacity ?? 0)
+        var room = min(free - 1 << 30, 16 << 30)
         for wanted in out.missing.keys.sorted() {
+            guard !Task.isCancelled else { return }
             let plain = ImportFile.plain(wanted)
             guard let e = zip.entries.first(where: { !$0.name.lowercased().contains("__macosx") && ImportFile.plain($0.name) == plain }), e.size > 0, e.size < 2 << 30 else { continue }
+            guard e.size <= room else { out.notes.drop("Clips that need more free space on this phone"); continue }
+            room -= e.size
             let kind = (e.name as NSString).pathExtension.filter { $0.isLetter || $0.isNumber }.prefix(8)
             let temp = URL.temporaryDirectory.appending(path: UUID().uuidString + "." + kind)
             defer { try? FileManager.default.removeItem(at: temp) }

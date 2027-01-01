@@ -24,6 +24,8 @@ struct EditorView: View {
 
     var body: some View {
         GeometryReader { geo in
+            // With nothing selected the panel only offers a row of things to add, so the timeline gets the rest.
+            let panel = docks == [.inspector] && model.layer == nil ? max(geo.size.height * 0.18, 136) : geo.size.height * 0.26
             let same = whole.width == geo.size.width, wide = geo.size.width > (same ? whole.height : geo.size.height), typing = same && whole.height - geo.size.height > 120
             VStack(spacing: 0) {
                 top.arrive(1)
@@ -44,10 +46,10 @@ struct EditorView: View {
                         VStack(spacing: 0) {
                             if work.quickBar, !typing { quickBar.arrive(3) }
                             if open && !work.inspector {
-                                panel().frame(height: typing ? 150 : geo.size.height * 0.34)
+                                self.panel().frame(height: typing ? 150 : geo.size.height * 0.34)
                             } else {
-                                if !typing { timeline.frame(height: geo.size.height * (docks.isEmpty ? 0.34 : 0.22)).arrive(3) }   // as tall as the panel, so the picture never jumps
-                                if !docks.isEmpty { dockView.frame(height: typing ? 170 : geo.size.height * 0.26).arrive(4) }
+                                if !typing { timeline.frame(height: docks.isEmpty ? geo.size.height * 0.34 : geo.size.height * 0.48 - panel).arrive(3) }   // as tall as the panel, so the picture never jumps
+                                if !docks.isEmpty { dockView.frame(height: typing ? 170 : panel).arrive(4) }
                             }
                             if !work.inspector, !typing { tools().arrive(4) }
                         }
@@ -78,7 +80,12 @@ struct EditorView: View {
 
     private var top: some View {
         HStack(spacing: 0) {
-            Button { model.close(); close() } label: {
+            Button {
+                #if DEBUG
+                NSLog("DEMO close tapped")
+                #endif
+                model.close(); close()
+            } label: {
                 HStack(spacing: Gap.half) { Image(systemName: "chevron.left").font(.icon(16)); Text(model.project.name).font(.strong).lineLimit(1) }.frame(minHeight: 44).contentShape(Rectangle())
             }.buttonStyle(Press()).accessibilityLabel("Close project").accessibilityIdentifier("Close project")
             Spacer(minLength: 8)
@@ -219,7 +226,7 @@ struct Preview: View {
                 Rectangle().strokeBorder(.white.opacity(0.1), lineWidth: 1 / zoom).allowsHitTesting(false)
                 if centred[0] { Color.accent.frame(width: 1 / zoom).allowsHitTesting(false) }
                 if centred[1] { Color.accent.frame(height: 1 / zoom).allowsHitTesting(false) }
-                if let l = model.layer, l.kind != .audio, l.kind != .adjustment { outline(l, s, size) }
+                if let l = held { outline(l, s, size) }
             }
             .frame(width: size.width, height: size.height)
             .scaleEffect(zoom).offset(pan)
@@ -228,7 +235,7 @@ struct Preview: View {
             .onTapGesture { p in pick(p, geo.size, s) }
             .gesture(DragGesture(minimumDistance: 5).onChanged { v in
                 if pinchFrom != nil { hold = nil; skip = v.translation; return }
-                if let l = model.layer, l.kind != .audio, l.kind != .adjustment {
+                if let l = held {
                     if hold == nil { hold = skip == .zero ? grab(l, v.startLocation, geo.size, s) : .move(x: model.value(.prop(.x)), y: model.value(.prop(.y))) }
                     switch hold! {
                     case .move(let x, let y):
@@ -246,7 +253,7 @@ struct Preview: View {
             .sensoryFeedback(.alignment, trigger: centred) { _, now in now.contains(true) }
             .simultaneousGesture(MagnifyGesture().onChanged { v in
                 // Two fingers size the selected layer. With nothing selected they zoom the view.
-                if zoomFrom == nil, let l = model.layer, l.kind != .audio, l.kind != .adjustment, !l.locked {
+                if zoomFrom == nil, let l = held, !l.locked {
                     let t = model.local, tol = model.tolerance
                     if pinchFrom == nil {
                         pinchFrom = model.value(.prop(.scale))
@@ -278,6 +285,12 @@ struct Preview: View {
         }
         .clipped()
         .frame(minHeight: 120)
+    }
+
+    /// The selected layer, while it is on screen. Before its start and after its end there is nothing to take hold of.
+    private var held: Layer? {
+        guard let l = model.layer, l.kind != .audio, l.kind != .adjustment, model.local > -model.tolerance, model.local < l.duration else { return nil }
+        return l
     }
 
     private func move(_ x: Double, _ y: Double) {

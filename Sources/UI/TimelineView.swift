@@ -27,10 +27,16 @@ struct EditorTimeline: View {
             ZStack(alignment: .topLeading) {
                 VStack(spacing: 0) {
                     ruler(centre).frame(height: 24)
-                    ScrollView(.vertical, showsIndicators: false) {
-                        VStack(spacing: Gap.half) {
-                            ForEach(rows, id: \.first?.id) { row in rowView(row, centre, geo.size.width) }
-                        }.padding(.vertical, Gap.half)
+                    ScrollViewReader { list in
+                        ScrollView(.vertical, showsIndicators: false) {
+                            VStack(spacing: Gap.half) {
+                                ForEach(rows, id: \.first?.id) { row in rowView(row, centre, geo.size.width) }
+                            }.padding(.vertical, Gap.half)
+                        }
+                        // The selected layer stays in view, also when the panel below grows over it.
+                        .onChange(of: Seen(id: model.selection, height: geo.size.height)) { _, now in
+                            if now.id != nil, let row = rows.first(where: { $0.contains { $0.id == now.id } }) { list.scrollTo(row.first?.id) }
+                        }
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
@@ -56,6 +62,8 @@ struct EditorTimeline: View {
         .hairline(.top)
         .accessibilityIdentifier("timeline")
     }
+
+    private struct Seen: Equatable { var id: UUID?; var height: CGFloat }
 
     private var scrub: some Gesture {
         DragGesture(minimumDistance: 6).onChanged { v in

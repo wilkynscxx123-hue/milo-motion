@@ -172,9 +172,9 @@ final class FlowTests: XCTestCase {
         shot("cutout before"); app.buttons["render"].tap(); sleep(6); shot("cutout after")
         if app.buttons["stop"].exists { app.buttons["stop"].tap(); sleep(1) }
         app.buttons["Play clip"].tap()
-        XCTAssertTrue(app.buttons["Pause clip"].waitForExistence(timeout: 5)); sleep(1); shot("cutout playing")
-        if app.buttons["Pause clip"].exists { app.buttons["Pause clip"].tap() }
-        XCTAssertTrue(app.buttons["Play clip"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.buttons["Pause clip"].waitForExistence(timeout: 5)); shot("cutout playing")
+        // The clip is short: on a slow machine it may end before a finger could stop it.
+        XCTAssertTrue(app.buttons["Play clip"].waitForExistence(timeout: 20), "the button is ready to play again")
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 5))
     }

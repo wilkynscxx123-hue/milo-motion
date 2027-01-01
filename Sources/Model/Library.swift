@@ -102,8 +102,10 @@ final class Library {
         let data = try JSONEncoder().encode(project)
         let fits = inDrive.contains(project.id) || usage(excluding: project.id) + data.count <= Self.limit
         try data.write(to: file(project.id, fits ? folder : spare), options: .atomic)
-        if fits { try? FileManager.default.removeItem(at: file(project.id, spare)) }
-        refresh()
+        if fits { try? FileManager.default.removeItem(at: file(project.id, spare)); unsaved.remove(project.id) } else { unsaved.insert(project.id) }
+        // Only this project changed. Reading all of them again after every edit would slow a full library down.
+        projects.removeAll { $0.id == project.id }
+        projects.insert(project, at: projects.firstIndex { $0.updated <= project.updated } ?? projects.count)
         onSave()
         if !fits { throw Problem.full }
     }

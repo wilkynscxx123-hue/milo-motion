@@ -164,6 +164,7 @@ final class EditorModel {
     func value(_ ref: ParamRef) -> Double { layer?[ref]?.at(local) ?? 0 }
     func set(_ ref: ParamRef, _ v: Double) {
         if ref == .prop(.speed), let id = selection, layer?[.speed].keys.isEmpty == true {
+            guard unlocked else { return }
             edit("speed\(id)") { $0.setSpeed(id, v) }
             return
         }
@@ -310,21 +311,26 @@ final class EditorModel {
     func freeze() async {
         guard let l = layer, l.kind == .video, let name = l.media, local >= 0, local < l.duration else { message = "Move the playhead over a video first."; return }
         guard unlocked else { return }
+        let t = time, at = local   // both may move on while the frame is read
         do {
-            let image = try await Self.still(name, l.sourceTime(local))
+            let image = try await Self.still(name, l.sourceTime(at))
             guard let data = UIImage(cgImage: image).pngData() else { return }
             let temp = URL.temporaryDirectory.appending(path: UUID().uuidString + ".png")
             try data.write(to: temp)
             defer { try? FileManager.default.removeItem(at: temp) }
-            var f = Layer(name: "Freeze", kind: .image)
+            // Everything else stays as it was, or the picture would jump when it freezes.
+            var f = l
+            f.id = UUID()
+            f.name = "Freeze"
+            f.kind = .image
             f.media = try Files.importMedia(temp)
+            f.mediaTurns = 0
+            f.trim = 0
+            f.slowMotion = .off
+            f.cutout = try l.cutout.flatMap { try MatteStore.still($0, l.sourceFrame(at)) }
+            f.shiftKeys(by: -at)
+            f.start = t
             f.duration = 1
-            f.props = l.props
-            f.shiftKeys(by: -local)
-            f.start = time
-            f.parent = l.parent
-            f.group = l.group
-            let t = time
             edit { p in
                 let right = p.split(l.id, at: t)
                 // Make room so the clip continues after the held frame.
@@ -352,7 +358,7 @@ final class EditorModel {
             var out: [Double] = []
             for s in l.segments() { out += hits.filter { $0 >= s.source && $0 < s.source + s.length * s.rate }.map { l.start + s.local + ($0 - s.source) / s.rate } }
             edit { $0.beats = out }
-            message = out.isEmpty ? "No clear beats found. Tap the marker button to add your own." : "\(out.count) beats marked"
+            message = out.isEmpty ? "No clear beats found. Tap the marker button to add your own." : "\(out.count) beat\(out.count == 1 ? "" : "s") marked"
         } catch { message = error.localizedDescription }
     }
     func toggleBeat() {
@@ -363,7 +369,7 @@ final class EditorModel {
         guard let id = selection, unlocked else { return }
         var n = 0
         edit { n = $0.splitAtBeats(id) }
-        message = n == 0 ? "No beat markers fall inside this layer." : "Split at \(n) beats"
+        message = n == 0 ? "No beat markers fall inside this layer." : "Split at \(n) beat\(n == 1 ? "" : "s")"
     }
 
     func caption() async {
@@ -383,7 +389,7 @@ final class EditorModel {
                     p.layers.append(t)
                 }
             }
-            message = "Added \(lines.count) captions"
+            message = lines.isEmpty ? "No speech found in this layer." : "Added \(lines.count) caption\(lines.count == 1 ? "" : "s")"
         } catch { message = error.localizedDescription }
     }
 
@@ -394,7 +400,7 @@ final class EditorModel {
             g.videoComposition = t.video(project, height: project.height, final: true)
             g.requestedTimeToleranceBefore = .zero
             g.requestedTimeToleranceAfter = .zero
-            let image = UIImage(cgImage: try await g.image(at: cm(time)).image)
+            let image = UIImage(cgImage: try await g.image(at: cm(min(time, project.duration - project.frame))).image)
             try await Exporter.saveToPhotos { PHAssetChangeRequest.creationRequestForAsset(from: image) }
             message = "Frame saved to Photos"
         } catch { message = error.localizedDescription }

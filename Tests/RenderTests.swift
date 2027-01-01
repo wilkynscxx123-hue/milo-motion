@@ -135,6 +135,38 @@ final class RenderTests: XCTestCase {
         m.close()
     }
 
+    @MainActor func testALockedLayerKeepsItsSpeed() async throws {
+        var l = try await Media.layer(for: Demo.clip(frames: 30), title: "a"); l.locked = true
+        var p = Project(); p.layers = [l]
+        let m = EditorModel(p, library: Library(folder: try temp(), spare: try temp()))
+        m.selection = l.id; m.set(.prop(.speed), 2)
+        XCTAssertEqual(m.project.layers, [l]); XCTAssertNotNil(m.message)
+        m.close()
+    }
+
+    /// A held frame looks exactly like the clip did at that moment, and the clip goes on after it.
+    @MainActor func testFreezingAFrameKeepsItsLook() async throws {
+        var l = try await Media.layer(for: Demo.clip(frames: 60), title: "a")
+        l.box = Box(width: 900, height: 500); l.blend = .screen
+        l[.rotation] = Animated(0, keys: [Key(time: 0, value: 0), Key(time: 2, value: 20)])
+        l.addEffect(EffectSpec.named("Color Adjust")!.make())
+        var cut = Cutout(); cut.enabled = true; l.cutout = cut
+        let store = MatteStore(cut.id), frame = l.sourceFrame(1)
+        defer { store.clear() }
+        try store.save(CIImage(color: .white).cropped(to: CGRect(x: 0, y: 0, width: 8, height: 8)), frame, Renderer.shared.context)
+        var p = Project(); p.layers = [l]
+        let m = EditorModel(p, library: Library(folder: try temp(), spare: try temp()))
+        m.selection = l.id; m.scrub(1)
+        await m.freeze()
+        let f = try XCTUnwrap(m.layer), rest = try XCTUnwrap(m.project.layers.first { $0.kind == .video && $0.id != l.id })
+        XCTAssertEqual(f.kind, .image); XCTAssertEqual(f.start, 1, accuracy: 0.001); XCTAssertEqual(f.duration, 1)
+        XCTAssertEqual(f.box, l.box); XCTAssertEqual(f.blend, .screen); XCTAssertEqual(f.effects.map(\.type), ["Color Adjust"])
+        XCTAssertEqual(f[.rotation].at(0), l[.rotation].at(1), accuracy: 0.01)
+        let own = try XCTUnwrap(f.cutout); XCTAssertNotEqual(own.id, cut.id); XCTAssertEqual(MatteStore(own.id).frames, [0]); MatteStore(own.id).clear()
+        XCTAssertEqual(rest.start, 2, accuracy: 0.001)
+        m.close()
+    }
+
     /// The picture on screen must be the source frame the model says it is, also inside a ramp.
     func testDecodedFramesMatchTheTimeMap() async throws {
         let name = try await Demo.clip(frames: 90)

@@ -25,6 +25,18 @@ struct MatteStore {
     }
     func clear() { try? FileManager.default.removeItem(at: folder) }
 
+    /// The cutout of one frame, for a still picture made from it. Nil when that frame is not rendered.
+    static func still(_ cut: Cutout, _ frame: Int) throws -> Cutout? {
+        let from = MatteStore(cut.id).file(frame)
+        guard FileManager.default.fileExists(atPath: from.path) else { return nil }
+        var one = cut
+        one.id = UUID(); one.marks = []
+        let store = MatteStore(one.id)
+        try FileManager.default.createDirectory(at: store.folder, withIntermediateDirectories: true)
+        try FileManager.default.copyItem(at: from, to: store.file(0))
+        return one
+    }
+
     static func duplicate(_ cut: Cutout) throws -> Cutout {
         var copy = cut
         copy.id = UUID()

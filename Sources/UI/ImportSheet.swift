@@ -20,7 +20,7 @@ struct ImportSheet: View {
             Form { Group {
                 if file.scenes.count > 1 {
                     Section(file.app == "After Effects" ? "Composition" : "Project") {
-                        Picker("Import", selection: $choice) { ForEach(file.scenes.indices, id: \.self) { Text(file.scenes[$0].name).tag($0) } }.pickerStyle(.menu).accessibilityIdentifier("composition")
+                        Picker("Import", selection: $choice) { ForEach(file.scenes.indices, id: \.self) { Text(file.scenes[$0].name).tag($0) } }.pickerStyle(.menu).disabled(working).accessibilityIdentifier("composition")
                     }
                 }
                 if let found { report(found) }
