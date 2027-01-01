@@ -20,8 +20,10 @@ struct GraphPanel: View {
     var body: some View {
         VStack(spacing: Gap.one) {
             HStack {
-                Menu(options.first { $0.1 == model.param }?.0 ?? "Choose a value") {
+                Menu {
                     ForEach(options, id: \.1) { o in Button(o.0) { model.param = o.1 } }
+                } label: {
+                    HStack(spacing: Gap.half) { Text(options.first { $0.1 == model.param }?.0 ?? "Choose a value").lineLimit(1); Image(systemName: "chevron.up.chevron.down").font(.icon(10)) }
                 }.buttonStyle(Chip()).disabled(options.isEmpty)
                 Spacer()
                 IconButton(symbol: "chevron.left.to.line", label: "Previous key") { model.jumpKey(-1) }
@@ -31,16 +33,16 @@ struct GraphPanel: View {
             if let index, let ease = animated?.keys[index].ease {
                 HStack(spacing: Gap.one) {
                     curve(ease, index).frame(maxWidth: .infinity)
-                    ScrollView {
+                    ScrollViewReader { list in ScrollView {
                         VStack(alignment: .leading, spacing: Gap.one) {
-                            ForEach(Ease.presets, id: \.0) { p in Button(p.0) { set(p.1, index) }.buttonStyle(Chip(on: ease == p.1)) }
+                            ForEach(Ease.presets, id: \.0) { p in Button(p.0) { set(p.1, index) }.buttonStyle(Chip(on: ease == p.1)).id(p.0) }
                             ForEach(Presets.shared.curves) { c in
                                 Button(c.name) { set(c.ease, index) }.buttonStyle(Chip(on: ease == c.ease))
                                     .contextMenu { Button("Delete", role: .destructive) { Presets.shared.curves.removeAll { $0.id == c.id } } }
                             }
                             Button("Use on all keys") { model.editLayer { l in if let n = l[model.param]?.keys.count { for i in 0..<n { l[model.param]?.keys[i].ease = ease } } } }.buttonStyle(Chip())
                         }
-                    }.frame(width: 128)
+                    }.task(id: "\(model.param) \(index)") { if let now = Ease.presets.first(where: { $0.1 == ease }) { list.scrollTo(now.0, anchor: .center) } } }.frame(width: 128)
                 }
             } else {
                 Text(model.layer == nil ? "Select a layer to shape its motion." : "Add two keys to a value with the diamond button, then shape the curve between them here.")
@@ -57,26 +59,40 @@ struct GraphPanel: View {
         }
     }
 
-    private func set(_ e: Ease, _ i: Int) { model.editLayer("ease\(i)") { $0[model.param]?.keys[i].ease = e } }
+    private func set(_ e: Ease, _ i: Int) { model.editLayer("ease\(i)") { l in if l[model.param]?.keys.indices.contains(i) == true { l[model.param]?.keys[i].ease = e } } }
 
     private func curve(_ e: Ease, _ i: Int) -> some View {
         GeometryReader { geo in
             // Room above and below for overshoot.
             let w = geo.size.width, h = geo.size.height
             let at = { (x: Double, y: Double) in CGPoint(x: x * w, y: h * (0.8 - y * 0.6)) }
+            let held = { (x: Double, y: Double) in at(x, min(max(y, -0.33), 1.33)) }   // a handle pulled further stays within reach
             let point = { (p: CGPoint) in (x: min(max(p.x / w, 0), 1), y: min(max((0.8 - p.y / h) / 0.6, -0.33), 1.33)) }
             ZStack {
                 RoundedRectangle(cornerRadius: Round.control).fill(Color.ink).strokeBorder(Color.line, lineWidth: 1)
                 Path { p in for y in [0.0, 1.0] { p.move(to: at(0, y)); p.addLine(to: at(1, y)) } }.stroke(Color.lineStrong)
                 if e.hold {
                     Path { p in p.move(to: at(0, 0)); p.addLine(to: at(1, 0)); p.addLine(to: at(1, 1)) }.stroke(Color.accent, lineWidth: 3)
+                    marker(e, i, at)
                 } else {
-                    Path { p in p.move(to: at(0, 0)); p.addLine(to: at(e.x1, e.y1)); p.move(to: at(1, 1)); p.addLine(to: at(e.x2, e.y2)) }.stroke(Color.soft.opacity(0.6), lineWidth: 1)
-                    Path { p in p.move(to: at(0, 0)); p.addCurve(to: at(1, 1), control1: at(e.x1, e.y1), control2: at(e.x2, e.y2)) }.stroke(Color.accent, lineWidth: 2.5)
-                    knob("Start handle", at(e.x1, e.y1)) { let q = point($0); var n = e; n.x1 = q.x; n.y1 = q.y; set(n, i) }
-                    knob("End handle", at(e.x2, e.y2)) { let q = point($0); var n = e; n.x2 = q.x; n.y2 = q.y; set(n, i) }
+                    Path { p in p.move(to: at(0, 0)); p.addLine(to: held(e.x1, e.y1)); p.move(to: at(1, 1)); p.addLine(to: held(e.x2, e.y2)) }.stroke(Color.soft.opacity(0.6), lineWidth: 1)
+                    Path { p in p.move(to: at(0, 0)); p.addCurve(to: at(1, 1), control1: at(e.x1, e.y1), control2: at(e.x2, e.y2)) }.stroke(Color.accent, lineWidth: 2.5).clipShape(RoundedRectangle(cornerRadius: Round.control))
+                    marker(e, i, at)
+                    knob("Start handle", held(e.x1, e.y1)) { let q = point($0); var n = e; n.x1 = q.x; n.y1 = q.y; set(n, i) }
+                    knob("End handle", held(e.x2, e.y2)) { let q = point($0); var n = e; n.x2 = q.x; n.y2 = q.y; set(n, i) }
                 }
             }.coordinateSpace(name: "curve")
+        }
+    }
+
+    /// Where the playhead is between the two keys.
+    @ViewBuilder private func marker(_ e: Ease, _ i: Int, _ at: (Double, Double) -> CGPoint) -> some View {
+        if let k = animated?.keys, k.indices.contains(i + 1), k[i + 1].time > k[i].time {
+            let x = (model.local - k[i].time) / (k[i + 1].time - k[i].time)
+            if (0...1).contains(x) {
+                Path { p in p.move(to: at(x, -0.33)); p.addLine(to: at(x, 1.33)) }.stroke(Color.accent.opacity(0.4), lineWidth: 1).allowsHitTesting(false)
+                Circle().fill(Color.accent).frame(width: 9, height: 9).position(at(x, min(max(e(x), -0.33), 1.33))).allowsHitTesting(false).accessibilityHidden(true)
+            }
         }
     }
 

@@ -28,13 +28,13 @@ final class FlowTests: XCTestCase {
         a.name = name; a.lifetime = .keepAlways; add(a)
     }
     /// Looks at the pixels: the demo's background must be on screen, not black.
-    private func pictureShows(tries: Int = 12) -> Bool {
+    private func pictureShows(tries: Int = 12, down: CGFloat = 0.2) -> Bool {
         let picture = app.descendants(matching: .any)["preview"].firstMatch
         for n in 1...tries {
             let f = picture.frame, format = UIGraphicsImageRendererFormat()
             format.scale = 1
             let raw = XCUIScreen.main.screenshot().image
-            let dot = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { _ in raw.draw(at: CGPoint(x: -f.midX, y: -(f.minY + f.height * 0.2))) }
+            let dot = UIGraphicsImageRenderer(size: CGSize(width: 1, height: 1), format: format).image { _ in raw.draw(at: CGPoint(x: -f.midX, y: -(f.minY + f.height * down))) }
             var px = [UInt8](repeating: 0, count: 4)
             let c = CGContext(data: &px, width: 1, height: 1, bitsPerComponent: 8, bytesPerRow: 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
             if let cg = dot.cgImage { c?.draw(cg, in: CGRect(x: 0, y: 0, width: 1, height: 1)) }
@@ -66,6 +66,11 @@ final class FlowTests: XCTestCase {
             XCTAssertTrue(clip.exists, "\(name) lost a clip")
             if clip.isHittable, !clip.isSelected { clip.tap() }
             sleep(1); shot("layout \(name)")
+            if name == "Beat Edit" {
+                for _ in 0..<12 { app.buttons["Forward one frame"].tap() }
+                app.buttons["Overshoot"].tap(); sleep(1); shot("curve under the playhead")
+                XCTAssertTrue(app.buttons["Undo"].isEnabled); app.buttons["Undo"].tap(); app.buttons["Go to start"].tap()
+            }
         }
     }
 
@@ -115,7 +120,7 @@ final class FlowTests: XCTestCase {
         let before = clips.count
         let copy = app.buttons.matching(identifier: "Duplicate").allElementsBoundByIndex.first { $0.isHittable }   // the tool bar has one too, out of sight
         XCTAssertNotNil(copy); copy?.tap()
-        for _ in 0..<6 { XCTAssertTrue(pictureShows(tries: 1), "an edit must not blank the preview") }
+        for _ in 0..<6 { XCTAssertTrue(pictureShows(tries: 1, down: 0.6), "an edit must not blank the preview") }
         shot("clip duplicated")
         XCTAssertGreaterThan(clips.count, before, "the copy shows in the timeline")
         app.buttons["Undo"].tap(); sleep(1)

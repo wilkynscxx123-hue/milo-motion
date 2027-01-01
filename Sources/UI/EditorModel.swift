@@ -280,15 +280,16 @@ final class EditorModel {
     }
     func copy() { if let id = selection { Self.clipboard = project.copy(id); message = "Copied" } }
     func paste() { let at = time; put(Self.clipboard) { $0.paste($1, at: at) } }
-    func duplicate() { if let id = selection { put(project.copy(id)) { $0.duplicate(id, $1) } } }
+    func duplicate() { if let id = selection, put(project.copy(id), { $0.duplicate(id, $1) }) { message = "Duplicated. The copy is right above." } }
     /// Every copy gets its own cutout frames, so correcting one never changes the other.
-    private func put(_ layers: [Layer], _ place: (inout Project, [Layer]) -> UUID?) {
+    @discardableResult private func put(_ layers: [Layer], _ place: (inout Project, [Layer]) -> UUID?) -> Bool {
         do {
             let items = try layers.map { l in var l = l; l.cutout = try l.cutout.map(MatteStore.duplicate); return l }
             var new: UUID?
             edit { new = place(&$0, items) }
             if let new { selection = new }
-        } catch { message = error.localizedDescription }
+            return new != nil
+        } catch { message = error.localizedDescription; return false }
     }
     func reorder(_ step: Int) {
         guard let id = selection, unlocked else { return }
