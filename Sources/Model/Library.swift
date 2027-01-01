@@ -59,7 +59,7 @@ final class Library {
     private(set) var projects: [Project] = []
     private(set) var unreadable = 0
     /// Ids that live in Drive. Set by DriveSync.
-    var inDrive: Set<UUID> = [] { didSet { refresh() } }
+    var inDrive: Set<UUID> = [] { didSet { if inDrive != oldValue { refresh() } } }   // reading every project again is slow
     private(set) var unsaved: Set<UUID> = []
     /// Called after every save, so the account can catch up.
     var onSave: () -> Void = {}

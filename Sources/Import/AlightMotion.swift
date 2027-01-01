@@ -270,7 +270,7 @@ struct AlightMotion {
         let found = brought.map { (font: $0, exact: true) } ?? Typeface.match(name, weight: parts["weight"].flatMap(Int.init))
         l.font = found.font
         if !found.exact, !name.isEmpty { b.notes.near("Font “\(name)” is not on this phone, so a similar one is used") }
-        if let a = n["align"], a != "center", l.text.contains("\n") { b.notes.near("Lines of text are centred") }
+        if let a = n["align"].flatMap({ Lettering.Align(rawValue: $0) }), a != .center { l.lettering = Lettering(align: a) }
     }
 
     /// Text sits in a box that is centred on the layer. Left and right mean the sides of that box.

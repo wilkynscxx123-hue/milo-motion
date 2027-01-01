@@ -22,6 +22,7 @@ struct MiloMotionApp: App {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-demo") {
+            Demo.watch()
             for k in ["demo.links", "drive.trash"] { UserDefaults.standard.removeObject(forKey: k) }
             FakeDrive.who = ProcessInfo.processInfo.environment["GOOGLE"] ?? FakeDrive.who
             d = DriveSync(l, linksKey: "demo.links", google: FakeDrive.door)

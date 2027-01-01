@@ -21,6 +21,28 @@ final class RenderTests: XCTestCase {
         for k in [Kernels.tile, Kernels.lens, Kernels.wave, Kernels.glitch, Kernels.particles, Kernels.flow, Kernels.key, Kernels.luma, Kernels.dissolve] { XCTAssertNotNil(k) }
     }
 
+    func testLettersAndLinesCanBeSpacedAndAligned() throws {
+        var l = Layer(name: "t", kind: .text); l.text = "I\nWWWW"; l.size = 200
+        let usual = Renderer.text(l, 1, room: 4000).1
+        l.lettering = Lettering(spacing: 50); XCTAssertGreaterThan(Renderer.text(l, 1, room: 4000).1.width, usual.width + 250)
+        l.lettering = Lettering(leading: 180); XCTAssertGreaterThan(Renderer.text(l, 1, room: 4000).1.height, usual.height * 1.5)
+        /// Where the ink of the upper line, the single I, has its middle.
+        func middle(_ a: Lettering.Align) -> Float {
+            l.lettering = Lettering(align: a)
+            var p = Project(); p.width = 1920; p.height = 1080; p.layers = [l]
+            let px = pixels(Renderer.shared.render(p, at: 0, size: CGSize(width: 480, height: 270), frames: none, final: true), 480, 270)
+            let rows = (0..<270).filter { y in (0..<480).contains { px[(y * 480 + $0) * 4] > 0.5 } }
+            let y = rows[rows.count / 8], xs = (0..<480).filter { px[(y * 480 + $0) * 4] > 0.5 }
+            return Float(xs.reduce(0, +)) / Float(max(xs.count, 1))
+        }
+        let left = middle(.left), center = middle(.center), right = middle(.right)
+        XCTAssertEqual(center, 240, accuracy: 4); XCTAssertLessThan(left, center - 40); XCTAssertGreaterThan(right, center + 40)
+        // Projects from before this keep opening, and an untouched text writes nothing new.
+        l.lettering = nil
+        let data = try JSONEncoder().encode(l)
+        XCTAssertFalse(String(decoding: data, as: UTF8.self).contains("lettering")); XCTAssertEqual(try JSONDecoder().decode(Layer.self, from: data), l)
+    }
+
     func testEveryEffectDrawsAndMatchesAcrossResolutions() {
         for spec in EffectSpec.all {
             var p = Project(), l = star()

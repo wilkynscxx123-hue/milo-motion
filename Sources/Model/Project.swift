@@ -70,6 +70,14 @@ struct Box: Codable, Equatable {
     var lines: [[Double]]?
 }
 
+/// How the lines of a text sit together.
+struct Lettering: Codable, Equatable {
+    enum Align: String, Codable, CaseIterable { case left, center, right }
+    var align = Align.center
+    var spacing = 0.0                 // room between letters, in percent of the text size
+    var leading = 100.0               // height of a line, in percent of what the font asks for
+}
+
 enum Prop: String, CaseIterable {
     case x = "Position X", y = "Position Y", scale = "Scale", width = "Width", height = "Height", rotation = "Rotation"
     case tiltX = "Tilt X", tiltY = "Tilt Y", anchorX = "Pivot X", anchorY = "Pivot Y"
@@ -119,6 +127,7 @@ struct Layer: Codable, Equatable, Identifiable {
     var font = "AvenirNext-Bold"
     var size = 140.0
     var color = RGBA(r: 1, g: 1, b: 1, a: 1)
+    var lettering: Lettering?         // missing in older projects, and while nothing differs from the usual
     var shape = ShapeKind.rounded
     var box: Box?
 

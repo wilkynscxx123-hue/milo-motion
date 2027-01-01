@@ -323,10 +323,38 @@ struct PanelView: View {
                 Flow { ForEach(ShapeKind.allCases, id: \.self) { s in Button(s.rawValue.capitalized) { model.editLayer { $0.shape = s; $0.box?.lines = nil } }.buttonStyle(Chip(on: l.shape == s && l.box?.lines == nil)) } }
             }
             HStack {
-                Text("Size").font(.note)
+                Text("Size").font(.note).frame(width: 56, alignment: .leading)
                 Fader(value: Binding(get: { model.layer?.size ?? 100 }, set: { v in model.editLayer("size") { $0.size = v } }), range: 10...600, label: "Size")
                 ColorPicker("Color", selection: Binding(get: { Color(model.layer?.color ?? RGBA(r: 1, g: 1, b: 1, a: 1)) }, set: { v in model.editLayer("color") { $0.color = v.rgba } })).labelsHidden()
             }
+            if l.kind == .text {
+                HStack(spacing: Gap.one) {
+                    Text("Lines").font(.note).frame(width: 56, alignment: .leading)
+                    ForEach(Lettering.Align.allCases, id: \.self) { a in
+                        Button { letter { $0.align = a } } label: { Image(systemName: "text.align\(a.rawValue)").frame(minWidth: 24) }.buttonStyle(Chip(on: (l.lettering ?? Lettering()).align == a, height: 36))
+                            .accessibilityLabel("Align \(a.rawValue)").accessibilityIdentifier("align-\(a.rawValue)")
+                    }
+                    Spacer(minLength: 0)
+                    if l.lettering != nil { Button("Reset") { model.editLayer { $0.lettering = nil } }.buttonStyle(Chip(height: 36)).accessibilityLabel("Reset spacing and alignment") }
+                }
+                spacing("Letters", "Letter spacing", \.spacing, -15...80)
+                spacing("Height", "Line height", \.leading, 60...220)
+            }
+        }
+    }
+    private func letter(_ tag: String? = nil, _ change: (inout Lettering) -> Void) {
+        model.editLayer(tag) { l in
+            var how = l.lettering ?? Lettering()
+            change(&how)
+            l.lettering = how == Lettering() ? nil : how
+        }
+    }
+    private func spacing(_ title: String, _ label: String, _ value: WritableKeyPath<Lettering, Double>, _ range: ClosedRange<Double>) -> some View {
+        let now = (model.layer?.lettering ?? Lettering())[keyPath: value]
+        return HStack {
+            Text(title).font(.note).frame(width: 56, alignment: .leading)
+            Fader(value: Binding(get: { (model.layer?.lettering ?? Lettering())[keyPath: value] }, set: { v in letter(label) { $0[keyPath: value] = v.rounded() } }), range: range, label: label)
+            Text("\(Int(now))%").font(.label).foregroundStyle(Color.soft).frame(width: 48, alignment: .trailing)
         }
     }
     /// Title fonts that suit edits come first, then everything else on the phone.

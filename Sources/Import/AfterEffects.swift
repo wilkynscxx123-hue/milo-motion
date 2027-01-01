@@ -249,6 +249,7 @@ struct AfterEffects {
                 guard let t = title(i, unit) else { b.notes.drop("Text that could not be read"); return }
                 l.kind = .text
                 l.text = t.text; l.font = t.font; l.size = t.size; l.color = t.color
+                if t.align != .center { l.lettering = Lettering(align: t.align) }
                 if l.name.isEmpty { l.name = String(t.text.prefix(30)) }
                 t.notes.forEach { b.notes.near($0) }
                 if t.outlined { b.notes.drop("Outlines on text") }
@@ -569,7 +570,7 @@ struct AfterEffects {
 
         // MARK: Text
 
-        private struct Title { var text, font: String; var size: Double; var color: RGBA; var origin: CGPoint; var outlined: Bool; var notes: [String] }
+        private struct Title { var text, font: String; var align: Lettering.Align; var size: Double; var color: RGBA; var origin: CGPoint; var outlined: Bool; var notes: [String] }
 
         private func title(_ i: Item, _ unit: Double) -> Title? {
             guard let source = i.root?["ADBE Text Properties"]?["ADBE Text Document"], let raw = source.first("btdk")?.body.raw else { return nil }
@@ -589,8 +590,7 @@ struct AfterEffects {
             l.text = text; l.font = found.font; l.size = size
             let box = Renderer.text(l, 1, room: 1e5).1, font = UIFont(name: found.font, size: size) ?? .systemFont(ofSize: size, weight: .bold)
             let side = Int(doc["5", "0", "0", "0", "0", "5", "0"]?.number ?? 0)
-            if side != 2, text.contains("\n") { notes.append("Lines of text are centred") }
-            return Title(text: text, font: found.font, size: size, color: c.count == 4 ? RGBA(r: c[1], g: c[2], b: c[3], a: 1) : RGBA(r: 1, g: 1, b: 1, a: 1),
+            return Title(text: text, font: found.font, align: side == 1 ? .right : side == 2 ? .center : .left, size: size, color: c.count == 4 ? RGBA(r: c[1], g: c[2], b: c[3], a: 1) : RGBA(r: 1, g: 1, b: 1, a: 1),
                          origin: CGPoint(x: side == 1 ? box.width / 2 : side == 2 ? 0 : -box.width / 2, y: font.ascender - box.height / 2),
                          outlined: style?["57"]?.string == "true" && (style?["63"]?.number ?? 0) > 0, notes: notes)
         }

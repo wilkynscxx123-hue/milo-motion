@@ -130,10 +130,13 @@ final class Renderer {
 
     /// The words as they are drawn, and the space they take. The editor's selection box uses the same measure.
     static func text(_ layer: Layer, _ k: Double, room: Double) -> (NSAttributedString, CGSize) {
-        let style = NSMutableParagraphStyle(), c = layer.color
-        style.alignment = .center
+        let style = NSMutableParagraphStyle(), c = layer.color, how = layer.lettering ?? Lettering()
+        style.alignment = switch how.align { case .left: .left; case .center: .center; case .right: .right }
+        if how.leading != 100 { style.lineHeightMultiple = max(how.leading, 10) / 100 }
         let font = UIFont(name: layer.font, size: layer.size * k) ?? .systemFont(ofSize: layer.size * k, weight: .bold)
-        let s = NSAttributedString(string: layer.text.isEmpty ? " " : layer.text, attributes: [.font: font, .foregroundColor: UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a), .paragraphStyle: style])
+        var look: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a), .paragraphStyle: style]
+        if how.spacing != 0 { look[.kern] = how.spacing / 100 * layer.size * k }   // even a zero would switch off the font's own kerning
+        let s = NSAttributedString(string: layer.text.isEmpty ? " " : layer.text, attributes: look)
         return (s, s.boundingRect(with: CGSize(width: room * 0.94, height: 1e5), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).size)
     }
 
@@ -144,7 +147,7 @@ final class Renderer {
         if layer.kind == .shape { zoom = min(zoom, 7900 / max(layer.outline.width, layer.outline.height, 1) / pass.u) }   // big shapes stay drawable
         let k = pass.u * zoom
         let c = layer.color
-        let key = "\(layer.kind)|\(layer.text)|\(layer.font)|\(layer.kind == .text && UIFont(name: layer.font, size: 12) == nil)|\(layer.size)|\(layer.shape)|\(layer.box.map { "\($0)" } ?? "")|\(c)|\(k)|\(pass.size.width)"
+        let key = "\(layer.kind)|\(layer.text)|\(layer.font)|\(layer.kind == .text && UIFont(name: layer.font, size: 12) == nil)|\(layer.size)|\(layer.lettering.map { "\($0)" } ?? "")|\(layer.shape)|\(layer.box.map { "\($0)" } ?? "")|\(c)|\(k)|\(pass.size.width)"
         if let hit = cache.object(forKey: key as NSString) { return hit.transformed(by: CGAffineTransform(scaleX: 1 / zoom, y: 1 / zoom)) }
 
         let color = UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a)

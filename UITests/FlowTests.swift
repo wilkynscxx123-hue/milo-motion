@@ -111,7 +111,9 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Camera rig"].isHittable, "the quick bar must not vanish on its side")
         turn(.portrait); layout("Layer Stack"); turn(.landscapeLeft); shot("sideways layer stack")
         turn(.portrait); layout("Quick Cut")
-        app.descendants(matching: .any)["clip-Title"].firstMatch.tap()
+        let title = app.descendants(matching: .any)["clip-Title"].firstMatch
+        title.tap(); sleep(1)
+        if !title.isSelected { print("FLOW a tap was lost"); title.tap(); sleep(1) }   // the log says whether the app or the machine stood still
         tool("Style")
         let field = app.descendants(matching: .any)["text field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 3)); field.tap(); sleep(1); field.typeText("X"); sleep(1); shot("typing")

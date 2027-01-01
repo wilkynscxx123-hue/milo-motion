@@ -1,5 +1,6 @@
 #if DEBUG
 import CoreImage
+import Darwin
 import Foundation
 
 /// Footage and a project drawn in code, for screenshots and tests. Not in release builds.
@@ -40,6 +41,21 @@ enum Demo {
         let body = CIImage(color: CIColor(red: 0.95, green: 0.45, blue: 0.3)).cropped(to: CGRect(x: x, y: h * 0.15, width: w * 0.16, height: h * 0.45))
         let head = CIImage(color: CIColor(red: 0.98, green: 0.82, blue: 0.6)).cropped(to: CGRect(x: x + w * 0.035, y: h * 0.62, width: w * 0.09, height: h * 0.18))
         return head.composited(over: body).composited(over: floor).composited(over: ground).cropped(to: all)
+    }
+
+    /// Notes every time the screen stops answering, and how much the app itself worked meanwhile. Little work means the machine was the slow one.
+    static func watch() {
+        Thread.detachNewThread {
+            while true {
+                let asked = Date(), work = Darwin.clock(), answered = DispatchSemaphore(value: 0)
+                DispatchQueue.main.async { answered.signal() }
+                if answered.wait(timeout: .now() + 1) == .timedOut {
+                    answered.wait()
+                    NSLog("DEMO stalled %.1f s with %.1f s of work", Date().timeIntervalSince(asked), Double(Darwin.clock() - work) / Double(CLOCKS_PER_SEC))
+                }
+                Thread.sleep(forTimeInterval: 0.25)
+            }
+        }
     }
 
     static func clip(frames: Int = 90, fps: Int = 30, size: CGSize = CGSize(width: 640, height: 360)) async throws -> String {
