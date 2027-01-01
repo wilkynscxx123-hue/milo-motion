@@ -247,9 +247,25 @@ struct Preview: View {
             .simultaneousGesture(MagnifyGesture().onChanged { v in
                 // Two fingers size the selected layer. With nothing selected they zoom the view.
                 if zoomFrom == nil, let l = model.layer, l.kind != .audio, l.kind != .adjustment, !l.locked {
-                    if pinchFrom == nil { pinchFrom = model.value(.prop(.scale)) }
-                    let size = min(max(pinchFrom! * v.magnification, 1), 2000), t = model.local, tol = model.tolerance
+                    let t = model.local, tol = model.tolerance
+                    if pinchFrom == nil {
+                        pinchFrom = model.value(.prop(.scale))
+                        // The first finger may have begun to drag before the second one landed. That is taken back.
+                        switch hold {
+                        case .move(let x, let y): model.editLayer("resize") { l in l[.x].set(x, at: t, tolerance: tol); l[.y].set(y, at: t, tolerance: tol) }
+                        case .size(let scale, let turn, _):
+                            pinchFrom = scale
+                            if model.value(.prop(.rotation)) != turn { model.editLayer("resize") { $0[.rotation].set(turn, at: t, tolerance: tol) } }
+                        case nil: break
+                        }
+                        hold = nil
+                        centred = [false, false]
+                    }
+                    let size = min(max(pinchFrom! * v.magnification, 1), 2000)
                     model.editLayer("resize") { $0[.scale].set(size, at: t, tolerance: tol) }
+                    #if DEBUG
+                    NSLog("DEMO pinch %.2f from %.1f to %.1f", v.magnification, pinchFrom!, size)
+                    #endif
                     return
                 }
                 if zoomFrom == nil { zoomFrom = zoom }
