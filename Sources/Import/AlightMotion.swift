@@ -225,7 +225,7 @@ struct AlightMotion {
     private func property(_ n: Node, _ name: String) -> Node? { n.children.first { $0.name == "property" && $0["name"] == name } }
 
     private func place(_ t: Node?, _ l: inout Layer, _ size: CGSize, _ unit: Double, _ length: Double, _ grown: [Animated]?) {
-        let middle = l.parent == nil ? [size.width / 2, size.height / 2, 0] : [0, 0, 0]
+        let middle: [Double] = l.parent == nil ? [size.width / 2, size.height / 2, 0] : [0, 0, 0]
         let at = track(t?.first("location"), middle, length), pivot = track(t?.first("pivot"), [0, 0], length)
         l[.x] = at[0].scaled(unit, -middle[0] * unit)
         l[.y] = at[1].scaled(unit, -middle[1] * unit)

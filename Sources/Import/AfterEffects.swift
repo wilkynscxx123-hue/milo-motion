@@ -78,7 +78,7 @@ struct AfterEffects {
     // MARK: Building
 
     func project(_ comp: Comp) throws -> Imported {
-        let w = comp.size.width.clamped(16, 8192), h = comp.size.height.clamped(16, 8192)
+        let w = Double(comp.size.width).clamped(16, 8192), h = Double(comp.size.height).clamped(16, 8192)
         var p = Project()
         p.name = comp.name
         p.width = Int(w); p.height = Int(h)
@@ -91,7 +91,7 @@ struct AfterEffects {
     }
 
     func look(named name: String) throws -> Imported {
-        let unit = 1080 / min(presetSize.width, presetSize.height), canvas = CGSize(width: presetSize.width * unit, height: presetSize.height * unit)
+        let unit = 1080 / Double(min(presetSize.width, presetSize.height)), canvas = CGSize(width: presetSize.width * unit, height: presetSize.height * unit)
         let run = Run(ae: self, unit: unit, canvas: canvas)
         var l = Layer(name: name, kind: .shape)
         l.shape = .rectangle
@@ -265,8 +265,8 @@ struct AfterEffects {
             } else if let inner {
                 l.kind = .group
                 if l.name.isEmpty { l.name = inner.name }
-                let w = inner.size.width * unit, h = inner.size.height * unit
-                shrink = min(1, canvas.width / w, canvas.height / h)
+                let w = Double(inner.size.width) * unit, h = Double(inner.size.height) * unit
+                shrink = min(1, Double(canvas.width) / w, Double(canvas.height) / h)
                 if abs(w - canvas.width) > 1 || abs(h - canvas.height) > 1 { l.box = Box(width: w * shrink, height: h * shrink) }
                 place.own = CGPoint(x: own.x * shrink, y: own.y * shrink)
                 place.unit = unit * shrink
@@ -439,7 +439,9 @@ struct AfterEffects {
         /// Twice the area inside a closed line; above zero when it runs clockwise on screen.
         static func area(_ n: [Double]) -> Double {
             let ends = [CGPoint(x: n[0], y: n[1])] + stride(from: 2, to: n.count - 5, by: 6).map { CGPoint(x: n[$0 + 4], y: n[$0 + 5]) }
-            return zip(ends, ends.dropFirst() + ends.prefix(1)).reduce(0) { $0 + $1.0.x * $1.1.y - $1.1.x * $1.0.y }
+            var sum: CGFloat = 0
+            for (a, b) in zip(ends, ends.dropFirst() + ends.prefix(1)) { sum += a.x * b.y - b.x * a.y }
+            return Double(sum)
         }
         static func reversed(_ n: [Double]) -> [Double] {
             let p = stride(from: 0, to: n.count - 1, by: 2).map { [n[$0], n[$0 + 1]] }
@@ -684,7 +686,7 @@ struct AfterEffects {
                 if color("Shadow Color", 1, [0, 0, 0]).contains(where: { $0.at(0) > 15 }) { b.notes.near("Coloured shadows are black") }
             case "ADBE Glo2", "ADBE Glo": add("Deep Glow", ["Threshold": v("Glow Threshold", 2, 60), "Radius": v("Glow Radius", 3, 10).scaled(u * 1.5), "Amount": v("Glow Intensity", 4, 1).scaled(90)]); near("Deep Glow")
             case "ADBE Mosaic":
-                add("Pixelate", ["Size": Animated((p.box.width / max(v("Horizontal Blocks", 1, 10).at(0), 1)).clamped(1, 1000))]); near("Pixelate")
+                add("Pixelate", ["Size": Animated((Double(p.box.width) / max(v("Horizontal Blocks", 1, 10).at(0), 1)).clamped(1, 1000))]); near("Pixelate")
             case "ADBE Twirl": add("Twirl", ["Angle": v("Angle", 1, 0), "Radius": v("Twirl Radius", 2, 30).scaled(max(p.box.width, p.box.height) / 100)]); near("Twirl")
             case "ADBE Wave Warp": add("Wave", ["Height": v("Wave Height", 2, 10).scaled(u), "Length": v("Wave Width", 3, 40).scaled(u), "Speed": v("Wave Speed", 5, 1).scaled(6.283)]); near("Wave")
             case "ADBE Optics Compensation": add("Lens", ["Curve": v("Field Of View (FOV)", 1, 0).scaled(v("", 2, 0).at(0) != 0 ? 0.6 : -0.6)]); near("Lens")
