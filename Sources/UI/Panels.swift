@@ -139,11 +139,8 @@ struct PanelView: View {
                 }
             }
         }
-        .fileImporter(isPresented: $files, allowedContentTypes: [.audio, .movie, .image], allowsMultipleSelection: true) { result in
-            switch result {
-            case .success(let urls): Task { for u in urls { await model.importFile(u, title: u.deletingPathExtension().lastPathComponent) } }
-            case .failure(let e): model.message = e.localizedDescription
-            }
+        .pickFiles($files, [.audio, .movie, .image], several: true) { urls in
+            Task { for u in urls { await model.importFile(u, title: u.deletingPathExtension().lastPathComponent) } }
         }
         .fullScreenCover(isPresented: $cutout) { CutoutScreen(model: model) }
         .alert("Save look", isPresented: $naming) {
@@ -229,9 +226,7 @@ struct PanelView: View {
                 button(l.hidden ? "Show" : "Hide", l.hidden ? "eye" : "eye.slash") { model.edit { $0[l.id]?.hidden.toggle() } }
                 if l.hasSpeed || l.kind == .image {
                     button("Replace from Files", "arrow.triangle.2.circlepath") { swapping = true }
-                        .fileImporter(isPresented: $swapping, allowedContentTypes: l.kind == .audio ? [.audio, .movie] : [.movie, .image]) { result in
-                            switch result { case .success(let u): Task { await model.replaceClip(u) }; case .failure(let e): model.message = e.localizedDescription }
-                        }
+                        .pickFiles($swapping, l.kind == .audio ? [.audio, .movie] : [.movie, .image]) { urls in Task { await model.replaceClip(urls[0]) } }
                     if l.kind != .audio {
                         PhotosPicker(selection: $swap, matching: .any(of: [.videos, .images])) { Label("Replace from Photos", systemImage: "photo.on.rectangle") }.buttonStyle(Chip())
                             .onChange(of: swap) { _, item in

@@ -33,8 +33,8 @@ struct ImportSheet: View {
             .toolbar { ToolbarItem(placement: .cancellationAction) { Button(saved && !projects ? "Done" : "Cancel") { dismiss() } } }
         }
         .task(id: choice) { await read() }
-        .fileImporter(isPresented: $finding, allowedContentTypes: [.movie, .image, .audio], allowsMultipleSelection: true) { result in
-            guard case .success(let urls) = result, var next = found else { return }
+        .pickFiles($finding, [.movie, .image, .audio], several: true) { urls in
+            guard var next = found else { return }
             Task {
                 working = true
                 let n = await next.find(urls)
@@ -116,12 +116,7 @@ private struct Importing: ViewModifier {
 
     func body(content: Content) -> some View {
         content
-            .fileImporter(isPresented: asking, allowedContentTypes: [.data]) { result in
-                switch result {
-                case .success(let url): load(url)
-                case .failure(let e): problem(e.localizedDescription)
-                }
-            }
+            .pickFiles(asking, [.item]) { load($0[0]) }
             .sheet(item: $chosen) { ImportSheet(file: $0.file, open: open).preferredColorScheme(.dark) }
             #if DEBUG
             .onChange(of: choosing) { _, now in if now, let sample = Demo.importFile { choosing = false; load(sample) } }
