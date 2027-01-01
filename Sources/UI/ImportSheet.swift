@@ -68,9 +68,9 @@ struct ImportSheet: View {
         if !r.missing.isEmpty, projects {
             Section {
                 ForEach(r.missing.keys.sorted(), id: \.self) { line($0, "film", .sand) }
-                Button(working ? "Adding clips" : "Find missing clips") { finding = true }.disabled(working).accessibilityIdentifier("find clips")
+                Button(working ? "Adding clips" : "Find missing clips") { finding = true }.font(.strong).foregroundStyle(working ? Color.muted : .accent).disabled(working).accessibilityIdentifier("find clips")
             } header: { Text("Missing clips") } footer: {
-                Text("This file names these clips but does not hold them. Choose files with the same names, or open the project now and use Replace clip later. Until then they are grey.").font(.micro).foregroundStyle(Color.muted)
+                Text("This file names these clips but does not hold them. Choose files with the same names, or open the project now and add them later with Replace from Files under Edit. Until then they are grey.").font(.micro).foregroundStyle(Color.muted)
             }
         }
         list("Close, but not the same", r.notes.close, "approximatelyequal")
