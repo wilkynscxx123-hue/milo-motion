@@ -50,6 +50,8 @@ struct HomeView: View {
     @State private var storage = false
     @State private var social = false
     @State private var doomed: Project?
+    @State private var tossing: Toss?
+    private struct Toss { var name: String; var remove: () -> Void }
     @State private var filing: Project?
     @State private var folderName = ""
     @State private var problem: String?
@@ -103,7 +105,7 @@ struct HomeView: View {
                     round("bubble.left.and.bubble.right", "Community") { social = true }.accessibilityIdentifier("Community")
                     round(driveSymbol, "Account and storage") { storage = true }.accessibilityIdentifier("Storage")
                 }
-                if library.unreadable > 0 { Label("\(library.unreadable) project file could not be read. It was left untouched.", systemImage: "exclamationmark.triangle").font(.note).foregroundStyle(Color.danger) }
+                if library.unreadable > 0 { Label(library.unreadable == 1 ? "One project file could not be read. It was left untouched." : "\(library.unreadable) project files could not be read. They were left untouched.", systemImage: "exclamationmark.triangle").font(.note).foregroundStyle(Color.danger) }
                 if drive.account != nil, !drive.connected {
                     HStack(spacing: Gap.two) {
                         Text("Your Google sign-in ran out. New edits are only on this device.").font(.note).foregroundStyle(Color.sand).frame(maxWidth: .infinity, alignment: .leading)
@@ -131,7 +133,7 @@ struct HomeView: View {
                         .accessibilityHint("Opens a Maki Motion, Alight Motion or After Effects file")
                         .importing($importing, incoming: $incoming, open: { p in try library.create(p); open(p) }) { problem = $0 }
                 }
-                SearchField(prompt: "Search projects", text: $search)
+                SearchField(prompt: shelf == .projects ? "Search projects" : "Search saved", text: $search)
             }.padding(.horizontal, Gap.two).padding(.top, Gap.one).padding(.bottom, Gap.two).bar()
         }
         .sheet(isPresented: $creating) { NewProjectSheet { p in attempt { try library.create(p); open(p) } }.preferredColorScheme(.dark) }
@@ -141,6 +143,10 @@ struct HomeView: View {
             Button("Delete", role: .destructive) { drive.delete(p) }
             Button("Cancel", role: .cancel) {}
         } message: { p in Text(library.inDrive.contains(p.id) ? "It is removed from this device and moved to the trash in your Google Drive." : "This cannot be undone.") }
+        .alert("Delete “\(tossing?.name ?? "")”?", isPresented: Binding(get: { tossing != nil }, set: { if !$0 { tossing = nil } }), presenting: tossing) { t in
+            Button("Delete", role: .destructive, action: t.remove)
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in Text("Projects that use it stay as they are. This cannot be undone.") }
         .alert("New folder", isPresented: Binding(get: { filing != nil }, set: { if !$0 { filing = nil } }), presenting: filing) { p in
             TextField("Folder name", text: $folderName)
             Button("Move") { let n = folderName.trimmingCharacters(in: .whitespaces); if !n.isEmpty { file(p, n) } }
@@ -193,9 +199,8 @@ struct HomeView: View {
             Blank("Make something move", symbol: "film", hint: "Tap New project to start, or Import to open a Maki Motion, Alight Motion or After Effects file.", inset: 0)
         } else if shown.isEmpty, latest == nil {
             Blank("Nothing here", symbol: "folder", hint: "Try another folder or search.", inset: 0)
-        } else if library.projects.count == 1, latest != nil {
-            Text("Your other projects will be listed here.").font(.note).foregroundStyle(Color.muted).padding(.top, Gap.one)
         }
+        if library.projects.count < 2, search.isEmpty, folder == nil { starters }
         ForEach(sections, id: \.title) { s in
             if !s.items.isEmpty {
                 VStack(alignment: .leading, spacing: Gap.one) {
@@ -204,6 +209,24 @@ struct HomeView: View {
                 }
             }
         }
+    }
+
+    /// A project in one tap, while the list is still short.
+    private var starters: some View {
+        VStack(alignment: .leading, spacing: Gap.one) {
+            Text("Start with a shape").font(.section).foregroundStyle(Color.paper)
+            HStack(spacing: Gap.one) {
+                ForEach([("Vertical", "9:16", 1080, 1920), ("Wide", "16:9", 1920, 1080), ("Square", "1:1", 1080, 1080), ("Portrait", "4:5", 1080, 1350)], id: \.0) { name, ratio, w, h in
+                    Button { attempt { var p = Project(); p.width = w; p.height = h; try library.create(p); open(p) } } label: {
+                        VStack(spacing: Gap.half) {
+                            RoundedRectangle(cornerRadius: 3).strokeBorder(Color.accent, lineWidth: 1.5).aspectRatio(CGFloat(w) / CGFloat(h), contentMode: .fit).frame(width: 38, height: 38).padding(.bottom, Gap.half)
+                            Text(name).font(.label).foregroundStyle(Color.paper).lineLimit(1).minimumScaleFactor(0.8)
+                            Text(ratio).font(.micro).foregroundStyle(Color.muted)
+                        }.frame(maxWidth: .infinity).padding(.vertical, Gap.two).surface(radius: Round.card).contentShape(Rectangle())
+                    }.buttonStyle(Press()).accessibilityLabel("New \(name.lowercased()) project, \(ratio)").accessibilityIdentifier("start-\(name)")
+                }
+            }.frame(maxWidth: 560)
+        }.padding(.top, Gap.one)
     }
 
     private func card(_ p: Project) -> some View {
@@ -251,18 +274,21 @@ struct HomeView: View {
 
     @ViewBuilder private var saved: some View {
         let store = Presets.shared
+        let looks = store.looks.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }, curves = store.curves.filter { search.isEmpty || $0.name.localizedCaseInsensitiveContains(search) }
         if store.looks.isEmpty && store.curves.isEmpty {
             Blank("Nothing saved yet", symbol: "swatchpalette", hint: "Save a look or a curve while editing, or import a preset, and it shows up here for every project.", inset: 0)
+        } else if looks.isEmpty && curves.isEmpty {
+            Blank("Nothing here", symbol: "magnifyingglass", hint: "Try another search.", inset: 0)
         }
-        ForEach(store.looks) { k in keepsake(k.name, "\(k.effects.count) effects", "swatchpalette") { store.looks.removeAll { $0.id == k.id } } }
-        ForEach(store.curves) { c in keepsake(c.name, "Curve", "point.topleft.down.to.point.bottomright.curvepath") { store.curves.removeAll { $0.id == c.id } } }
+        ForEach(looks) { k in keepsake(k.name, "\(k.effects.count) effect\(k.effects.count == 1 ? "" : "s")", "swatchpalette") { store.looks.removeAll { $0.id == k.id } } }
+        ForEach(curves) { c in keepsake(c.name, "Curve", "point.topleft.down.to.point.bottomright.curvepath") { store.curves.removeAll { $0.id == c.id } } }
     }
     private func keepsake(_ name: String, _ kind: String, _ symbol: String, _ remove: @escaping () -> Void) -> some View {
         HStack {
             Image(systemName: symbol).font(.icon(17)).foregroundStyle(Color.soft).frame(width: 34)
             VStack(alignment: .leading) { Text(name).font(.strong).foregroundStyle(Color.paper); Text(kind).font(.micro).foregroundStyle(Color.muted) }
             Spacer()
-            IconButton(symbol: "trash", label: "Delete \(name)", action: remove)
+            IconButton(symbol: "trash", label: "Delete \(name)") { tossing = Toss(name: name, remove: remove) }
         }.padding(Gap.one).surface(radius: Round.card)
     }
 

@@ -62,7 +62,7 @@ struct AccountSheet: View {
                         else { Button("Sign in again", systemImage: "person.crop.circle") { signIn() } }
                         Button(role: .destructive) { leaving = true } label: { HStack { Label("Sign out", systemImage: "rectangle.portrait.and.arrow.right"); Spacer(); if busy { ProgressView() } } }.accessibilityIdentifier("Sign out")
                     } header: { Text("Google account") } footer: {
-                        Text("Projects, their clips and their fonts are in a Drive folder called Milo Motion, the only files this app can open there. If a project changed in two places, both versions are kept. Cutouts are rendered again on a new device.")
+                        Text("Projects, their clips and their fonts are in a Drive folder called Milo Motion, the only files this app can open there. If a project changed in two places, both versions are kept. Cutouts are rendered again on a new device.").font(.micro).foregroundStyle(Color.muted)
                     }.disabled(busy)
                 } else {
                     Section("Google account") {
@@ -91,7 +91,7 @@ struct AccountSheet: View {
     private func signOut(anyway: Bool = false) {
         busy = true
         Task {
-            if await drive.signOut(anyway: anyway) { await community.signOut(); if !anyway { Thumbs.shared.clear() } } else { stuck = true }
+            if await drive.signOut(anyway: anyway) { EditorModel.clipboard = []; await community.signOut(); if !anyway { Thumbs.shared.clear() } } else { stuck = true }
             busy = false
         }
     }

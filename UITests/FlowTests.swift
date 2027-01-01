@@ -205,6 +205,8 @@ final class FlowTests: XCTestCase {
         app.buttons["project-Demo"].tap(); XCTAssertTrue(app.descendants(matching: .any)["clip-Title"].firstMatch.waitForExistence(timeout: 5))
         app.buttons["Close project"].tap(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5))
         app.buttons["Storage"].tap(); sleep(1); shot("storage"); app.swipeDown(velocity: .fast); sleep(1)
+        app.buttons["start-Vertical"].tap(); XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 5)); sleep(1); shot("vertical")
+        app.buttons["Close project"].tap(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(1)
         app.buttons["New project"].tap(); sleep(1); shot("new project")
         app.buttons["Create"].tap()
         XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 5)); shot("empty editor")

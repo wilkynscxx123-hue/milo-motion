@@ -44,6 +44,7 @@ struct CutoutScreen: View {
         .padding(Gap.two)
         .background(Color.ink.ignoresSafeArea())
         .foregroundStyle(Color.paper)
+        .overlay(alignment: .top) { Notice(model: model) }
         .task {
             job.show(layer)
             frame = min(max(layer.kind == .video ? layer.sourceFrame(model.local) : 0, range.lowerBound), range.upperBound)

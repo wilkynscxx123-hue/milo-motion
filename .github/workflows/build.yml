@@ -8,8 +8,8 @@ jobs:
     timeout-minutes: 40
     strategy:
       fail-fast: false
-      max-parallel: 5   # what the account may run at once; jobs left waiting for a Mac are dropped
-      matrix: { part: [ipa, tests, ui1, ui2, ui3, ui4, ui5] }
+      # Five is what the account may run at once. Jobs left waiting for a Mac are dropped.
+      matrix: { part: [tests, ui2, ui3, ui4, ui5] }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       - name: Set up
@@ -18,14 +18,16 @@ jobs:
           xcodegen
           xcrun metal --version || xcodebuild -downloadComponent MetalToolchain
       - name: IPA
-        if: matrix.part == 'ipa'
+        if: matrix.part == 'tests'
         run: |
           set -o pipefail
           xcodebuild -project MiloMotion.xcodeproj -scheme MiloMotion -configuration Release -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath dd build 2>&1 | tee log.txt | grep -E "error:|warning: unre|BUILD" 
-          mkdir -p Payload out && cp -R dd/Build/Products/Release-iphoneos/MiloMotion.app Payload/
-          zip -qry out/MiloMotion.ipa Payload
+          mkdir -p Payload ipa && cp -R dd/Build/Products/Release-iphoneos/MiloMotion.app Payload/
+          zip -qry ipa/MiloMotion.ipa Payload
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: matrix.part == 'tests'
+        with: { name: ipa, path: ipa, retention-days: 14, overwrite: true }
       - name: Test
-        if: matrix.part != 'ipa'
         run: |
           set -o pipefail
           KIND=iPhone; [ "${{ matrix.part }}" = ui5 ] && KIND=iPad
@@ -33,8 +35,7 @@ jobs:
           SCHEME=UI; F=UITests/FlowTests
           case "${{ matrix.part }}" in
             tests) SCHEME=MiloMotion; ONLY="" ;;
-            ui1) ONLY="-only-testing:$F/testEveryWorkspaceShowsTheSameProject -only-testing:$F/testPanels" ;;
-            ui3) ONLY="-only-testing:$F/testSidewaysAndTyping -only-testing:$F/testCutoutScreen -only-testing:$F/testExport" ;;
+            ui3) ONLY="-only-testing:$F/testEveryWorkspaceShowsTheSameProject -only-testing:$F/testPanels -only-testing:$F/testSidewaysAndTyping -only-testing:$F/testCutoutScreen -only-testing:$F/testExport" ;;
             ui5) ONLY="-only-testing:$F/testSidewaysAndTyping -only-testing:$F/testHomeNewProjectAndStorage" ;;
             ui4) ONLY="-only-testing:$F/testCommunityJoinPostAndReply -only-testing:$F/testCommunityModerator" ;;
             # everything the others do not run, so a new test is never left out
@@ -54,4 +55,4 @@ jobs:
           [ -d out.xcresult ] && xcrun xcresulttool export attachments --path out.xcresult --output-path out/shots || true
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: always()
-        with: { name: "${{ matrix.part }}", path: out, retention-days: 14 }
+        with: { name: "${{ matrix.part }}", path: out, retention-days: 14, overwrite: true }

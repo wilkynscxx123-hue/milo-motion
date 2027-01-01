@@ -63,7 +63,7 @@ struct EditorView: View {
         .background { GeometryReader { g in Color.clear.onChange(of: g.size, initial: true) { whole = $1 } }.ignoresSafeArea(.keyboard) }
         .background(Color.ink.ignoresSafeArea())
         .foregroundStyle(Color.paper)
-        .overlay(alignment: .top) { notice }
+        .overlay(alignment: .top) { Notice(model: model) }
         .sheet(item: $sheet) { s in
             Group {
                 switch s {
@@ -142,9 +142,9 @@ struct EditorView: View {
             case .inspector:
                 VStack(spacing: 0) {
                     if model.layer != nil, model.panel != .tools {
-                        HStack { IconButton(symbol: "square.grid.2x2", label: "All tools") { model.panel = .tools }; Text(model.panel.rawValue).font(.section); Spacer(); if model.panel != .add { Button { model.panel = .add } label: { Label("Add", systemImage: "plus") }.buttonStyle(Chip(height: 30)).accessibilityLabel("Add layer").accessibilityIdentifier("Add layer") } }.padding(.horizontal, Gap.one).background(Color.panel)
+                        HStack { IconButton(symbol: "square.grid.2x2", label: "All tools") { model.panel = .tools }; if model.panel == .add { SourceTabs(model: model) } else { Text(model.panel.rawValue).font(.section); Spacer() }; if model.panel != .add { Button { model.panel = .add } label: { Label("Add", systemImage: "plus") }.buttonStyle(Chip(height: 30)).accessibilityLabel("Add layer").accessibilityIdentifier("Add layer") } }.padding(.horizontal, Gap.one).background(Color.panel)
                     }
-                    PanelView(model: model)
+                    PanelView(model: model, tabs: model.layer == nil)
                 }
             case .graph: GraphPanel(model: model)
             case .nodes: NodePanel(model: model)
@@ -193,8 +193,12 @@ struct EditorView: View {
             }.padding(.horizontal, Gap.one).padding(.vertical, Gap.one)
         }.background(Color.panel)
     }
+}
 
-    @ViewBuilder private var notice: some View {
+/// What just happened, or what is going on, in a few words. Every full screen needs its own, or words end up behind it.
+struct Notice: View {
+    var model: EditorModel
+    var body: some View {
         if let text = model.busy ?? model.message {
             HStack { if model.busy != nil { ProgressView().tint(.accent) }; Text(text).font(.label) }
                 .foregroundStyle(Color.paper).padding(Gap.two).surface(.pressed, radius: Round.card, line: .lineStrong).padding(.top, Gap.four + Gap.three).arrive().padding(.horizontal, Gap.three)
