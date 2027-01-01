@@ -197,8 +197,6 @@ struct AlightMotion {
             l.kind = pictured ? (isVideo ? .video : .image) : .shape
             resized = form(n, &l, size, unit, pictured, length)
         }
-        // Clips out of a phone's gallery are often named by a serial number.
-        if l.name.contains(#/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-/#) { l.name = l.kind.rawValue.capitalized }
         if let uri, l.kind == .audio || pictured { b.wait(for: Self.file(uri, media), l.id) }
         if l.hasSpeed {
             l.trim = max((n.number("inTime") ?? 0) / 1000, 0)

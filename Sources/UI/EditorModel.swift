@@ -91,6 +91,13 @@ final class EditorModel {
         rebuild()
     }
 
+    /// Puts right what an older version imported wrongly, as one step that Undo takes back.
+    func repairImport() {
+        guard let p = project.repaired() else { return }
+        edit { $0 = p }
+        message = "Clips from the old import are back at full size"
+    }
+
     func close() {
         pause()
         building?.cancel()

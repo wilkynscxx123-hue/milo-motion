@@ -47,6 +47,7 @@ final class Building {
     func add(_ layer: Layer, _ s: Scope) {
         guard layers.count < Self.most else { notes.drop("Layers past the first \(Self.most)"); return }
         var l = layer
+        if Self.serial(l.name) { l.name = l.kind.rawValue.capitalized }
         l.group = s.group
         let from = max(l.start, s.from), to = min(l.end, s.to)
         if to - from < 0.001 {
@@ -65,6 +66,9 @@ final class Building {
         }
         layers.append(l)
     }
+
+    /// Clips out of a phone's gallery are often named by a serial number.
+    static func serial(_ name: String) -> Bool { name.contains(#/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-/#) }
 
     func wait(for file: String, _ id: UUID) { missing[file, default: []].append(id) }
 
@@ -150,7 +154,7 @@ final class Building {
             layers[i][.y] = layers[i][.y].scaled(m.k, m.y)
             layers[i][.scale] = layers[i][.scale].scaled(m.k)
         }
-        if straight { straighten() }
+        if straight { Self.straighten(&layers) }
         p.layers = layers.filter { !ghosts.contains($0.id) || parents.contains($0.id) }.map(Self.tidy)
         p.mend()
         var out = Imported(project: p, notes: notes, missing: missing)
@@ -166,7 +170,7 @@ final class Building {
 
     /// Alight Motion and Maki Motion add up turns and multiply sizes from parent to child. Milo multiplies matrices, which would skew
     /// a turned layer on a parent that is stretched. Such a layer gets the parent's place, turn and size for its own.
-    private func straighten() {
+    static func straighten(_ layers: inout [Layer]) {
         let at = Dictionary(layers.indices.map { (layers[$0].id, $0) }) { a, _ in a }
         var seen = Set<UUID>()
         func visit(_ i: Int) {
@@ -206,6 +210,27 @@ final class Building {
         }
         for i in l.effects.indices { l.effects[i].params = l.effects[i].params.mapValues(small) }
         return l
+    }
+}
+
+extension Project {
+    /// Before 1.6, clips and shapes from Alight Motion and Maki Motion came in at half their size, and some were skewed.
+    /// Those imports still carry the clips' serial numbers as names, which later ones never do. Nil when there is nothing to put right.
+    func repaired() -> Project? {
+        func old(_ l: Layer) -> Bool { l.box != nil && Building.serial(l.name) }
+        guard layers.contains(where: { ($0.kind == .video || $0.kind == .image) && old($0) }) else { return nil }
+        var p = self
+        for i in p.layers.indices {
+            let l = p.layers[i]
+            if old(l) { p.layers[i].name = l.kind.rawValue.capitalized }
+            // shortcut: plus shapes and outlines keep their old size, told apart from drawn paths only by a new import
+            guard [.video, .image, .shape].contains(l.kind), var box = l.box, box.lines == nil else { continue }
+            box.width *= 2; box.height *= 2; box.corner /= 2
+            p.layers[i].box = box
+            p.layers[i].size *= 2
+        }
+        Building.straighten(&p.layers)
+        return p
     }
 }
 

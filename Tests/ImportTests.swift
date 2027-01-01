@@ -1,4 +1,6 @@
+import AVFoundation
 import CoreImage
+import UIKit
 import XCTest
 @testable import MiloMotion
 
@@ -305,6 +307,85 @@ final class ImportTests: XCTestCase {
         XCTAssertEqual(clip.outline.width * m.a, 1920, accuracy: 1)
         XCTAssertEqual(clip.outline.height * m.d, 1076.4, accuracy: 1)
         XCTAssertTrue(isRed(color(p, 20, 1080))); XCTAssertTrue(isRed(color(p, 3820, 40)))
+    }
+
+    /// The colours in the four corners of a frame that is decoded and drawn the way the editor does it.
+    private func corners(_ p: Project, at t: Double) async throws -> [[Int]] {
+        let line = try await Timeline.build(p), g = AVAssetImageGenerator(asset: line.composition)
+        g.videoComposition = line.video(p, height: 360, final: true)
+        g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
+        let frame = try await g.image(at: CMTime(seconds: t, preferredTimescale: 600)).image, image = CIImage(cgImage: frame), e = image.extent
+        let shot = XCTAttachment(image: UIImage(cgImage: frame)); shot.name = "imported clip"; shot.lifetime = .keepAlways; add(shot)
+        return [(6.0, 6.0), (e.width - 7, 6.0), (6.0, e.height - 7), (e.width - 7, e.height - 7)].map { x, y in
+            var b = [UInt8](repeating: 0, count: 4)
+            Renderer.shared.context.render(image, toBitmap: &b, rowBytes: 4, bounds: CGRect(x: x, y: y, width: 1, height: 1), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB)!)
+            return b.prefix(3).map(Int.init)
+        }
+    }
+    private func straightAndFull(_ clip: Layer, _ p: Project, file: StaticString = #filePath, line: UInt = #line) throws {
+        let m = Renderer.matrix(clip, 0.1, p), box = try XCTUnwrap(clip.box)
+        XCTAssertEqual(m.b, 0, accuracy: 0.002, file: file, line: line); XCTAssertEqual(m.c, 0, accuracy: 0.002, file: file, line: line)
+        XCTAssertEqual(box.width * m.a, 1920, accuracy: 2, file: file, line: line); XCTAssertEqual(box.height * m.d, 1076.4, accuracy: 2, file: file, line: line)
+        XCTAssertEqual(m.tx, 0, accuracy: 1, file: file, line: line); XCTAssertEqual(m.ty, 0, accuracy: 1, file: file, line: line)
+    }
+
+    /// A clip that follows a group, which follows a stretched and turned title, which follows a null that grows.
+    func testARealVideoFollowingATitleFillsTheScreen() async throws {
+        let name = "copy_11111111-2222-3333-4444-555555555555.mov", stored = try await Demo.clip(frames: 60)
+        let media = "fillType=\"media\" mediaFillMode=\"fill\" fillVideo=\"amproj:media/1_\(name)\" s=\".rect\"", size = "<property name=\"size\" type=\"vec2\" value=\"1080,605.5\" />"
+        let xml = """
+            <scene title="Maki" width="3840" height="2160" fps="60" totalTime="2000" bgcolor="#ff000000" am="app.makimotion">
+              <shape id="1" label="\(name)" startTime="0" endTime="1000" \(media) parent="2"><transform><scale value="0.999999,1.000002" /></transform>\(size)</shape>
+              <embedScene id="2" label="Inner" startTime="0" endTime="1000" parent="3">
+                <transform><location value="-78.650406,-15.722955,0" /><opacity value="0" /><scale value="0.318817,0.196603" /><rotation value="3.627495" /></transform>
+                <scene width="2160" height="2160" totalTime="1000"><shape id="9" label="\(name)" startTime="0" endTime="1000" \(media)><transform><location value="1080,1080,0" /></transform>\(size)</shape></scene>
+              </embedScene>
+              <text id="3" startTime="0" endTime="1000" fillType="color" size="18" font="Helvetica" wrapWidth="512" align="left" parent="4">
+                <transform><location value="251.260376,64.204468,0" /><opacity value="0" /><scale value="3.136599,5.086381" /><rotation value="-3.627495" /></transform><content>HELLO TO ALL OF YOU</content></text>
+              <nullobj id="4" label="Null" startTime="500" endTime="1000"><transform><location value="1920,1080,0" /><scale><kf t="0" v="1.777776,1.777776" /><kf t="1" v="2.224951,2.224951" /></scale></transform></nullobj>
+              <shape id="5" label="\(name)" startTime="1000" endTime="2000" \(media)><transform><location value="1920,1080,0" /><scale value="1.777776,1.777776" /></transform>\(size)</shape>
+            </scene>
+            """
+        let inside = try file(zip([("project.xml", Data(xml.utf8)), ("media/1_\(name)", Data(contentsOf: Files.media(stored)))]), "real.makiproj")
+        var r = try inside.build(0)
+        await inside.unpack(&r)
+        XCTAssertTrue(r.missing.isEmpty)
+        let p = r.project, clips = p.layers.filter { $0.kind == .video && $0.group == nil }
+        XCTAssertEqual(clips.count, 2)
+        for c in clips { XCTAssertEqual(c.name, "Video") }
+        try straightAndFull(XCTUnwrap(clips.first { $0.start == 0 }), p)
+        for t in [0.1, 1.3] { for c in try await corners(p, at: t) { XCTAssertGreaterThan(c[2], 50, "the clip reaches every corner at \(t)") } }
+        XCTAssertNil(p.repaired(), "a new import needs no repair")
+    }
+
+    /// What 1.5 saved: half the size, and the stretch of the title passed on to the clip.
+    @MainActor func testAnOldImportIsPutRightWhenOpened() async throws {
+        func rig(_ x: Double, _ y: Double, _ w: Double, _ h: Double, _ turn: Double) -> Layer {
+            var l = Layer(name: "Rig", kind: .null); l.duration = 2
+            l[.x] = Animated(x); l[.y] = Animated(y); l[.width] = Animated(w); l[.height] = Animated(h); l[.rotation] = Animated(turn)
+            return l
+        }
+        var clip = try await Media.layer(for: Demo.clip(frames: 60), title: "copy_11111111-2222-3333-4444-555555555555.mov")
+        var near = rig(-39.3252, -7.8615, 31.8817, 19.6603, 3.6275), title = rig(125.6302, 32.1022, 313.6599, 508.6381, -3.6275)
+        let null = rig(0, 0, 177.7776, 177.7776, 0)
+        clip.box = Box(width: 540, height: 302.75); clip.size = 270
+        clip.parent = near.id; near.parent = title.id; title.parent = null.id
+        var mine = clip; mine.id = UUID(); mine.box = nil; mine.parent = nil; mine.hidden = true   // added by hand later
+        var p = Project(); p.width = 3840; p.height = 2160; p.background = RGBA(r: 0, g: 0, b: 0, a: 1); p.layers = [clip, near, title, null, mine]
+        let before = try await corners(p, at: 0.1)
+        for c in before { XCTAssertLessThan(c[2], 20, "it was too small") }
+
+        let m = EditorModel(p, library: Library(folder: URL.temporaryDirectory.appending(path: UUID().uuidString), spare: URL.temporaryDirectory.appending(path: UUID().uuidString)))
+        m.repairImport()
+        try straightAndFull(XCTUnwrap(m.project[clip.id]), m.project)
+        for c in try await corners(m.project, at: 0.1) { XCTAssertGreaterThan(c[2], 50, "the clip reaches every corner") }
+        XCTAssertEqual(m.project[mine.id], mine)
+        let once = m.project
+        m.repairImport()
+        XCTAssertEqual(m.project, once, "it is never done twice")
+        m.undo()
+        XCTAssertEqual(m.project.layers, p.layers)
+        m.close()
     }
 
     /// Alight Motion shares a project as a zip with its clips inside.

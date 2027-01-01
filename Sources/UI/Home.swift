@@ -270,6 +270,7 @@ struct HomeView: View {
 
     private func open(_ p: Project, from picture: String = "") {
         let model = EditorModel(p, library: library)
+        model.repairImport()
         opened = picture
         Motion.run { editor = model }
     }
