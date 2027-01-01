@@ -1,3 +1,4 @@
+import AVFoundation
 import SwiftUI
 
 /// Mark, then Render. Nothing runs until Render is tapped, and Stop keeps every finished frame.
@@ -12,6 +13,8 @@ struct CutoutScreen: View {
     @State private var radius = 0.03
     @State private var stroke: [Cutout.Point] = []
     @State private var confirmClear = false
+    @State private var playing = false
+    @State private var player = AVPlayer()
 
     private var layer: Layer { model.layer ?? Layer(name: "", kind: .image) }
     private var cut: Cutout { layer.cutout ?? Cutout() }
@@ -45,7 +48,8 @@ struct CutoutScreen: View {
             job.show(layer)
             frame = min(max(layer.kind == .video ? layer.sourceFrame(model.local) : 0, range.lowerBound), range.upperBound)
         }
-        .task(id: Shown(frame: frame, cut: cut, ready: job.ready.contains(frame))) { await load() }
+        .task(id: Shown(frame: playing ? -1 : frame, cut: cut, ready: !playing && job.ready.contains(frame))) { if !playing { await load() } }
+        .task(id: playing) { if playing { await play() } }
         .onChange(of: job.frame) { _, f in if running { frame = f } }
         .confirmationDialog("Remove this cutout and its rendered frames?", isPresented: $confirmClear, titleVisibility: .visible) {
             Button("Remove cutout", role: .destructive) { clear() }
@@ -64,7 +68,7 @@ struct CutoutScreen: View {
                     if range.count > 1 {
                         Button { start(.backward) } label: { Label("Render back", systemImage: "backward.fill").frame(maxWidth: .infinity) }.buttonStyle(Chip()).accessibilityIdentifier("render back")
                     }
-                    Button { start(.forward) } label: { Label(range.count > 1 && frame > range.lowerBound ? "Render from here" : "Render", systemImage: "play.fill").frame(maxWidth: .infinity) }
+                    Button { start(.forward) } label: { Label(range.count > 1 && frame > range.lowerBound ? "Render from here" : "Render", systemImage: "forward.fill").frame(maxWidth: .infinity) }
                         .buttonStyle(Chip(on: true)).accessibilityIdentifier("render")
                 }
             }
@@ -79,8 +83,9 @@ struct CutoutScreen: View {
             let s = min(geo.size.width / size.width, geo.size.height / size.height), w = size.width * s, h = size.height * s
             ZStack {
                 if let picture { Image(uiImage: picture).resizable() } else { ProgressView() }
+                if playing { PlayerSurface(player: player) {} }
                 Canvas { ctx, box in
-                    for k in strokes + (stroke.isEmpty ? [] : [Cutout.Stroke(keep: keep, radius: radius, points: stroke)]) {
+                    for k in (playing ? [] : strokes) + (stroke.isEmpty ? [] : [Cutout.Stroke(keep: keep, radius: radius, points: stroke)]) {
                         let color = GraphicsContext.Shading.color((k.keep ? Color.good : .danger).opacity(0.6))
                         if k.isTap, let p = k.points.first {
                             ctx.stroke(Path(ellipseIn: CGRect(x: p.x * box.width - 11, y: p.y * box.height - 11, width: 22, height: 22)), with: color, lineWidth: 4)
@@ -95,7 +100,7 @@ struct CutoutScreen: View {
             .frame(width: w, height: h)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).onChanged { v in
-                guard !running else { return }
+                guard !running, !playing else { return }
                 stroke.append(.init(x: min(max(v.location.x / w, 0), 1), y: min(max(v.location.y / h, 0), 1)))
             }.onEnded { _ in finishStroke() })
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -133,9 +138,10 @@ struct CutoutScreen: View {
                 for m in cut.marks where range.contains(m.frame) { ctx.fill(Path(CGRect(x: Double(m.frame - range.lowerBound) / n * box.width - 1, y: 0, width: 3, height: box.height)), with: .color(.accent)) }
             }.frame(height: 8).clipShape(Capsule()).accessibilityHidden(true)
             HStack {
-                IconButton(symbol: "chevron.left", label: "Previous frame") { frame = max(frame - 1, range.lowerBound) }
-                Fader(value: Binding(get: { Double(frame) }, set: { frame = Int($0.rounded()) }), range: Double(range.lowerBound)...Double(range.upperBound), label: "Frame", step: 1)
-                IconButton(symbol: "chevron.right", label: "Next frame") { frame = min(frame + 1, range.upperBound) }
+                IconButton(symbol: playing ? "pause.fill" : "play.fill", label: playing ? "Pause clip" : "Play clip") { playing.toggle() }
+                IconButton(symbol: "chevron.left", label: "Previous frame") { playing = false; frame = max(frame - 1, range.lowerBound) }
+                Fader(value: Binding(get: { Double(frame) }, set: { playing = false; frame = Int($0.rounded()) }), range: Double(range.lowerBound)...Double(range.upperBound), label: "Frame", step: 1)
+                IconButton(symbol: "chevron.right", label: "Next frame") { playing = false; frame = min(frame + 1, range.upperBound) }
             }
         }.disabled(running)
     }
@@ -185,6 +191,7 @@ struct CutoutScreen: View {
     }
 
     private func start(_ d: CutoutJob.Direction) {
+        playing = false
         if layer.cutout == nil { change { _ in } }
         job.render(layer, from: frame, d)
     }
@@ -195,6 +202,32 @@ struct CutoutScreen: View {
         model.editLayer { $0.cutout = nil }
         // Undo can bring the cutout back, so its frames stay until the next launch tidies up.
         if !shared { job.show(layer) }
+    }
+
+    /// Plays the clip with the frames that are rendered so far, from this frame or again from the start.
+    private func play() async {
+        guard let name = layer.media else { playing = false; return }
+        let l = layer, fps = l.mediaFPS, range = range, asset = AVURLAsset(url: Files.media(name)), from = frame >= range.upperBound ? range.lowerBound : frame
+        do {
+            let look = try await AVMutableVideoComposition.videoComposition(with: asset, applyingCIFiltersWithHandler: { r in
+                r.finish(with: Self.shown(r.sourceImage, l, Int(r.compositionTime.seconds * fps + 0.25)), context: Renderer.shared.context)
+            })
+            let full = look.renderSize, s = min(1000 / full.width, 1)
+            look.renderSize = CGSize(width: (full.width * s).rounded(), height: (full.height * s).rounded())
+            let item = AVPlayerItem(asset: asset)
+            item.videoComposition = look
+            item.forwardPlaybackEndTime = cm(Double(range.upperBound + 1) / fps)
+            player.replaceCurrentItem(with: item)
+            await player.seek(to: cm(Double(from) / fps), toleranceBefore: .zero, toleranceAfter: .zero)
+            if !Task.isCancelled { player.play() }
+            while !Task.isCancelled, player.timeControlStatus != .paused {
+                if let e = item.error { throw e }
+                frame = min(max(Int(player.currentTime().seconds * fps + 0.25), range.lowerBound), range.upperBound)
+                try await Task.sleep(for: .milliseconds(40))
+            }
+        } catch { if !(error is CancellationError), !Task.isCancelled { model.message = error.localizedDescription } }
+        player.pause()
+        if !Task.isCancelled { playing = false }
     }
 
     private func load() async {
@@ -216,6 +249,10 @@ struct CutoutScreen: View {
 
     /// The subject at full brightness, everything the cutout drops dimmed.
     nonisolated private static func show(_ source: CIImage, _ l: Layer, _ frame: Int) -> UIImage? {
+        let out = shown(source, l, frame)
+        return Renderer.shared.context.createCGImage(out, from: out.extent).map(UIImage.init)
+    }
+    nonisolated private static func shown(_ source: CIImage, _ l: Layer, _ frame: Int) -> CIImage {
         let s = min(1000 / source.extent.width, 1), image = source.transformed(by: CGAffineTransform(scaleX: s, y: s))
         var out = image
         if let c = l.cutout, let m = MatteStore(c.id).load(frame) {
@@ -223,6 +260,6 @@ struct CutoutScreen: View {
             let dim = image.applyingFilter("CIColorControls", parameters: ["inputSaturation": 0.1]).applyingFilter("CIExposureAdjust", parameters: ["inputEV": -2.2])
             out = image.applyingFilter("CIBlendWithMask", parameters: [kCIInputBackgroundImageKey: dim, kCIInputMaskImageKey: mask])
         }
-        return Renderer.shared.context.createCGImage(out, from: image.extent).map(UIImage.init)
+        return out.cropped(to: image.extent)
     }
 }

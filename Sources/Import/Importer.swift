@@ -21,6 +21,7 @@ final class ImportFile {
         try FileManager.default.copyItem(at: url, to: copy)
         defer { try? FileManager.default.removeItem(at: copy) }
         let data = try Data(contentsOf: copy, options: .alwaysMapped)
+        var failure: Error?
         if data.starts(with: [0x50, 0x4B]) {
             let z = try Zip(data)
             zip = z
@@ -35,12 +36,14 @@ final class ImportFile {
                 fonts[file] = font
                 if let cut = file.firstIndex(of: "_"), file[..<cut].allSatisfy(\.isNumber) { fonts[String(file[file.index(after: cut)...])] = font }
             }
-            for e in wanted.prefix(50) { try? read(z.data(e, limit: 200 << 20), (e.name as NSString).lastPathComponent, wanted.count > 1) }
+            for e in wanted.prefix(50) {
+                do { try read(z.data(e, limit: 200 << 20), (e.name as NSString).lastPathComponent, wanted.count > 1) } catch { failure = failure ?? error }
+            }
         } else {
             guard size < 400 << 20 else { throw ImportProblem.tooBig }
             try read(data, name, false)
         }
-        guard !scenes.isEmpty else { throw ImportProblem.unknown }
+        guard !scenes.isEmpty else { throw failure ?? ImportProblem.unknown }
     }
 
     private func read(_ data: Data, _ file: String, _ several: Bool) throws {

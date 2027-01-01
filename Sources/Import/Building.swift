@@ -141,7 +141,7 @@ final class Building {
         }.joined(separator: "\n")
     }
 
-    func finish(_ project: Project, looksNamed name: String) -> Imported {
+    func finish(_ project: Project, looksNamed name: String, straight: Bool = false) -> Imported {
         var p = project
         let parents = Set(layers.compactMap(\.parent))
         for i in layers.indices {
@@ -150,6 +150,7 @@ final class Building {
             layers[i][.y] = layers[i][.y].scaled(m.k, m.y)
             layers[i][.scale] = layers[i][.scale].scaled(m.k)
         }
+        if straight { straighten() }
         p.layers = layers.filter { !ghosts.contains($0.id) || parents.contains($0.id) }.map(Self.tidy)
         p.mend()
         var out = Imported(project: p, notes: notes, missing: missing)
@@ -161,6 +162,29 @@ final class Building {
             Look(name: styled.count == 1 ? name : "\(name): \(l.name)", props: l.props.filter { !$0.value.keys.isEmpty }, effects: l.effects, wires: l.wires)
         }
         return out
+    }
+
+    /// Alight Motion and Maki Motion add up turns and multiply sizes from parent to child. Milo multiplies matrices, which would skew
+    /// a turned layer on a parent that is stretched. Such a layer gets the parent's place, turn and size for its own.
+    private func straighten() {
+        let at = Dictionary(layers.indices.map { (layers[$0].id, $0) }) { a, _ in a }
+        var seen = Set<UUID>()
+        func visit(_ i: Int) {
+            guard seen.insert(layers[i].id).inserted, let j = layers[i].parent.flatMap({ at[$0] }) else { return }
+            visit(j)
+            let p = layers[j], child = layers[i]
+            guard child[.rotation].still != 0, let x = p[.x].still, let y = p[.y].still, let turn = p[.rotation].still, let scale = p[.scale].still,
+                  let wide = p[.width].still, let tall = p[.height].still, let ax = p[.anchorX].still, let ay = p[.anchorY].still else { return }
+            let w = scale * wide / 1e4, h = scale * tall / 1e4, c = cos(turn * .pi / 180), s = sin(turn * .pi / 180)
+            guard abs(w - h) > 1e-3 else { return }
+            layers[i][.x] = Animated.join([child[.x], child[.y]]) { x + c * w * ($0[0] - ax) - s * h * ($0[1] - ay) }
+            layers[i][.y] = Animated.join([child[.x], child[.y]]) { y + s * w * ($0[0] - ax) + c * h * ($0[1] - ay) }
+            layers[i][.rotation] = child[.rotation].scaled(1, turn)
+            layers[i][.width] = child[.width].scaled(w)
+            layers[i][.height] = child[.height].scaled(h)
+            layers[i].parent = p.parent
+        }
+        for i in layers.indices { visit(i) }
     }
 
     /// Drops keys that change nothing and digits nobody can see, which keeps the project file small.

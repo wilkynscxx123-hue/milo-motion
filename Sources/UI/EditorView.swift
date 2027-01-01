@@ -46,8 +46,8 @@ struct EditorView: View {
                             if open && !work.inspector {
                                 panel().frame(height: typing ? 150 : geo.size.height * 0.34)
                             } else {
-                                if !typing { timeline.frame(height: geo.size.height * (docks.isEmpty ? 0.34 : 0.18)).arrive(3) }   // as tall as the panel, so the picture never jumps
-                                if !docks.isEmpty { dockView.frame(height: typing ? 170 : geo.size.height * 0.3).arrive(4) }
+                                if !typing { timeline.frame(height: geo.size.height * (docks.isEmpty ? 0.34 : 0.22)).arrive(3) }   // as tall as the panel, so the picture never jumps
+                                if !docks.isEmpty { dockView.frame(height: typing ? 170 : geo.size.height * 0.26).arrive(4) }
                             }
                             if !work.inspector, !typing { tools().arrive(4) }
                         }
@@ -68,6 +68,7 @@ struct EditorView: View {
                 }
             }.presentationDetents([.medium, .large]).preferredColorScheme(.dark)
         }
+        .fullScreenCover(isPresented: $model.cutting) { CutoutScreen(model: model) }
         .onAppear { drive.editing = model.project.id }
         .onDisappear { drive.editing = nil }
         .onChange(of: phase) { _, p in if p != .active { model.pause(); model.saveNow() } }
@@ -109,7 +110,7 @@ struct EditorView: View {
         }.padding(.horizontal, Gap.one).frame(height: 44).background(Color.panel, ignoresSafeAreaEdges: []).hairline(.top)
     }
 
-    private var timeline: some View { EditorTimeline(model: model, style: work.timeline, fit: fit) }
+    private var timeline: some View { EditorTimeline(model: model, style: work.timeline, fit: fit) { model.selection = nil; open = false } }
 
     /// `fixed` when nothing else could take its place, so there is nothing to close.
     private func panel(fixed: Bool = false) -> some View {
@@ -154,6 +155,7 @@ struct EditorView: View {
                             Button { self.open = fixed || !on; model.source = s; model.panel = .add } label: { Tile(title: s.rawValue, symbol: s.symbol, on: on, named: named, slide: tool).frame(width: 64) }.buttonStyle(Press()).accessibilityLabel(s.rawValue).accessibilityIdentifier("tool-\(s.rawValue)")
                         }
                     }
+                    if model.canCut { action("AI cutout", "person.crop.rectangle") { model.openCutout() } }
                     ForEach(Panel.allCases.filter { $0 != .tools && $0 != .add && $0.fits(model.layer) }) { p in
                         Button { choose(p, fixed) } label: { Tile(title: p.rawValue, symbol: p.symbol, on: open && model.panel == p, named: named, slide: tool).frame(width: 60) }.buttonStyle(Press()).accessibilityLabel(p.rawValue).accessibilityIdentifier("tool-\(p.rawValue)")
                     }
@@ -204,6 +206,8 @@ struct Preview: View {
     @State private var hold: Hold?
     @State private var centred = [false, false]   // shows the centre lines while a layer rests on them
     @State private var zoomFrom: Double?
+    @State private var pinchFrom: Double?       // the selected layer's size when two fingers landed on it
+    @State private var skip = CGSize.zero       // how far the finger went during a pinch, which is not a move
     @State private var panFrom: CGSize?
 
     var body: some View {
@@ -223,11 +227,12 @@ struct Preview: View {
             .contentShape(Rectangle())
             .onTapGesture { p in pick(p, geo.size, s) }
             .gesture(DragGesture(minimumDistance: 5).onChanged { v in
+                if pinchFrom != nil { hold = nil; skip = v.translation; return }
                 if let l = model.layer, l.kind != .audio, l.kind != .adjustment {
-                    if hold == nil { hold = grab(l, v.startLocation, geo.size, s) }
+                    if hold == nil { hold = skip == .zero ? grab(l, v.startLocation, geo.size, s) : .move(x: model.value(.prop(.x)), y: model.value(.prop(.y))) }
                     switch hold! {
                     case .move(let x, let y):
-                        let d = unparent(l, CGSize(width: v.translation.width / s / zoom, height: v.translation.height / s / zoom))
+                        let d = unparent(l, CGSize(width: (v.translation.width - skip.width) / s / zoom, height: (v.translation.height - skip.height) / s / zoom))
                         move(x + d.width, y + d.height)
                     case .size(let scale, let turn, let pivot):
                         let new = Self.resized(scale, turn, around: pivot, from: v.startLocation, to: v.location), t = model.local, tol = model.tolerance
@@ -237,12 +242,19 @@ struct Preview: View {
                     if panFrom == nil { panFrom = pan }
                     pan = CGSize(width: panFrom!.width + v.translation.width, height: panFrom!.height + v.translation.height)
                 }
-            }.onEnded { _ in hold = nil; panFrom = nil; centred = [false, false] })
+            }.onEnded { _ in hold = nil; panFrom = nil; skip = .zero; centred = [false, false] })
             .sensoryFeedback(.alignment, trigger: centred) { _, now in now.contains(true) }
             .simultaneousGesture(MagnifyGesture().onChanged { v in
+                // Two fingers size the selected layer. With nothing selected they zoom the view.
+                if zoomFrom == nil, let l = model.layer, l.kind != .audio, l.kind != .adjustment, !l.locked {
+                    if pinchFrom == nil { pinchFrom = model.value(.prop(.scale)) }
+                    let size = min(max(pinchFrom! * v.magnification, 1), 2000), t = model.local, tol = model.tolerance
+                    model.editLayer("resize") { $0[.scale].set(size, at: t, tolerance: tol) }
+                    return
+                }
                 if zoomFrom == nil { zoomFrom = zoom }
                 zoom = min(max(zoomFrom! * v.magnification, 0.3), 8)
-            }.onEnded { _ in zoomFrom = nil })
+            }.onEnded { _ in zoomFrom = nil; pinchFrom = nil })
             .overlay(alignment: .topTrailing) {
                 if zoom != 1 || pan != .zero { Button { zoom = 1; pan = .zero } label: { Label("Reset view", systemImage: "arrow.down.right.and.arrow.up.left") }.buttonStyle(Chip()).padding(Gap.one) }
             }

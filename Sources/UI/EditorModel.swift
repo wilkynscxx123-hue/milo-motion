@@ -44,6 +44,9 @@ final class EditorModel {
     var param = ParamRef.prop(.x)
     var node: UUID?
     var message: String?
+    var cutting = false   // the cutout screen is open
+    var canCut: Bool { layer?.kind == .video || layer?.kind == .image }
+    func openCutout() { pause(); cutting = true }
     var busy: String?
     private(set) var time = 0.0
     private(set) var playing = false

@@ -253,9 +253,9 @@ final class ImportTests: XCTestCase {
                 <transform><location value="-100,0,0" /><scale value="0.125,0.125" /></transform>
                 <scene width="2160" height="2160" totalTime="2000">
                   <shape id="4" label="Red" s=".rect" startTime="0" endTime="2000" fillType="color"><transform><location value="1480,1080,0" /></transform>
-                    <fillColor value="#ffff0000" /><property name="size" type="vec2" value="400,400" /></shape>
+                    <fillColor value="#ffff0000" /><property name="size" type="vec2" value="200,200" /></shape>
                   <shape id="5" label="Matte" s=".rect" startTime="0" endTime="2000" fillType="color" blending="mask"><transform><location value="1480,1080,0" /></transform>
-                    <fillColor value="\(key)" /><property name="size" type="vec2" value="200,200" />
+                    <fillColor value="\(key)" /><property name="size" type="vec2" value="100,100" />
                     <effect id="maki.lumakey"><property name="threshold" type="float" value="0.416667" /><property name="softness" type="float" value="0.166667" /></effect></shape>
                 </scene>
               </embedScene>
@@ -285,6 +285,26 @@ final class ImportTests: XCTestCase {
         XCTAssertFalse(isRed(color(p, 1860, 1180)), "outside the matte")
         let dark = try file(Data(scene("#ff202020").utf8), "dark.xml").build(0).project
         XCTAssertFalse(isRed(color(dark, 1720, 1180)), "a dark matte hides everything")
+    }
+
+    /// The numbers are a real project's: a clip that fills the screen, attached to a stretched and turned title.
+    func testAFullScreenClipStaysFullScreenOnAStretchedParent() throws {
+        let p = try file(Data("""
+            <scene title="Maki" width="3840" height="2160" fps="60" totalTime="2000" am="app.makimotion">
+              <shape id="1" label="copy_724692A4-F165-4E37-8088-B53A6B4AF117.mov" s=".rect" startTime="0" endTime="2000" fillType="color" parent="2"><transform><scale value="0.999999,1.000002" /></transform>
+                <fillColor value="#ffff0000" /><property name="size" type="vec2" value="1080,605.5" /></shape>
+              <nullobj id="2" label="Middle" startTime="0" endTime="2000" parent="3"><transform><location value="-78.650406,-15.722955,0" /><scale value="0.318817,0.196603" /><rotation value="3.627495" /></transform></nullobj>
+              <nullobj id="3" label="Title" startTime="0" endTime="2000" parent="4"><transform><location value="251.260376,64.204468,0" /><scale value="3.136599,5.086381" /><rotation value="-3.627495" /></transform></nullobj>
+              <nullobj id="4" label="Null" startTime="0" endTime="2000"><transform><location value="1920,1080,0" /><scale value="1.777776,1.777776" /></transform></nullobj>
+            </scene>
+            """.utf8), "full.xml").build(0).project
+        let clip = try XCTUnwrap(p.layers.first { $0.kind == .shape }), m = Renderer.matrix(clip, 1, p)
+        XCTAssertEqual(clip.name, "Shape")
+        XCTAssertEqual(m.b, 0, accuracy: 0.001); XCTAssertEqual(m.c, 0, accuracy: 0.001)
+        XCTAssertEqual(m.tx, 0, accuracy: 0.5); XCTAssertEqual(m.ty, 0, accuracy: 0.5)
+        XCTAssertEqual(clip.outline.width * m.a, 1920, accuracy: 1)
+        XCTAssertEqual(clip.outline.height * m.d, 1076.4, accuracy: 1)
+        XCTAssertTrue(isRed(color(p, 20, 1080))); XCTAssertTrue(isRed(color(p, 3820, 40)))
     }
 
     /// Alight Motion shares a project as a zip with its clips inside.

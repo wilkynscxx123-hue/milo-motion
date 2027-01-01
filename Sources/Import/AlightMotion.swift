@@ -23,7 +23,7 @@ struct AlightMotion {
         let total = (root.number("totalTime") ?? 0) / 1000
         reader.scene(root, Scope(to: total > 0 ? min(total, 21_600) : 21_600, unit: 1080 / min(w, h)))
         guard !reader.b.layers.isEmpty else { throw ImportProblem.empty }
-        return reader.b.finish(p, looksNamed: p.name)
+        return reader.b.finish(p, looksNamed: p.name, straight: true)
     }
 
     private init(_ root: Node, _ fonts: [String: String]) {
@@ -182,7 +182,8 @@ struct AlightMotion {
         l.parent = n["parent"].flatMap { ids[$0] }
         if l.parent == l.id { l.parent = nil }
 
-        let size = property(n, "size").map { track($0, [100, 100], length) } ?? [Animated(100), Animated(100)]
+        // Sizes are measured from the middle to the edge.
+        let size = (property(n, "size").map { track($0, [100, 100], length) } ?? [Animated(100), Animated(100)]).map { $0.scaled(2) }
         var resized = false, pictured = false
         switch n.name {
         case "audio": l.kind = .audio
@@ -196,6 +197,8 @@ struct AlightMotion {
             l.kind = pictured ? (isVideo ? .video : .image) : .shape
             resized = form(n, &l, size, unit, pictured, length)
         }
+        // Clips out of a phone's gallery are often named by a serial number.
+        if l.name.contains(#/[0-9A-Fa-f]{8}-[0-9A-Fa-f]{4}-[0-9A-Fa-f]{4}-/#) { l.name = l.kind.rawValue.capitalized }
         if let uri, l.kind == .audio || pictured { b.wait(for: Self.file(uri, media), l.id) }
         if l.hasSpeed {
             l.trim = max((n.number("inTime") ?? 0) / 1000, 0)
@@ -340,7 +343,7 @@ struct AlightMotion {
             l.shape = .rounded
             box.corner = property(n, "cornerRadius") == nil ? number("roundness", 0.3).clamped(0, 1) / 2 : (number("cornerRadius", 25) * unit / min(w, h)).clamped(0, 0.5)
         case ".plus":
-            let a = (number("stemSize", 50) * unit / max(w, h)).clamped(0.05, 1) / 2
+            let a = (number("stemSize", 50) * 2 * unit / max(w, h)).clamped(0.05, 1) / 2
             let lo = 0.5 - a, hi = 0.5 + a
             let p: [(Double, Double)] = [(lo, 0), (hi, 0), (hi, lo), (1, lo), (1, hi), (hi, hi), (hi, 1), (lo, 1), (lo, hi), (0, hi), (0, lo), (lo, lo)]
             if let made = Outline.box(Outline.polygon(p.map { CGPoint(x: ($0.0 - 0.5) * w, y: ($0.1 - 0.5) * h) })) { box.lines = made.box.lines }

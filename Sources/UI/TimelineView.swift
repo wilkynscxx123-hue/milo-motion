@@ -5,13 +5,14 @@ struct EditorTimeline: View {
     var model: EditorModel
     var style: Workspace.Timeline
     var fit = 0   // goes up when the transport bar asks to see everything
+    var leave: () -> Void = {}   // a tap where nothing is
     @State private var zoom = 70.0
     @State private var zoomStart: Double?
     @State private var scrubStart: Double?
     @State private var ignoring = false
 
     private var head: CGFloat { style == .tracks ? 0 : 44 }
-    private let rowHeight: CGFloat = 36
+    private let rowHeight: CGFloat = 48
 
     private var rows: [[Layer]] {
         let p = model.project
@@ -41,6 +42,7 @@ struct EditorTimeline: View {
                 }
             }
             .contentShape(Rectangle())
+            .onTapGesture(perform: leave)
             .simultaneousGesture(scrub)
             .simultaneousGesture(MagnifyGesture().onChanged { v in
                 if zoomStart == nil { zoomStart = zoom }
@@ -140,21 +142,23 @@ private struct ClipView: View {
             .overlay { RoundedRectangle(cornerRadius: Round.clip).fill(layer.kind.tint.opacity(selected ? 0.55 : 0.34)) }
             .overlay(alignment: .leading) { ClipArt(layer: layer, zoom: zoom, window: window) }
             .overlay(alignment: .leading) { layer.kind.tint.frame(width: 4) }
-            .overlay(alignment: .leading) {
-                Label(width < 56 ? "" : layer.name, systemImage: layer.kind.symbol).font(.clip).lineLimit(1)
-                    .foregroundStyle(Color.paper).padding(.horizontal, Gap.half).padding(.vertical, Gap.hair)
-                    .background(Color.ink.opacity(pictured ? 0.7 : 0), in: RoundedRectangle(cornerRadius: 2)).padding(.leading, selected ? Gap.two + Gap.hair : Gap.one)
+            .overlay(alignment: .topLeading) {   // a thin line of text, so the picture under it stays in view
+                Label { Text(width < 56 ? "" : layer.name) } icon: { Image(systemName: layer.kind.symbol).imageScale(.small) }.font(.micro).lineLimit(1)
+                    .foregroundStyle(Color.paper).padding(.horizontal, Gap.half)
+                    .background(Color.ink.opacity(pictured ? 0.7 : 0), in: RoundedRectangle(cornerRadius: 2)).padding(.top, Gap.hair).padding(.leading, selected ? Gap.two : Gap.half + Gap.hair)
             }
-            .overlay(alignment: .bottomLeading) { keys }
             .clipShape(RoundedRectangle(cornerRadius: Round.clip))
             .opacity(layer.hidden ? 0.45 : 1)
             .overlay { if selected { RoundedRectangle(cornerRadius: Round.clip).strokeBorder(Color.paper, lineWidth: 2) } }
             .overlay(alignment: .leading) { if selected, !layer.locked { handle(true) } }
             .overlay(alignment: .trailing) { if selected, !layer.locked { handle(false) } }
+            .overlay(alignment: .bottomLeading) { keys }
             .frame(width: width, height: height)
             .contentShape(Rectangle())
             .task(id: layer.media) { Reel.shared.load(layer) }
-            .onTapGesture { model.selection = selected ? nil : layer.id }
+            .onTapGesture { p in
+                if let t = key(at: p) { model.selection = layer.id; model.scrub(layer.start + t) } else { model.selection = selected ? nil : layer.id }
+            }
             .gesture(drag { p, from, d in
                 let snapped = model.snapping ? snap(from, d) : from.start + d
                 p.move(layer.id, to: snapped)
@@ -173,10 +177,18 @@ private struct ClipView: View {
         return abs(sb - b) < abs(sa - a) ? sb - from.duration : sa
     }
 
+    private var keyTimes: [Double] { layer.keyTimes.filter { $0 >= 0 && $0 <= layer.duration } }
+    /// The keyframe under a finger. They sit in the lower half; the upper half always means the clip.
+    private func key(at p: CGPoint) -> Double? {
+        guard p.y > height * 0.55, let t = keyTimes.min(by: { abs($0 * zoom - p.x) < abs($1 * zoom - p.x) }), abs(t * zoom - p.x) < 16 else { return nil }
+        return t
+    }
     private var keys: some View {
         ZStack(alignment: .bottomLeading) {
-            ForEach(layer.keyTimes.filter { $0 >= 0 && $0 <= layer.duration }, id: \.self) { t in
-                Rectangle().fill(Color.paper).frame(width: 5, height: 5).rotationEffect(.degrees(45)).offset(x: t * zoom - 2.5, y: -3)
+            ForEach(keyTimes, id: \.self) { t in
+                let here = abs(model.time - layer.start - t) < model.tolerance
+                Rectangle().fill(here ? Color.accent : .paper).overlay { Rectangle().strokeBorder(Color.ink, lineWidth: 1.5) }
+                    .frame(width: 13, height: 13).rotationEffect(.degrees(45)).offset(x: t * zoom - 6.5, y: -5)
             }
         }.allowsHitTesting(false)
     }

@@ -98,7 +98,6 @@ struct PanelView: View {
     @Bindable var model: EditorModel
     @State private var picks: [PhotosPickerItem] = []
     @State private var files = false
-    @State private var cutout = false
     @State private var naming = false
     @State private var importing = false
     @State private var swapping = false
@@ -142,7 +141,6 @@ struct PanelView: View {
         .pickFiles($files, [.audio, .movie, .image], several: true) { urls in
             Task { for u in urls { await model.importFile(u, title: u.deletingPathExtension().lastPathComponent) } }
         }
-        .fullScreenCover(isPresented: $cutout) { CutoutScreen(model: model) }
         .alert("Save look", isPresented: $naming) {
             TextField("Name", text: $name)
             Button("Save") { if let l = model.layer { Presets.shared.looks.append(Look(name: name.isEmpty ? "Look \(Presets.shared.looks.count + 1)" : name, props: l.props.filter { !$0.value.keys.isEmpty }, effects: l.effects, wires: l.wires)) } }
@@ -202,6 +200,7 @@ struct PanelView: View {
     private var tools: some View {
         LazyVGrid(columns: Self.tiles, spacing: Gap.one) {
             Button { model.panel = .add } label: { Tile(title: "Add", symbol: "plus", color: .accent) }.accessibilityIdentifier("Add layer")
+            if model.canCut { tile("AI cutout", "person.crop.rectangle") { model.openCutout() } }
             ForEach(Panel.allCases.filter { $0 != .tools && $0 != .add && $0.fits(model.layer) }) { p in
                 Button { model.panel = p } label: { Tile(title: p.rawValue, symbol: p.symbol) }.accessibilityIdentifier("tile-\(p.rawValue)")
             }
@@ -242,7 +241,7 @@ struct PanelView: View {
                             }
                     }
                 }
-                if l.kind == .video || l.kind == .image { button("Cutout", "person.crop.rectangle") { model.pause(); cutout = true } }
+                if model.canCut { button("Cutout", "person.crop.rectangle") { model.openCutout() } }
                 if l.kind == .video {
                     button("Freeze frame", "snowflake") { Task { await model.freeze() } }
                     button("Extract audio", "waveform") { model.extractAudio() }

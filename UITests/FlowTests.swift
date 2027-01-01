@@ -136,6 +136,12 @@ final class FlowTests: XCTestCase {
     func testLayerToolsAddPanelAndEffectLibrary() {
         layout("Layer Stack")
         app.descendants(matching: .any)["clip-Title"].firstMatch.tap(); sleep(1); shot("layer tools")
+        // Left of the start there is never a clip.
+        app.buttons["Go to start"].tap()
+        app.descendants(matching: .any)["timeline"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6)).tap(); sleep(1); shot("tools closed")
+        XCTAssertFalse(app.buttons["tile-Effects"].exists, "a tap beside the clips closes the tools")
+        app.descendants(matching: .any)["clip-Clip"].firstMatch.tap(); XCTAssertTrue(app.buttons["AI cutout"].waitForExistence(timeout: 3)); shot("clip tools")
+        app.descendants(matching: .any)["clip-Title"].firstMatch.tap(); sleep(1)
         app.buttons["tile-Effects"].tap(); app.buttons["Add effect"].tap()
         XCTAssertTrue(app.buttons["effect-Shake"].waitForExistence(timeout: 5)); sleep(3); shot("effect library")
         for id in ["effect-Shake", "effect-Vignette", "effect-Wave", "Recent", "Close"] { print("FLOW hittable \(id): \(app.buttons[id].isHittable)") }
@@ -153,6 +159,8 @@ final class FlowTests: XCTestCase {
         if picture.exists {
             let u = picture.frame.height / 1080, mid = picture.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5))
             mid.withOffset(CGVector(dx: 140 * u, dy: 140 * u)).press(forDuration: 0.05, thenDragTo: mid.withOffset(CGVector(dx: 330 * u, dy: 330 * u))); sleep(1); shot("resized by its corner")
+            picture.pinch(withScale: 1.5, velocity: 1.5); sleep(1); shot("resized by a pinch")
+            XCTAssertFalse(app.buttons["Reset view"].exists, "two fingers size the selected layer, not the view")
         }
     }
 
@@ -162,6 +170,11 @@ final class FlowTests: XCTestCase {
         app.buttons["tool-Edit"].tap(); app.buttons["Cutout"].tap()
         XCTAssertTrue(app.buttons["render"].waitForExistence(timeout: 5)); sleep(1)
         shot("cutout before"); app.buttons["render"].tap(); sleep(6); shot("cutout after")
+        if app.buttons["stop"].exists { app.buttons["stop"].tap(); sleep(1) }
+        app.buttons["Play clip"].tap()
+        XCTAssertTrue(app.buttons["Pause clip"].waitForExistence(timeout: 5)); sleep(1); shot("cutout playing")
+        if app.buttons["Pause clip"].exists { app.buttons["Pause clip"].tap() }
+        XCTAssertTrue(app.buttons["Play clip"].waitForExistence(timeout: 5))
         app.buttons["Done"].tap()
         XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 5))
     }

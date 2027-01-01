@@ -9,12 +9,12 @@ enum Demo {
     <?xml version='1.0' encoding='UTF-8' ?>
     <scene title="Neon intro" width="1080" height="1920" fps="30" totalTime="3000" bgcolor="#ff101820">
       <video id="1" label="Holiday" startTime="0" endTime="3000" src="amproj:holiday.mp4" fillType="media" s=".rect">
-        <property name="size" type="vec2" value="1080,608" />
+        <property name="size" type="vec2" value="540,304" />
       </video>
       <shape id="2" label="Square" startTime="0" endTime="3000" fillType="color" s=".rect">
         <transform><location><kf t="0" v="270,480,0" /><kf t="0.66666667" v="810,480,0" e="cubicBezier 0.3 0 0.3 1" /></location></transform>
         <fillColor value="#ffff0000" />
-        <property name="size" type="vec2" value="300,300" />
+        <property name="size" type="vec2" value="150,150" />
         <effect id="com.alightcreative.effects.oscillate"><property name="mag" type="float" value="40" /></effect>
         <effect id="com.alightcreative.effects.strangefilter" />
       </shape>
