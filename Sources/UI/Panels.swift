@@ -42,7 +42,7 @@ struct ParamRow: View {
 
     /// Typing may go past the slider for positions and angles, but not where that makes no sense.
     private var limits: ClosedRange<Double> {
-        if case .prop(let p) = ref, [.x, .y, .rotation, .anchorX, .anchorY, .scale].contains(p) { return (p == .scale ? 0 : -20000)...20000 }
+        if case .prop(let p) = ref, [.x, .y, .rotation, .anchorX, .anchorY, .scale, .width, .height].contains(p) { return (p == .scale ? 0 : -20000)...20000 }
         return range
     }
 }
@@ -100,6 +100,9 @@ struct PanelView: View {
     @State private var files = false
     @State private var cutout = false
     @State private var naming = false
+    @State private var importing = false
+    @State private var swapping = false
+    @State private var swap: PhotosPickerItem?
     @State private var name = ""
     @State private var search = ""
 
@@ -224,6 +227,26 @@ struct PanelView: View {
             if let l = model.layer {
                 button(l.locked ? "Unlock" : "Lock", l.locked ? "lock.open" : "lock") { model.edit { $0[l.id]?.locked.toggle() } }
                 button(l.hidden ? "Show" : "Hide", l.hidden ? "eye" : "eye.slash") { model.edit { $0[l.id]?.hidden.toggle() } }
+                if l.hasSpeed || l.kind == .image {
+                    button("Replace from Files", "arrow.triangle.2.circlepath") { swapping = true }
+                        .fileImporter(isPresented: $swapping, allowedContentTypes: l.kind == .audio ? [.audio, .movie] : [.movie, .image]) { result in
+                            switch result { case .success(let u): Task { await model.replaceClip(u) }; case .failure(let e): model.message = e.localizedDescription }
+                        }
+                    if l.kind != .audio {
+                        PhotosPicker(selection: $swap, matching: .any(of: [.videos, .images])) { Label("Replace from Photos", systemImage: "photo.on.rectangle") }.buttonStyle(Chip())
+                            .onChange(of: swap) { _, item in
+                                guard let item else { return }
+                                swap = nil
+                                Task {
+                                    do {
+                                        guard let f = try await item.loadTransferable(type: PickedFile.self) else { model.message = "That item could not be read."; return }
+                                        await model.replaceClip(f.url)
+                                        try? FileManager.default.removeItem(at: f.url)
+                                    } catch { model.message = error.localizedDescription }
+                                }
+                            }
+                    }
+                }
                 if l.kind == .video || l.kind == .image { button("Cutout", "person.crop.rectangle") { model.pause(); cutout = true } }
                 if l.kind == .video {
                     button("Freeze frame", "snowflake") { Task { await model.freeze() } }
@@ -259,6 +282,8 @@ struct PanelView: View {
                 SearchField(prompt: "Search looks", text: $search, height: 36)
                 button("Save this look", "square.and.arrow.down") { name = ""; naming = true }
             }
+            button("Import a preset", "tray.and.arrow.down") { importing = true }.accessibilityIdentifier("import preset")
+                .importing($importing) { model.message = $0 }
             let match = { (n: String) in search.isEmpty || n.localizedCaseInsensitiveContains(search) }
             Text("Transitions").font(.section)
             Flow { ForEach(Presets.builtIn.filter { match($0.name) }) { k in Button(k.name) { model.editLayer { $0.apply(k) } }.buttonStyle(Chip()) } }
@@ -292,7 +317,7 @@ struct PanelView: View {
                     LazyHStack { ForEach(Self.fonts, id: \.font) { f in Button { model.editLayer { $0.font = f.font } } label: { Text(f.name).font(.custom(f.font, size: 15)) }.buttonStyle(Chip(on: l.font == f.font)) } }
                 }.frame(height: 40)
             } else {
-                Flow { ForEach(ShapeKind.allCases, id: \.self) { s in Button(s.rawValue.capitalized) { model.editLayer { $0.shape = s } }.buttonStyle(Chip(on: l.shape == s)) } }
+                Flow { ForEach(ShapeKind.allCases, id: \.self) { s in Button(s.rawValue.capitalized) { model.editLayer { $0.shape = s; $0.box?.lines = nil } }.buttonStyle(Chip(on: l.shape == s && l.box?.lines == nil)) } }
             }
             HStack {
                 Text("Size").font(.note)

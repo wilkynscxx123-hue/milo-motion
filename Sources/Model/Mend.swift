@@ -62,6 +62,14 @@ private extension Layer {
         trim = held(trim, -day, day)
         size = held(size, 1, 8000)
         color.mend()
+        if var b = box {
+            b.width = held(b.width, 0.1, 20_000)
+            b.height = held(b.height, 0.1, 20_000)
+            b.corner = held(b.corner, 0, 0.5)
+            b.lines = b.lines.map { $0.prefix(200).filter { $0.count >= 8 && $0.count <= 6000 }.map { $0.map { held($0, -10, 10) } } }
+            if b.lines?.isEmpty == true { b.lines = nil }
+            box = b
+        }
         for k in props.keys { props[k]!.mend() }
 
         var seen: Set<UUID> = [Wire.source, Wire.output]

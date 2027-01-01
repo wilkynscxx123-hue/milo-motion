@@ -300,12 +300,13 @@ struct Preview: View {
         switch l.kind {
         case .text: return Renderer.text(l, 1, room: canvas.width).1
         case .video, .image:
-            guard let a = l.media.flatMap({ Reel.shared.strips[$0]?.aspect }) else { return canvas }
-            let w = min(canvas.width, canvas.height * a)
+            let room = l.box.map { CGSize(width: $0.width, height: $0.height) } ?? canvas
+            guard l.box?.fill != true, let a = l.media.flatMap({ Reel.shared.strips[$0]?.aspect }) else { return room }
+            let w = min(room.width, room.height * a)
             return CGSize(width: w, height: w / a)
-        case .shape: return CGSize(width: l.size * 2, height: l.size * 2)
+        case .shape: return l.outline
         case .null: return CGSize(width: 120, height: 120)
-        default: return canvas
+        default: return l.box.map { CGSize(width: $0.width, height: $0.height) } ?? canvas
         }
     }
 

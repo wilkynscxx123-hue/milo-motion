@@ -4,6 +4,33 @@ import Foundation
 
 /// Footage and a project drawn in code, for screenshots and tests. Not in release builds.
 enum Demo {
+    /// A small Alight Motion scene for the tests, which cannot use the system's file chooser.
+    static let alight = """
+    <?xml version='1.0' encoding='UTF-8' ?>
+    <scene title="Neon intro" width="1080" height="1920" fps="30" totalTime="3000" bgcolor="#ff101820">
+      <video id="1" label="Holiday" startTime="0" endTime="3000" src="amproj:holiday.mp4" fillType="media" s=".rect">
+        <property name="size" type="vec2" value="1080,608" />
+      </video>
+      <shape id="2" label="Square" startTime="0" endTime="3000" fillType="color" s=".rect">
+        <transform><location><kf t="0" v="270,480,0" /><kf t="0.66666667" v="810,480,0" e="cubicBezier 0.3 0 0.3 1" /></location></transform>
+        <fillColor value="#ffff0000" />
+        <property name="size" type="vec2" value="300,300" />
+        <effect id="com.alightcreative.effects.oscillate"><property name="mag" type="float" value="40" /></effect>
+        <effect id="com.alightcreative.effects.strangefilter" />
+      </shape>
+      <text id="3" label="Words" startTime="500" endTime="3000" fillType="color" size="40" align="center">
+        <transform><location value="540,1300,0" /></transform>
+        <fillColor value="#ffffffff" />
+        <content>Hello from Alight Motion</content>
+      </text>
+    </scene>
+    """
+    static var importFile: URL? {
+        guard ProcessInfo.processInfo.arguments.contains("-demo") else { return nil }
+        let url = URL.temporaryDirectory.appending(path: "Neon intro.xml")
+        return (try? Data(alight.utf8).write(to: url)).map { url }
+    }
+
     /// A tall "subject" that slides in from the left edge over a two-tone background.
     static func frame(_ i: Int, _ size: CGSize) -> CIImage {
         let w = size.width, h = size.height, all = CGRect(origin: .zero, size: size)

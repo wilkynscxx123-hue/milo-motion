@@ -102,6 +102,8 @@ final class EffectSamples {
         "Gaussian Blur": ["Radius": 45], "Directional Blur": ["Length": 110, "Angle": 10], "Zoom Blur": ["Amount": 70],
         "Lens": ["Curve": 70], "RGB Split": ["Distance": 40], "Glitch": ["Amount": 140, "Block": 60, "Split": 40],
         "Wave": ["Height": 60, "Length": 420], "Twirl": ["Angle": 200, "Radius": 480], "Pixelate": ["Size": 70], "Particles": ["Size": 26, "Spacing": 170],
+        "Transform": ["Scale": 72, "Rotation": 12], "Oscillate": ["Distance": 260], "Swing": ["From": -14, "To": 14], "Pulse": ["Smallest": 60, "Largest": 75], "Spin": ["Turns a minute": 4],
+        "Wipe": ["Softness": 12], "Drop Shadow": ["Distance": 70, "Softness": 24, "Opacity": 100], "Fill": ["Red": 30, "Green": 58, "Blue": 100, "Amount": 65], "Sharpen": ["Amount": 300, "Radius": 24],
     ]
 
     nonisolated static func draw(_ spec: EffectSpec, _ photo: CIImage) -> CGImage? {
@@ -113,8 +115,8 @@ final class EffectSamples {
         let inputs = spec.inputs > 1 ? [input, ghost] : [input]
         func at(_ t: Double) -> CIImage { spec.apply(inputs, { values[$0] ?? 0 }, .init(time: t, u: u, frame: frame)) }
         var out = spec.id == "Shake" ? EffectSpec.mix(at(0.6), at(0.72), 0.45) : at(0.6)
-        // These pull in space from beyond the picture, so step closer until it is out of view.
-        if let k = ["Lens": 1.4, "Wave": 1.14][spec.id] { out = out.transformed(by: CGAffineTransform(scaleX: k, y: k)) }
+        // These pull in space from beyond the picture, so step closer until it is out of view. A shadow needs a step back.
+        if let k = ["Lens": 1.4, "Wave": 1.14, "Drop Shadow": 0.75][spec.id] { out = out.transformed(by: CGAffineTransform(scaleX: k, y: k)) }
         let checks = CIFilter(name: "CICheckerboardGenerator", parameters: ["inputCenter": CIVector(x: 0, y: 0), "inputColor0": CIColor(red: 0.2, green: 0.21, blue: 0.25), "inputColor1": CIColor(red: 0.32, green: 0.33, blue: 0.38), "inputWidth": 10, "inputSharpness": 1])!.outputImage!
         return Renderer.shared.context.createCGImage(out.composited(over: checks).cropped(to: frame), from: frame)
     }

@@ -197,6 +197,25 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 5)); shot("empty editor")
     }
 
+    func testImportAlightMotionProjectAndPreset() {
+        app.buttons["Close project"].tap()
+        XCTAssertTrue(app.buttons["Import"].waitForExistence(timeout: 8)); sleep(1); app.buttons["Import"].tap()
+        let open = app.buttons["open import"]
+        XCTAssertTrue(open.waitForExistence(timeout: 15)); sleep(1); shot("import report")
+        XCTAssertTrue(app.buttons["find clips"].exists, "the clip the file only names is asked for")
+        open.tap()
+        XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 10)); sleep(2); shot("imported project")
+        layout("Layer Stack")
+        let square = app.descendants(matching: .any)["clip-Square"].firstMatch
+        XCTAssertTrue(square.waitForExistence(timeout: 5)); square.tap(); sleep(1)
+        app.buttons["tile-Looks"].tap()
+        XCTAssertTrue(app.buttons["import preset"].waitForExistence(timeout: 5)); app.buttons["import preset"].tap()
+        let save = app.buttons["save presets"]
+        XCTAssertTrue(save.waitForExistence(timeout: 15)); XCTAssertFalse(open.exists, "inside a project only presets are offered")
+        save.tap(); sleep(1); shot("preset saved")
+        app.buttons["Done"].firstMatch.tap(); sleep(1); app.swipeUp(); sleep(1); shot("imported presets")
+    }
+
     private func openCommunity() {
         app.buttons["Close project"].tap()
         XCTAssertTrue(app.buttons["Community"].waitForExistence(timeout: 5)); sleep(1)

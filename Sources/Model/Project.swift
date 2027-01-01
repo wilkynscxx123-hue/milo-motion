@@ -53,22 +53,37 @@ enum Blend: String, Codable, CaseIterable {
     case softLight = "Soft light", hardLight = "Hard light", lighten = "Lighten", darken = "Darken"
     case difference = "Difference", exclusion = "Exclusion", dodge = "Dodge", burn = "Burn"
     case hue = "Hue", saturation = "Saturation", color = "Color", luminosity = "Luminosity"
+    /// These draw nothing themselves. They decide where the layers below them, in the same group, stay visible.
+    case mask = "Mask", maskOut = "Cut out", luma = "Brightness mask"
+
+    var masks: Bool { self == .mask || self == .maskOut || self == .luma }
+}
+
+/// The space a picture or shape fills when it is not simply fitted to the canvas, in canvas units.
+/// On a shape it only sets the proportions; the size stays `Layer.size`.
+struct Box: Codable, Equatable {
+    var width, height: Double
+    var fill = true                   // cover the box and trim what sticks out, or stay whole inside it
+    var shape = ShapeKind.rectangle   // the outline a picture is cut to
+    var corner = 0.0                  // corner radius as a part of the shorter side, for rounded outlines
+    /// A drawn outline that replaces `shape`. Each closed line is x, y and then curves of six numbers, 0...1 inside the box.
+    var lines: [[Double]]?
 }
 
 enum Prop: String, CaseIterable {
-    case x = "Position X", y = "Position Y", scale = "Scale", rotation = "Rotation"
+    case x = "Position X", y = "Position Y", scale = "Scale", width = "Width", height = "Height", rotation = "Rotation"
     case tiltX = "Tilt X", tiltY = "Tilt Y", anchorX = "Pivot X", anchorY = "Pivot Y"
     case opacity = "Opacity", volume = "Volume", speed = "Speed"
 
-    static let transform: [Prop] = [.x, .y, .scale, .rotation, .tiltX, .tiltY, .anchorX, .anchorY]
+    static let transform: [Prop] = [.x, .y, .scale, .width, .height, .rotation, .tiltX, .tiltY, .anchorX, .anchorY]
 
     var fallback: Double {
-        switch self { case .scale, .opacity, .volume: 100; case .speed: 1; default: 0 }
+        switch self { case .scale, .width, .height, .opacity, .volume: 100; case .speed: 1; default: 0 }
     }
     var range: ClosedRange<Double> {
         switch self {
         case .x, .y, .anchorX, .anchorY: -1500...1500
-        case .scale: 0...400
+        case .scale, .width, .height: 0...400
         case .rotation: -360...360
         case .tiltX, .tiltY: -80...80
         case .opacity: 0...100
@@ -105,12 +120,19 @@ struct Layer: Codable, Equatable, Identifiable {
     var size = 140.0
     var color = RGBA(r: 1, g: 1, b: 1, a: 1)
     var shape = ShapeKind.rounded
+    var box: Box?
 
     var effects: [Effect] = []        // effects are the nodes...
     var wires: [Wire] = []            // ...and these connect them. Empty effects means source -> output.
     var cutout: Cutout?
 
     var end: Double { start + duration }
+    /// The width and height of a shape before it is scaled.
+    var outline: CGSize {
+        guard let box, max(box.width, box.height) > 0 else { return CGSize(width: size * 2, height: size * 2) }
+        let k = size * 2 / max(box.width, box.height)
+        return CGSize(width: box.width * k, height: box.height * k)
+    }
     var isVisual: Bool { kind != .audio && kind != .null }
     var hasSpeed: Bool { kind == .video || kind == .audio }
 

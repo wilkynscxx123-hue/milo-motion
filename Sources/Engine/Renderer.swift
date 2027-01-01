@@ -50,7 +50,7 @@ final class Renderer {
             image = effects(layer, on: image, local, pass)
             image = place(image, layer, time, pass)
             image = EffectSpec.fade(image, layer[.opacity].at(local) / 100)
-            out = blend(image, over: out, layer.blend).cropped(to: pass.frame)
+            out = (layer.blend.masks ? keep(out, by: image, layer.blend).composited(over: base) : blend(image, over: out, layer.blend)).cropped(to: pass.frame)
         }
         return out
     }
@@ -60,6 +60,7 @@ final class Renderer {
     private func content(_ layer: Layer, _ local: Double, _ time: Double, _ pass: Pass) -> CIImage? {
         switch layer.kind {
         case .video:
+            guard layer.media != nil else { return waiting(layer, pass) }
             guard var image = pass.frames.current(layer.id) else { return nil }
             if layer.slowMotion != .off, let next = pass.frames.next(layer.id) {
                 let position = layer.sourceTime(local) * layer.mediaFPS
@@ -71,24 +72,40 @@ final class Renderer {
                 }
             }
             image = matte(image, layer, layer.sourceFrame(local), pass.u)
-            return fit(image, pass)
+            return fit(image, layer, pass)
         case .image:
-            guard let name = layer.media, let image = photo(name) else { return nil }
-            return fit(matte(image, layer, 0, pass.u), pass)
+            guard let name = layer.media else { return waiting(layer, pass) }
+            guard let image = photo(name) else { return nil }
+            return fit(matte(image, layer, 0, pass.u), layer, pass)
         case .text, .shape:
             return drawn(layer, local, pass)
         case .group:
-            return compose(layer.id, over: CIImage.empty(), time, pass).cropped(to: pass.frame)
+            return trim(compose(layer.id, over: CIImage.empty(), time, pass).cropped(to: pass.frame), layer, pass)
         case .audio, .null, .adjustment:
             return nil
         }
     }
 
-    private func fit(_ image: CIImage, _ pass: Pass) -> CIImage? {
+    private func fit(_ image: CIImage, _ layer: Layer, _ pass: Pass) -> CIImage? {
         let e = image.extent
         guard e.width > 0, e.height > 0 else { return nil }
-        let s = min(pass.size.width / e.width, pass.size.height / e.height)
-        return image.transformed(by: CGAffineTransform(scaleX: s, y: s).translatedBy(x: -e.midX, y: -e.midY), highQualityDownsample: pass.final)
+        let room = layer.box.map { CGSize(width: $0.width * pass.u, height: $0.height * pass.u) } ?? pass.size
+        let w = room.width / e.width, h = room.height / e.height, s = layer.box?.fill == true ? max(w, h) : min(w, h)
+        return trim(image.transformed(by: CGAffineTransform(scaleX: s, y: s).translatedBy(x: -e.midX, y: -e.midY), highQualityDownsample: pass.final), layer, pass)
+    }
+
+    /// Cuts a picture to its box.
+    private func trim(_ image: CIImage, _ layer: Layer, _ pass: Pass) -> CIImage {
+        guard let b = layer.box else { return image }
+        let size = CGSize(width: b.width * pass.u, height: b.height * pass.u)
+        let whole = image.cropped(to: CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height))
+        guard b.shape != .rectangle || b.lines != nil, let outline = picture("box|\(b)|\(pass.u)", size, { UIColor.white.setFill(); b.shape.path(in: CGRect(origin: .zero, size: size), b).fill() }) else { return whole }
+        return whole.applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: outline])
+    }
+
+    /// Stands in for a clip that an imported project names but did not bring along.
+    private func waiting(_ layer: Layer, _ pass: Pass) -> CIImage {
+        trim(CIImage(color: CIColor(red: 0.2, green: 0.22, blue: 0.27)).cropped(to: layer.box == nil ? pass.frame : CGRect(x: -2e4, y: -2e4, width: 4e4, height: 4e4)), layer, pass)
     }
 
     private func photo(_ name: String) -> CIImage? {
@@ -122,10 +139,13 @@ final class Renderer {
 
     /// Text and shapes are redrawn at the size they appear, so they stay sharp when scaled up or exported at 4K.
     private func drawn(_ layer: Layer, _ local: Double, _ pass: Pass) -> CIImage? {
-        let zoom = min(max(layer[.scale].at(local) / 100, 1).rounded(.up), 4), k = pass.u * zoom
+        let grown = layer[.scale].at(local) / 100 * max(abs(layer[.width].at(local)), abs(layer[.height].at(local))) / 100
+        var zoom = min(max(grown, 1).rounded(.up), 4)
+        if layer.kind == .shape { zoom = min(zoom, 7900 / max(layer.outline.width, layer.outline.height, 1) / pass.u) }   // big shapes stay drawable
+        let k = pass.u * zoom
         let c = layer.color
-        let key = "\(layer.kind)|\(layer.text)|\(layer.font)|\(layer.size)|\(layer.shape)|\(c)|\(k)|\(pass.size.width)" as NSString
-        if let hit = cache.object(forKey: key) { return hit.transformed(by: CGAffineTransform(scaleX: 1 / zoom, y: 1 / zoom)) }
+        let key = "\(layer.kind)|\(layer.text)|\(layer.font)|\(layer.size)|\(layer.shape)|\(layer.box.map { "\($0)" } ?? "")|\(c)|\(k)|\(pass.size.width)"
+        if let hit = cache.object(forKey: key as NSString) { return hit.transformed(by: CGAffineTransform(scaleX: 1 / zoom, y: 1 / zoom)) }
 
         let color = UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a)
         var size: CGSize, draw: () -> Void
@@ -135,20 +155,26 @@ final class Renderer {
             size = CGSize(width: box.width.rounded(.up) + pad * 2, height: box.height.rounded(.up) + pad * 2)
             draw = { s.draw(with: CGRect(x: pad, y: pad, width: box.width.rounded(.up), height: box.height.rounded(.up)), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil) }
         } else {
-            let side = layer.size * k * 2
-            size = CGSize(width: side, height: side)
-            let path = layer.shape.path(in: CGRect(origin: .zero, size: size))
+            size = CGSize(width: layer.outline.width * k, height: layer.outline.height * k)
+            let path = layer.shape.path(in: CGRect(origin: .zero, size: size), layer.box)
             draw = { color.setFill(); path.fill() }
         }
+        return picture(key, size, draw)?.transformed(by: CGAffineTransform(scaleX: 1 / zoom, y: 1 / zoom))
+    }
+
+    /// Draws once, centred on the origin, and remembers it.
+    private func picture(_ name: String, _ size: CGSize, _ draw: () -> Void) -> CIImage? {
+        let key = name as NSString
+        if let hit = cache.object(forKey: key) { return hit }
         // Phones cap textures at 8192 or more; staying under it avoids a blank layer.
-        guard size.width <= 8000, size.height <= 8000 else { return nil }
+        guard size.width <= 8000, size.height <= 8000, size.width > 0, size.height > 0 else { return nil }
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let picture = UIGraphicsImageRenderer(size: size, format: format).image { _ in draw() }
-        guard let cg = picture.cgImage else { return nil }
+        let drawing = UIGraphicsImageRenderer(size: size, format: format).image { _ in draw() }
+        guard let cg = drawing.cgImage else { return nil }
         let image = CIImage(cgImage: cg).transformed(by: CGAffineTransform(translationX: -size.width / 2, y: -size.height / 2))
         cache.setObject(image, forKey: key)
-        return image.transformed(by: CGAffineTransform(scaleX: 1 / zoom, y: 1 / zoom))
+        return image
     }
 
     // MARK: Effect graph
@@ -176,13 +202,16 @@ final class Renderer {
 
     // MARK: Placement
 
+    /// Percent to factor. Below zero mirrors, and never quite zero, so the matrix can always be undone.
+    private static func side(_ percent: Double) -> Double { abs(percent) < 0.01 ? 0.0001 : percent / 100 }
+
     /// Layer to canvas, in units with y down. Parents apply at every time, even outside their own span.
     static func matrix(_ layer: Layer, _ time: Double, _ project: Project) -> CGAffineTransform {
         var m = CGAffineTransform.identity, seen = Set<UUID>(), cursor: Layer? = layer
         while let l = cursor, seen.insert(l.id).inserted {
             let t = time - l.start, s = max(l[.scale].at(t) / 100, 0.0001)
             let own = CGAffineTransform(translationX: l[.x].at(t), y: l[.y].at(t))
-                .rotated(by: l[.rotation].at(t) * .pi / 180).scaledBy(x: s, y: s)
+                .rotated(by: l[.rotation].at(t) * .pi / 180).scaledBy(x: s * side(l[.width].at(t)), y: s * side(l[.height].at(t)))
                 .translatedBy(x: -l[.anchorX].at(t), y: -l[.anchorY].at(t))
             m = m.concatenating(own)
             cursor = l.parent.flatMap { project[$0] }
@@ -223,10 +252,16 @@ final class Renderer {
             "inputBottomLeft": project(CGPoint(x: r.minX, y: r.minY)), "inputBottomRight": project(CGPoint(x: r.maxX, y: r.minY))])
     }
 
+    /// What lies below, kept only where the mask is (or is not).
+    private func keep(_ below: CIImage, by mask: CIImage, _ mode: Blend) -> CIImage {
+        let shape = mode == .luma ? mask.applyingFilter("CIMaskToAlpha") : mask
+        return below.applyingFilter(mode == .maskOut ? "CISourceOutCompositing" : "CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: shape])
+    }
+
     private func blend(_ top: CIImage, over bottom: CIImage, _ mode: Blend) -> CIImage {
         let name: String
         switch mode {
-        case .normal: return top.composited(over: bottom)
+        case .normal, .mask, .maskOut, .luma: return top.composited(over: bottom)
         case .add: name = "CILinearDodgeBlendMode"
         case .screen: name = "CIScreenBlendMode"
         case .multiply: name = "CIMultiplyBlendMode"
@@ -249,13 +284,23 @@ final class Renderer {
 }
 
 extension ShapeKind {
-    func path(in r: CGRect) -> UIBezierPath {
+    func path(in r: CGRect, _ box: Box? = nil) -> UIBezierPath {
+        if let lines = box?.lines {
+            let path = UIBezierPath()
+            for n in lines where n.count >= 2 {
+                func at(_ i: Int) -> CGPoint { CGPoint(x: r.minX + n[i] * r.width, y: r.minY + n[i + 1] * r.height) }
+                path.move(to: at(0))
+                for i in stride(from: 2, to: n.count - 5, by: 6) { path.addCurve(to: at(i + 4), controlPoint1: at(i), controlPoint2: at(i + 2)) }
+                path.close()
+            }
+            return path
+        }
         func polygon(_ n: Int, inner: Double? = nil) -> UIBezierPath {
             let path = UIBezierPath(), count = inner == nil ? n : n * 2
             for i in 0..<count {
                 let a = Double(i) / Double(count) * 2 * .pi - .pi / 2
-                let radius = r.width / 2 * (inner != nil && i % 2 == 1 ? inner! : 1)
-                let p = CGPoint(x: r.midX + cos(a) * radius, y: r.midY + sin(a) * radius)
+                let reach = (inner != nil && i % 2 == 1 ? inner! : 1) / 2
+                let p = CGPoint(x: r.midX + cos(a) * reach * r.width, y: r.midY + sin(a) * reach * r.height)
                 i == 0 ? path.move(to: p) : path.addLine(to: p)
             }
             path.close()
@@ -263,14 +308,14 @@ extension ShapeKind {
         }
         switch self {
         case .rectangle: return UIBezierPath(rect: r)
-        case .rounded: return UIBezierPath(roundedRect: r, cornerRadius: r.width * 0.18)
+        case .rounded: return UIBezierPath(roundedRect: r, cornerRadius: min(r.width, r.height) * (box?.corner ?? 0.18))
         case .ellipse: return UIBezierPath(ovalIn: r)
         case .triangle: return polygon(3)
         case .star: return polygon(5, inner: 0.45)
         case .hexagon: return polygon(6)
         case .ring:
             let path = UIBezierPath(ovalIn: r)
-            path.append(UIBezierPath(ovalIn: r.insetBy(dx: r.width * 0.14, dy: r.width * 0.14)).reversing())
+            path.append(UIBezierPath(ovalIn: r.insetBy(dx: r.width * 0.14, dy: r.height * 0.14)).reversing())
             return path
         case .arrow:
             let path = UIBezierPath()

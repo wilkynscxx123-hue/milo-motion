@@ -57,6 +57,47 @@ struct EffectSpec: Identifiable {
             let tiled = k.apply(extent: need, roiCallback: { _, _ in r }, arguments: [i, CIVector(cgRect: r), v("Mirror")])
             return tiled?.transformed(by: move).cropped(to: area) ?? i
         },
+        one("Transform", "Motion", [p("X", -1500, 1500, 0), p("Y", -1500, 1500, 0), p("Scale", 0, 400, 100), p("Width", 0, 400, 100), p("Height", 0, 400, 100), p("Rotation", -360, 360, 0),
+                                    p("Pivot X", -1500, 1500, 0), p("Pivot Y", -1500, 1500, 0), p("Opacity", 0, 100, 100)]) { i, v, e in
+            let s = v("Scale") / 1e4
+            let turn: Double = -v("Rotation") * .pi / 180, wide: Double = s * v("Width"), high: Double = s * v("Height")
+            var m = CGAffineTransform(translationX: v("X") * e.u, y: -v("Y") * e.u)
+            m = m.rotated(by: turn).scaledBy(x: wide, y: high)
+            m = m.translatedBy(x: -v("Pivot X") * e.u, y: v("Pivot Y") * e.u)
+            return fade(i.transformed(by: m), v("Opacity") / 100)
+        },
+        one("Oscillate", "Motion", [p("Distance", 0, 500, 25), p("Angle", 0, 360, 45), p("Speed", 0, 30, 2), p("Phase", 0, 1, 0)]) { i, v, e in
+            let d = v("Distance") * e.u * wave(v, e), a = v("Angle") * .pi / 180
+            return i.transformed(by: CGAffineTransform(translationX: cos(a) * d, y: -sin(a) * d))
+        },
+        one("Swing", "Motion", [p("From", -180, 180, -30), p("To", -180, 180, 30), p("Speed", 0, 30, 2), p("Phase", 0, 1, 0)]) { i, v, e in
+            let way: Double = (wave(v, e) + 1) / 2, turn: Double = v("From") + (v("To") - v("From")) * way
+            return i.transformed(by: CGAffineTransform(rotationAngle: -turn * .pi / 180))
+        },
+        one("Pulse", "Motion", [p("Smallest", 0, 200, 90), p("Largest", 0, 400, 110), p("Speed", 0, 30, 2), p("Phase", 0, 1, 0)]) { i, v, e in
+            let way: Double = (wave(v, e) + 1) / 2, size: Double = v("Smallest") + (v("Largest") - v("Smallest")) * way, k = max(size / 100, 0.0001)
+            return i.transformed(by: CGAffineTransform(scaleX: k, y: k))
+        },
+        one("Spin", "Motion", [p("Turns a minute", -300, 300, 60)]) { i, v, e in
+            let turns: Double = (e.time * v("Turns a minute") / 60).truncatingRemainder(dividingBy: 1)
+            return i.transformed(by: CGAffineTransform(rotationAngle: -turns * 2 * .pi))
+        },
+        one("Wipe", "Motion", [p("Start", 0, 100, 0), p("End", 0, 100, 60), p("Angle", 0, 360, 0), p("Softness", 0, 100, 5)]) { i, v, _ in
+            let r = i.extent, a = v("Angle") * .pi / 180, dx = cos(a), dy = -sin(a)
+            guard !r.isInfinite, !r.isEmpty else { return i }
+            let length = abs(dx) * r.width + abs(dy) * r.height, soft = max(v("Softness") / 100 * length, 1)
+            /// Keeps what lies past a line across the picture, counted in percent along the angle.
+            func past(_ i: CIImage, _ at: Double, _ way: Double) -> CIImage {
+                let d: Double = (at / 100 - 0.5) * length, from: Double = d - way * soft / 2, to: Double = d + way * soft / 2, g = CIFilter.smoothLinearGradient()
+                g.point0 = CGPoint(x: r.midX + dx * from, y: r.midY + dy * from)
+                g.point1 = CGPoint(x: r.midX + dx * to, y: r.midY + dy * to)
+                g.color0 = .clear
+                g.color1 = .white
+                return i.applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: g.outputImage!])
+            }
+            let begun = v("Start") <= 0 ? i : past(i, v("Start"), 1)
+            return v("End") >= 100 ? begun : past(begun, v("End"), -1)
+        },
 
         // Light
         one("Deep Glow", "Light", [p("Amount", 0, 300, 80), p("Radius", 0, 300, 60), p("Threshold", 0, 100, 40)]) { i, v, e in
@@ -82,6 +123,15 @@ struct EffectSpec: Identifiable {
             ring.color0 = .clear
             ring.color1 = CIColor(red: 0, green: 0, blue: 0, alpha: v("Amount") / 100)
             return ring.outputImage?.applyingFilter("CISourceAtopCompositing", parameters: [kCIInputBackgroundImageKey: i]) ?? i
+        },
+
+        one("Drop Shadow", "Light", [p("Distance", 0, 300, 24), p("Angle", 0, 360, 135), p("Softness", 0, 200, 20), p("Opacity", 0, 100, 60)]) { i, v, e in
+            let d = v("Distance") * e.u, a = v("Angle") * .pi / 180
+            let dark = blur(fade(tint(i, 0), v("Opacity") / 100), v("Softness") * e.u)
+            return i.composited(over: dark.transformed(by: CGAffineTransform(translationX: sin(a) * d, y: cos(a) * d)))
+        },
+        one("Flicker", "Light", [p("Amount", 0, 100, 75), p("Speed", 0, 30, 7)]) { i, v, e in
+            fade(i, 1 - v("Amount") / 100 * (noise(e.time * v("Speed"), 5) + 1) / 2)
         },
 
         // Color
@@ -111,6 +161,17 @@ struct EffectSpec: Identifiable {
             let fill = g.outputImage!.applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: i])
             return mix(i, fill, v("Amount") / 100)
         },
+        one("Fill", "Color", [p("Red", 0, 100, 100), p("Green", 0, 100, 100), p("Blue", 0, 100, 100), p("Amount", 0, 100, 100)]) { i, v, _ in
+            func linear(_ k: String) -> Double { let c = v(k) / 100; return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+            let flat = tint(i, 0).applyingFilter("CIColorMatrix", parameters: ["inputBiasVector": CIVector(x: linear("Red"), y: linear("Green"), z: linear("Blue"), w: 0)])
+            return mix(i, flat, v("Amount") / 100)
+        },
+        one("Invert", "Color", [p("Amount", 0, 100, 100)]) { i, v, _ in
+            let flipped = i.applyingFilter("CILinearToSRGBToneCurve").applyingFilter("CIColorMatrix", parameters: [
+                "inputRVector": CIVector(x: -1, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: -1, z: 0, w: 0), "inputBVector": CIVector(x: 0, y: 0, z: -1, w: 0),
+                "inputBiasVector": CIVector(x: 1, y: 1, z: 1, w: 0)]).applyingFilter("CISRGBToneCurveToLinear")
+            return mix(i, flipped, v("Amount") / 100)
+        },
         one("Green Screen", "Color", [p("Key hue", 0, 360, 120), p("Tolerance", 0, 100, 35), p("Softness", 0, 50, 10)]) { i, v, _ in
             let c = hue(v("Key hue"), 1, 1)
             return Kernels.key?.apply(extent: i.extent, arguments: [i, CIVector(x: c.red, y: c.green, z: c.blue), v("Tolerance") / 100, v("Softness") / 100]) ?? i
@@ -123,6 +184,10 @@ struct EffectSpec: Identifiable {
         },
         one("Zoom Blur", "Blur", [p("Amount", 0, 100, 20)]) { i, v, e in
             v("Amount") <= 0 ? i : i.applyingFilter("CIZoomBlur", parameters: ["inputCenter": CIVector(x: 0, y: 0), "inputAmount": v("Amount") * e.u])
+        },
+
+        one("Sharpen", "Blur", [p("Amount", 0, 300, 80), p("Radius", 1, 30, 4)]) { i, v, e in
+            i.applyingFilter("CIUnsharpMask", parameters: ["inputRadius": v("Radius") * e.u, "inputIntensity": v("Amount") / 100]).cropped(to: i.extent)
         },
 
         // Distort
@@ -182,6 +247,8 @@ struct EffectSpec: Identifiable {
 
     // MARK: Helpers
 
+    /// -1...1 and back, `Speed` times a second.
+    static func wave(_ v: Values, _ e: Env) -> Double { sin((e.time * v("Speed") + v("Phase")) * 2 * .pi) }
     static func blur(_ i: CIImage, _ radius: Double) -> CIImage {
         radius < 0.1 ? i : i.applyingFilter("CIGaussianBlur", parameters: ["inputRadius": radius])
     }

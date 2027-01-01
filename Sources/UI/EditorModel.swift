@@ -228,6 +228,18 @@ final class EditorModel {
         } catch { message = "Could not add \(title). \(error.localizedDescription)" }
     }
 
+    /// Another file in the same place, with the same timing, movement and effects.
+    func replaceClip(_ url: URL) async {
+        guard let id = selection, unlocked else { return }
+        busy = "Replacing the clip"
+        defer { busy = nil }
+        do {
+            let name = try await Task.detached { try Files.importMedia(url) }.value
+            let clip = try await Media.layer(for: name, title: "")
+            edit { $0[id]?.take(clip) }
+        } catch { message = "Could not use that file. \(error.localizedDescription)" }
+    }
+
     private var unlocked: Bool {
         guard let l = layer, l.locked else { return true }
         message = "“\(l.name)” is locked. Unlock it in Edit."

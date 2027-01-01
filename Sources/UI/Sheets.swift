@@ -170,8 +170,8 @@ struct ExportSheet: View {
     }
 
     private var warning: String? {
-        let missing = project.layers.filter { l in l.media.map { !FileManager.default.fileExists(atPath: Files.media($0).path) } ?? false }
-        if !missing.isEmpty { return "Missing media: \(missing.map(\.name).joined(separator: ", ")). These layers will be empty." }
+        let missing = project.layers.filter { l in l.media.map { !FileManager.default.fileExists(atPath: Files.media($0).path) } ?? (l.hasSpeed || l.kind == .image) }
+        if !missing.isEmpty { return "Missing media: \(missing.map(\.name).joined(separator: ", ")). These layers will be empty or grey. Use Replace from Files in Edit." }
         for l in project.layers where l.kind == .video {
             guard let c = l.cutout, c.enabled else { continue }
             let need = l.sourceFrame(0)...max(l.sourceFrame(0), l.sourceFrame(max(l.duration - 0.001, 0))), have = MatteStore(c.id).frames.filter(need.contains).count
