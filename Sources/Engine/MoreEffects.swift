@@ -14,7 +14,7 @@ extension EffectSpec {
         }
     }
 
-    static let more: [EffectSpec] = motion() + solids() + lights() + colors() + blurs() + bends() + glitches() + mattes() + edges() + patterns() + repeats() + beats() + handled()
+    static let more: [EffectSpec] = motion() + solids() + lights() + colors() + blurs() + bends() + glitches() + mattes() + edges() + patterns() + repeats() + beats() + sounds() + rigs() + handled()
 
     // MARK: Shared parts
 
@@ -1013,6 +1013,103 @@ extension EffectSpec {
             return b.now < 0.05 ? i : bend(i, "miloBlocks", e, grow: a, near: a, [max(v("Block") * e.u, 1), v("Amount") * e.u * b.now, v("Split") * e.u * b.now, Double(b.number) + (b.now * 5).rounded(.down)])
         }
         return s.list
+    }
+
+    // MARK: Sound
+
+    /// How loud each pitch is. It jumps up with the sound and sinks slowly.
+    private static func heard(_ v: Values, _ e: Env) -> [Double] {
+        let fall = 0.03 + min(max(v("Smoothness"), 0), 100) / 100 * 0.4, k = min(max(v("Sensitivity"), 0), 1000) / 100
+        var out = [Double](repeating: 0, count: Hearing.bands)
+        for n in 0..<min(Int(fall * 3 / 0.02), 60) {
+            let back = Double(n) * 0.02, left = exp(-back / fall) * k
+            for (i, x) in e.heard(back).enumerated() where i < out.count { out[i] = max(out[i], Double(x) * left) }
+        }
+        return out
+    }
+
+    private static func sounds() -> [EffectSpec] {
+        var s = Shelf("Beat")
+        let hearing = [p("Sensitivity", 10, 400, 100), p("Smoothness", 0, 100, 35)]
+        s.add("Audio React", [pick("Listen to", ["Everything", "Low", "Middle", "High"], 1)], hearing,
+              [p("Quiet below", 0, 90, 25), p("Size", -100, 300, 35), p("Turn", -180, 180, 0), p("X", -1500, 1500, 0), p("Y", -1500, 1500, 0), p("Brightness", -100, 300, 0), p("Opacity when quiet", 0, 100, 100)]) { i, v, e in
+            let all = heard(v, e), part = [0..<32, 0..<9, 9..<22, 22..<32][Int(min(max(v("Listen to"), 0), 3).rounded())], floor = min(max(v("Quiet below") / 100, 0), 0.95)
+            let loud = all[part].reduce(0, +) / Double(part.count), now = min(max((loud - floor) / (1 - floor), 0), 2), k = max(1 + v("Size") / 100 * now, 0.001)
+            let m = CGAffineTransform(translationX: v("X") * e.u * now, y: -v("Y") * e.u * now).rotated(by: -rad(v("Turn")) * now).scaledBy(x: k, y: k)
+            var out = now > 0.0001 ? i.transformed(by: m) : i
+            if abs(v("Brightness")) > 0.1 { out = out.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: min(max(v("Brightness") / 100 * now, -8), 8)]) }
+            return fade(out, min(max(v("Opacity when quiet") / 100 + (1 - v("Opacity when quiet") / 100) * now, 0), 1))
+        }
+        s.add("Audio Spectrum", [pick("Style", ["Bars", "Both ways", "Line", "Circle"]), p("Bars", 4, 64, 40), p("Width", 5, 100, 80), p("Height", 1, 100, 35), p("Thickness", 5, 100, 60)], hearing, spot(50, 72),
+              [pick("Keep image", ["Off", "On"], 1)], c("Color", 100, 100, 100)) { i, v, e in
+            let levels = heard(v, e), n = min(max(Int(min(max(v("Bars"), 0), 100).rounded()), 2), 64), kind = min(max(v("Style"), 0), 3).rounded()
+            var row: [Float] = []
+            for b in 0..<n {
+                let at = Double(b) / Double(n - 1) * Double(Hearing.bands - 1), a = Int(at), x = at - Double(a), level = levels[a] * (1 - x) + levels[min(a + 1, Hearing.bands - 1)] * x
+                row += [Float(min(max(level, 0), 1.5)), 0, 0, 1]
+            }
+            let table = CIImage(bitmapData: row.withUnsafeBytes { Data($0) }, bytesPerRow: n * 16, size: CGSize(width: n, height: 1), format: .RGBAf, colorSpace: nil)
+            let area = room(i, e).union(e.frame), wide = kind > 2.5 ? short(e) * v("Width") / 200 : e.frame.width * v("Width") / 100
+            let drawn = Kernels.named("miloBars")?.apply(extent: area, roiCallback: { _, _ in table.extent }, arguments: [table, CIVector(x: kind, y: Double(n), z: max(v("Thickness") / 100, 0.01), w: 0), CIVector(x: max(wide, 2), y: max(e.frame.height * v("Height") / 100, 1)), centre(v, e), lit(v, "Color")])
+            guard let drawn else { return i }
+            return v("Keep image") > 0.5 ? drawn.composited(over: i) : drawn
+        }
+        return s.list
+    }
+
+    // MARK: Pins and bones
+
+    /// Moves every part of a picture with the pins near it, and keeps its shape as far as it can. Each pin says where it is and where it came from.
+    private static func pinned(_ i: CIImage, _ e: Env, hard: Double, _ pins: [(to: CGPoint, from: CGPoint)]) -> CIImage {
+        let far = pins.map { hypot($0.to.x - $0.from.x, $0.to.y - $0.from.y) }.max() ?? 0
+        guard far > 0.01 else { return i }
+        let all = (0..<8).map { n -> CIVector in
+            let q = pins[min(n, pins.count - 1)]
+            return CIVector(x: q.to.x, y: q.to.y, z: q.from.x, w: q.from.y)
+        }
+        return bend(i, "miloPins", e, grow: min(far * 1.5, short(e) * 2), all + [Double(min(pins.count, 8)), min(max(hard, 0.5), 4), short(e)])
+    }
+
+    private static func rigs() -> [EffectSpec] {
+        var s = Shelf("Distort")
+        func at(_ v: Values, _ e: Env, _ name: String) -> CGPoint { let c = centre(v, e, name + " X", name + " Y"); return CGPoint(x: c.x, y: c.y) }
+        func pin(_ n: Int, _ x: Double, _ y: Double, _ dx: Double, _ dy: Double) -> [ParamSpec] {
+            [p("Pin \(n) X", 0, 100, x), p("Pin \(n) Y", 0, 100, y), p("Move \(n) X", -1000, 1000, dx), p("Move \(n) Y", -1000, 1000, dy)]
+        }
+        s.add("Puppet Pin", pin(1, 50, 25, 170, -40), pin(2, 30, 55, 0, 0), pin(3, 70, 55, 0, 0), pin(4, 50, 85, 0, 0), [p("Stiffness", 0, 100, 40)]) { i, v, e in
+            pinned(i, e, hard: 1 + v("Stiffness") / 50, (1...4).map { n in
+                let from = at(v, e, "Pin \(n)")
+                return (to: CGPoint(x: from.x + v("Move \(n) X") * e.u, y: from.y - v("Move \(n) Y") * e.u), from: from)
+            })
+        }
+        s.add("2D Bones", [p("Shoulder X", 0, 100, 50), p("Shoulder Y", 0, 100, 45), p("Elbow X", 0, 100, 38), p("Elbow Y", 0, 100, 36), p("Hand X", 0, 100, 26), p("Hand Y", 0, 100, 28)],
+              [p("Upper turn", -180, 180, 20), p("Lower turn", -180, 180, 35), p("Body X", 0, 100, 55), p("Body Y", 0, 100, 75), p("Stiffness", 0, 100, 50)]) { i, v, e in
+            let a = at(v, e, "Shoulder"), b = at(v, e, "Elbow"), c = at(v, e, "Hand"), body = at(v, e, "Body"), up = -rad(v("Upper turn")), low = up - rad(v("Lower turn"))
+            func turned(_ q: CGPoint, _ m: CGPoint, _ angle: Double, to n: CGPoint) -> CGPoint {
+                let x = q.x - m.x, y = q.y - m.y
+                return CGPoint(x: n.x + x * cos(angle) - y * sin(angle), y: n.y + x * sin(angle) + y * cos(angle))
+            }
+            func middle(_ a: CGPoint, _ b: CGPoint) -> CGPoint { CGPoint(x: (a.x + b.x) / 2, y: (a.y + b.y) / 2) }
+            let elbow = turned(b, a, up, to: a), upper = middle(a, b), lower = middle(b, c), side = short(e) * 0.15
+            return pinned(i, e, hard: 1 + v("Stiffness") / 50, [
+                (to: a, from: a), (to: turned(upper, a, up, to: a), from: upper), (to: elbow, from: b), (to: turned(lower, b, low, to: elbow), from: lower), (to: turned(c, b, low, to: elbow), from: c),
+                (to: body, from: body), (to: CGPoint(x: body.x - side, y: body.y), from: CGPoint(x: body.x - side, y: body.y)), (to: CGPoint(x: body.x + side, y: body.y), from: CGPoint(x: body.x + side, y: body.y)),
+            ])
+        }
+        var m = Shelf("Motion")
+        m.add("2D Sprite Controller", [p("Columns", 1, 32, 4), p("Rows", 1, 32, 4), p("First", 1, 1024, 1), p("Pictures", 1, 1024, 16), p("Pictures a second", 0, 60, 12), pick("Play", ["Again and again", "Once", "Back and forth"]), p("Size", 5, 400, 100)]) { i, v, e in
+            let r = room(i, e), across = count(v, "Columns", 64), down = count(v, "Rows", 64), all = count(v, "Pictures", 4096), step = Int(min(max((e.time * v("Pictures a second") + 1e-6).rounded(.down), 0), 1e8))
+            guard !r.isEmpty else { return i }
+            let now: Int = switch Int(min(max(v("Play"), 0), 2).rounded()) {
+            case 1: min(step, all - 1)
+            case 2: all < 2 ? 0 : (all - 1) - abs(step % (2 * all - 2) - (all - 1))
+            default: step % all
+            }
+            let n = (count(v, "First", 4096) - 1 + now) % (across * down), w = r.width / Double(across), h = r.height / Double(down)
+            let cell = CGRect(x: r.minX + Double(n % across) * w, y: r.maxY - Double(n / across + 1) * h, width: w, height: h), k = Double(min(across, down)) * max(v("Size") / 100, 0.001)
+            return i.cropped(to: cell).transformed(by: CGAffineTransform(scaleX: k, y: k).translatedBy(x: -cell.midX, y: -cell.midY)).transformed(by: CGAffineTransform(translationX: r.midX, y: r.midY))
+        }
+        return s.list + m.list
     }
 
     // MARK: Names

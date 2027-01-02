@@ -5,7 +5,7 @@ func cm(_ t: Double) -> CMTime { CMTime(seconds: t, preferredTimescale: 60000) }
 
 /// AVFoundation decodes, keeps time and mixes sound; `Compositor` draws every frame.
 struct Timeline {
-    struct Slot { var current: CMPersistentTrackID; var next: CMPersistentTrackID? }
+    struct Slot { var current: CMPersistentTrackID; var next: CMPersistentTrackID?; var past: [CMPersistentTrackID] = [] }
     struct Use { var layer: UUID; var start, end: Double; var slot: Slot }
 
     let composition: AVMutableComposition
@@ -13,7 +13,23 @@ struct Timeline {
     let uses: [Use]
     let duration: Double
 
+    /// What the picture of a clip plays. Time Quantization holds one frame for each of its steps, while the sound goes on.
+    static func pieces(_ l: Layer) -> [Layer.Segment] {
+        guard holds(l), let v = Renderer.setting("Time Quantization", l, 0) else { return l.segments() }
+        let steps = min(max(v("Steps a second"), 0.1), 240), one = 1 / max(l.mediaFPS, 1)
+        return (0..<Int((l.duration * steps - 1e-6).rounded(.up))).map { n in
+            let at = Double(n) / steps, length = min(1 / steps, l.duration - at)
+            return Layer.Segment(local: at, length: length, source: l.sourceTime(at), rate: one / length)
+        }
+    }
+    /// shortcut: one set of steps for the whole clip, and none for very long ones. Cut the clip where the steps should change.
+    static func holds(_ l: Layer) -> Bool {
+        guard l.kind == .video, let v = Renderer.setting("Time Quantization", l, 0) else { return false }
+        return v("Steps a second") < l.mediaFPS && l.duration * v("Steps a second") < 3000
+    }
+
     static func build(_ project: Project) async throws -> Timeline {
+        await Hearing.shared.prepare(project)
         let comp = AVMutableComposition(), duration = project.duration
         var pools: [AVMediaType: [(track: AVMutableCompositionTrack, end: Double)]] = [:]
 
@@ -42,12 +58,12 @@ struct Timeline {
             guard let name = layer.media, FileManager.default.fileExists(atPath: Files.media(name).path) else { continue }
             let asset = AVURLAsset(url: Files.media(name), options: [AVURLAssetPreferPreciseDurationAndTimingKey: true])
 
-            func insert(_ source: AVAssetTrack, into target: AVMutableCompositionTrack, shift: Double) async throws {
+            func insert(_ source: AVAssetTrack, into target: AVMutableCompositionTrack, shift: Double = 0, late: Double = 0, _ pieces: [Layer.Segment]) async throws {
                 let available = try await source.load(.timeRange)
-                for s in layer.segments() {
-                    let at = cm(layer.start + s.local), length = cm(layer.start + s.local + s.length) - at
+                for s in pieces where s.local + late < layer.duration {
+                    let at = cm(layer.start + late + s.local), length = cm(layer.start + min(late + s.local + s.length, layer.duration)) - at
                     let from = CMTimeMaximum(cm(s.source + shift), available.start)
-                    let take = CMTimeMinimum(cm(s.length * s.rate), available.end - from)
+                    let take = CMTimeMinimum(cm(min(s.length, layer.duration - late - s.local) * s.rate), available.end - from)
                     guard take > .zero, length > .zero else { continue }
                     try target.insertTimeRange(CMTimeRange(start: from, duration: take), of: source, at: at)
                     let shown = CMTimeMinimum(length, cm(take.seconds / s.rate))
@@ -56,16 +72,24 @@ struct Timeline {
             }
 
             if layer.kind == .video, let source = try await asset.loadTracks(withMediaType: .video).first, let t = track(.video, layer.start, layer.end) {
-                try await insert(source, into: t, shift: 0)
+                let shown = Self.pieces(layer)
+                try await insert(source, into: t, shown)
                 var slot = Slot(current: t.trackID)
-                if layer.slowMotion != .off, layer.segments().contains(where: { $0.rate < 0.99 }), let n = track(.video, layer.start, layer.end) {
-                    try await insert(source, into: n, shift: 1 / max(layer.mediaFPS, 1))
+                if let cut = Renderer.slices(layer, 0) {   // the same clip again, later and later
+                    for k in 1..<cut.count {
+                        guard let n = track(.video, layer.start, layer.end) else { break }
+                        try await insert(source, into: n, late: Double(k) * cut.delay, shown)
+                        slot.past.append(n.trackID)
+                    }
+                }
+                if !holds(layer), layer.slowMotion != .off, layer.segments().contains(where: { $0.rate < 0.99 }), let n = track(.video, layer.start, layer.end) {
+                    try await insert(source, into: n, shift: 1 / max(layer.mediaFPS, 1), shown)
                     slot.next = n.trackID
                 }
                 uses.append(Use(layer: layer.id, start: layer.start, end: layer.end, slot: slot))
             }
             if let source = try await asset.loadTracks(withMediaType: .audio).first, let t = track(.audio, layer.start, layer.end) {
-                try await insert(source, into: t, shift: 0)
+                try await insert(source, into: t, layer.segments())
                 let mix = volumes[t.trackID] ?? AVMutableAudioMixInputParameters(track: t)
                 mix.audioTimePitchAlgorithm = .spectral
                 let level = layer[.volume]
@@ -124,7 +148,7 @@ final class Instruction: NSObject, AVVideoCompositionInstructionProtocol {
         self.project = project
         self.slots = slots
         self.final = final
-        requiredSourceTrackIDs = slots.values.flatMap { [$0.current] + ($0.next.map { [$0] } ?? []) }.map { NSNumber(value: $0) }
+        requiredSourceTrackIDs = slots.values.flatMap { [$0.current] + ($0.next.map { [$0] } ?? []) + $0.past }.map { NSNumber(value: $0) }
     }
 }
 
@@ -155,7 +179,8 @@ final class Compositor: NSObject, AVVideoCompositing {
                     guard let track, let buffer = request.sourceFrame(byTrackID: track) else { return nil }
                     return CIImage(cvPixelBuffer: buffer).upright(step.project[id]?.mediaTurns ?? 0)
                 }
-                let frames = Renderer.Frames(current: { frame($0, step.slots[$0]?.current) }, next: { frame($0, step.slots[$0]?.next) })
+                let frames = Renderer.Frames(current: { frame($0, step.slots[$0]?.current) }, next: { frame($0, step.slots[$0]?.next) },
+                                             past: { id, n in step.slots[id].flatMap { $0.past.indices.contains(n) ? frame(id, $0.past[n]) : nil } })
                 let size = request.renderContext.size
                 let image = Renderer.shared.render(step.project, at: request.compositionTime.seconds, size: size, frames: frames, final: step.final)
                 Renderer.shared.context.render(image, to: out, bounds: CGRect(origin: .zero, size: size), colorSpace: CGColorSpace(name: CGColorSpace.itur_709))

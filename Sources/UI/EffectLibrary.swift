@@ -179,7 +179,7 @@ final class EffectSamples {
             let drawn = Renderer.shared.render(p, at: 0.6, size: frame.size, frames: .init(current: { _ in nil }), final: true).transformed(by: CGAffineTransform(translationX: frame.minX, y: frame.minY))
             return Renderer.shared.context.createCGImage(drawn.composited(over: word ? CIImage(color: CIColor(red: 0.17, green: 0.42, blue: 0.88)).cropped(to: frame) : EffectSpec.tint(photo, 0.35)).cropped(to: frame), from: frame)
         }
-        if let like = ["Time Quantization": "Repeat", "Echo Keyframes": "Directional Echo", "Motion Blur": "Directional Blur", "Copy Background": "Magnify"][spec.id], let other = EffectSpec.named(like) { return draw(other, photo, exact) }
+        if let like = ["Time Quantization": "Repeat", "Echo Keyframes": "Directional Echo", "Motion Blur": "Directional Blur", "Copy Background": "Magnify", "2D Collider": "Transform", "Parenting Helper": "3D Copies"][spec.id], let other = EffectSpec.named(like) { return draw(other, photo, exact) }
         let values = Dictionary(uniqueKeysWithValues: spec.params.map { ($0.key, $0.normal) }).merging(exact ?? strength[spec.id] ?? [:]) { $1 }
         // Blurs and shakes read past the edge, so they get endless edge pixels instead of a dark rim.
         var input = spec.category == "Blur" || spec.id == "Shake" || spec.id == "Beat Blur" ? photo.clampedToExtent() : photo
@@ -187,7 +187,13 @@ final class EffectSamples {
         if ["Matte Fringe", "Smooth Bevel"].contains(spec.id), let key = EffectSpec.named("Green Screen") { input = key.apply([photo], { n in key.params.first { $0.key == n }?.normal ?? 0 }, .init(time: 0, u: u, frame: frame)) }
         let ghost = photo.clampedToExtent().transformed(by: CGAffineTransform(translationX: 34, y: -8).scaledBy(x: 1.25, y: 1.25)).cropped(to: frame)
         let inputs = spec.inputs > 1 ? [input, ghost] : [input]
-        func at(_ t: Double) -> CIImage { spec.apply(inputs, { values[$0] ?? 0 }, .init(time: t, u: u, frame: frame, full: true)) }
+        if spec.id == "Time Slice" {   // strips that lag behind a picture on its way down
+            return Renderer.shared.context.createCGImage((0..<5).reduce(photo) { out, k in
+                let w = frame.width / 5, moved = photo.clampedToExtent().transformed(by: CGAffineTransform(translationX: 0, y: Double(k) * frame.height * 0.09))
+                return moved.cropped(to: CGRect(x: frame.minX + Double(k) * w, y: frame.minY, width: w, height: frame.height)).composited(over: out)
+            }, from: frame)
+        }
+        func at(_ t: Double) -> CIImage { spec.apply(inputs, { values[$0] ?? 0 }, .init(time: t, u: u, frame: frame, full: true, heard: { _ in Hearing.sample })) }
         var out = spec.id == "Shake" ? EffectSpec.mix(at(0.6), at(0.72), 0.45) : at(0.6)
         // These pull in space from beyond the picture, so step closer until it is out of view. A shadow needs a step back.
         if let k = ["Lens": 1.4, "Wave": 1.14, "Drop Shadow": 0.75, "Outline": 0.82, "Glow": 0.75, "Solid Matte": 0.8, "Repeat": 0.6, "3D Copies": 0.7, "Directional Echo": 0.6][spec.id] { out = out.transformed(by: CGAffineTransform(scaleX: k, y: k)) }

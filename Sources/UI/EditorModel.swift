@@ -536,11 +536,12 @@ final class EditorModel {
 
     // MARK: Playback
 
-    private struct Timing: Equatable { var id: UUID; var a, b, c, d: Double; var media: String?; var slow: SlowMotion; var speed, volume: Animated }
+    private struct Timing: Equatable { var id: UUID; var a, b, c, d: Double; var media: String?; var slow: SlowMotion; var speed, volume: Animated; var time: [Double] = [] /* what effects ask of the decoders */ }
     private static func timing(_ p: Project) -> [Timing] {
-        [Timing(id: p.id, a: p.duration, b: 0, c: 0, d: 0, slow: .off, speed: Animated(1), volume: Animated(1))]
+        [Timing(id: p.id, a: p.duration, b: 0, c: 0, d: Hearing.wanted(p) ? 1 : 0, slow: .off, speed: Animated(1), volume: Animated(1))]
             + p.layers.filter { $0.hasSpeed && !$0.hidden }.map {
-                Timing(id: $0.id, a: $0.start, b: $0.duration, c: $0.trim, d: $0.mediaFPS, media: $0.media, slow: $0.slowMotion, speed: $0[.speed], volume: $0[.volume])
+                Timing(id: $0.id, a: $0.start, b: $0.duration, c: $0.trim, d: $0.mediaFPS, media: $0.media, slow: $0.slowMotion, speed: $0[.speed], volume: $0[.volume],
+                       time: [Timeline.holds($0) ? Renderer.setting("Time Quantization", $0, 0)?("Steps a second") ?? 0 : 0] + (Renderer.slices($0, 0).map { [Double($0.count), $0.delay] } ?? []))
             }
     }
 

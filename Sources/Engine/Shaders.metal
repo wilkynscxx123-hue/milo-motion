@@ -660,4 +660,33 @@ float4 miloAir(float cell, float t, float thick, float4 light, float4 dark, dest
     return float4(mix(dark.rgb, light.rgb, a > 0.0 ? sum / a : 0.0), 1.0) * a;
 }
 
+// MARK: Sound, pins
+
+/// Bars with round ends. `s` holds how high each one is. how: style, number, thickness.
+float4 miloBars(sampler s, float4 how, float2 size, float2 c, float4 tint, destination dest) {
+    float2 p = dest.coord() - c; float n = how.y, x = p.x / size.x + 0.5, y = p.y, cell = size.x / n, k = 1.0;
+    if (how.x > 2.5) { float r = length(p); x = abs(atan2(p.x, p.y)) / M_PI_F; y = r - size.x * 0.5; cell = M_PI_F * size.x * 0.5 / n; k = max(r / (size.x * 0.5), 0.2); }
+    if (x < 0.0 || x > 1.0) return float4(0.0);
+    float at = x * n, i = min(floor(at), n - 1.0), thick = max(cell * how.z * 0.5, 0.5), d;
+    if (how.x > 1.5 && how.x < 2.5) {
+        float g = clamp(at - 0.5, 0.0, n - 1.0), a = floor(g), f = g - a; f = f * f * (3.0 - 2.0 * f);
+        float u = s.sample(s.transform(float2(a + 0.5, 0.5))).r, w = s.sample(s.transform(float2(min(a + 1.0, n - 1.0) + 0.5, 0.5))).r, slope = (w - u) * size.y * 6.0 * (g - a) * (1.0 - g + a) / cell;
+        d = abs(y - mix(u, w, f) * size.y) / sqrt(1.0 + slope * slope) - thick * 0.35;
+    } else {
+        float v = s.sample(s.transform(float2(i + 0.5, 0.5))).r * size.y, h = max(v - thick, 0.0), low = how.x > 0.5 && how.x < 1.5 ? -h : thick, high = how.x > 0.5 && how.x < 1.5 ? h : max(h, thick);
+        d = length(float2((at - i - 0.5) * cell * k, y - clamp(y, low, high))) - thick;
+    }
+    return float4(tint.rgb, 1.0) * saturate(0.5 - d);
+}
+/// Each pin: where it is, then where it was. Looks for the turn and shift that fit the pins best, the near ones most.
+float4 miloPins(sampler s, float4 a, float4 b, float4 c, float4 d, float4 e, float4 f, float4 g, float4 h, float n, float hard, float unit, destination dest) {
+    float2 p = dest.coord(), to = float2(0.0), from = float2(0.0); float4 pins[8] = {a, b, c, d, e, f, g, h}; float w[8], all = 0.0;
+    for (int i = 0; i < 8; i++) { float2 q = (p - pins[i].xy) / unit; w[i] = float(i) < n ? pow(1.0 / (dot(q, q) + 0.0004), hard) : 0.0; all += w[i]; to += w[i] * pins[i].xy; from += w[i] * pins[i].zw; }
+    to /= all; from /= all; float2 t = float2(0.0);
+    for (int i = 0; i < 8; i++) { float2 u = pins[i].xy - to, v = pins[i].zw - from; t += w[i] / all * float2(dot(u, v), u.x * v.y - u.y * v.x); }
+    float l = length(t); t = l > 1e-4 ? t / l : float2(1.0, 0.0);
+    float2 q = p - to; p = from + float2(t.x * q.x - t.y * q.y, t.y * q.x + t.x * q.y);
+    return AT(p);
+}
+
 }}

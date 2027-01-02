@@ -330,7 +330,7 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(Set(EffectSpec.all.map(\.id)).count, EffectSpec.all.count)
         XCTAssertTrue(EffectSpec.all.allSatisfy { EffectSpec.categories.contains($0.category) })
         for spec in EffectSpec.all { XCTAssertEqual(Set(spec.params.map(\.key)).count, spec.params.count, spec.id) }
-        for words in ["Swirl", "Chroma Key", "Omino Glass", "Tiles", "Bump Map 2", "Spikes Lines"] { XCTAssertTrue(EffectSpec.all.contains { $0.found(by: words) }, words) }
+        for words in ["Swirl", "Chroma Key", "Omino Glass", "Tiles", "Bump Map 2", "Spikes Lines", "Puppet Pin", "2D Bones", "2D Collider"] { XCTAssertTrue(EffectSpec.all.contains { $0.found(by: words) }, words) }
     }
 
     func testBeatEffectsFollowTheMarkers() throws {
@@ -386,6 +386,80 @@ final class RenderTests: XCTestCase {
         var l = Layer(name: "s", kind: .shape); l.addEffect(EffectSpec.named("Time Quantization")!.make())
         XCTAssertEqual(Renderer.held(l, 0.3), 0.25, accuracy: 1e-9); XCTAssertEqual(Renderer.held(l, 0.5), 0.5, accuracy: 1e-9)
         l.effects[0].enabled = false; XCTAssertEqual(Renderer.held(l, 0.3), 0.3)
+    }
+
+    func testSoundMovesThePicture() async throws {
+        let url = URL.temporaryDirectory.appending(path: UUID().uuidString + ".caf"), format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
+        defer { try? FileManager.default.removeItem(at: url) }
+        let buffer = try XCTUnwrap(AVAudioPCMBuffer(pcmFormat: format, frameCapacity: 88200)); buffer.frameLength = 88200
+        for i in 0..<88200 { buffer.floatChannelData![0][i] = i < 44100 ? 0 : 0.5 * sin(Float(i) * 2 * .pi * 1000 / 44100) }   // quiet, then 1000 Hz
+        do { let file = try AVAudioFile(forWriting: url, settings: format.settings); try file.write(from: buffer) }
+        let heard = try await Hearing.listen(url), n = Hearing.bands
+        XCTAssertEqual(Double(heard.count / n), 97, accuracy: 4)
+        XCTAssertEqual(heard[20 * n..<21 * n].max(), 0)
+        let loud = Array(heard[75 * n..<76 * n]); XCTAssertEqual(loud.firstIndex(of: loud.max()!), 18); XCTAssertLessThan(loud[2], 0.4)
+
+        var p = Project(), song = Layer(name: "song", kind: .audio), l = star()
+        song.media = "test-\(UUID())"; song.duration = 2; song.mediaDuration = 2; Hearing.shared.keep(heard, song.media!)
+        l.duration = 2; l.addEffect(EffectSpec.named("Audio React")!.make()); l.effects[0].params["Listen to"] = Animated(2)
+        p.layers = [l, song]; XCTAssertTrue(Hearing.wanted(p))
+        let quiet = pixels(draw(p, 0.5, 360), 160, 90).reduce(0, +), now = pixels(draw(p, 1.6, 360), 160, 90).reduce(0, +)
+        XCTAssertGreaterThan(now, quiet + 60, "the star grows with the sound")
+        p.layers[1][.volume] = Animated(0); XCTAssertEqual(pixels(draw(p, 1.6, 360), 160, 90).reduce(0, +), quiet, accuracy: 1)
+        p.layers[1][.volume] = Animated(100); p.layers[0].effects = []; p.layers[0].wires = [Wire(from: Wire.source, to: Wire.output)]; XCTAssertFalse(Hearing.wanted(p))
+        p.layers[0].addEffect(EffectSpec.named("Audio Spectrum")!.make())
+        XCTAssertGreaterThan(gap(pixels(draw(p, 0.5, 360), 160, 90), pixels(draw(p, 1.6, 360), 160, 90)), 0.001, "a bar stands up")
+    }
+
+    func testThingsFallAndBounce() {
+        XCTAssertEqual(Renderer.drop(500, 0, gravity: 1000, bounce: 0.5), 500); XCTAssertEqual(Renderer.drop(500, 1, gravity: 1000, bounce: 0.5), 0, accuracy: 0.001)
+        XCTAssertEqual(Renderer.drop(500, 1.5, gravity: 1000, bounce: 0.5), 125, accuracy: 0.001); XCTAssertEqual(Renderer.drop(500, 60, gravity: 1000, bounce: 0.5), 0)
+        func at(_ t: Double) -> CGPoint { Renderer.flown(from: .zero, half: CGSize(width: 100, height: 100), in: CGSize(width: 1920, height: 1080), t, speed: CGPoint(x: 700, y: 0), gravity: 2000, bounce: 0.7) }
+        for t in stride(from: 0.0, to: 12, by: 0.13) { let p = at(t); XCTAssertLessThanOrEqual(abs(p.x), 860.01); XCTAssertLessThanOrEqual(abs(p.y), 440.01) }
+        XCTAssertEqual(at(0), .zero); XCTAssertEqual(at(0.5).x, 350, accuracy: 1); XCTAssertEqual(at(0.5).y, 250, accuracy: 1); XCTAssertEqual(at(30).y, 440, accuracy: 1)
+
+        var p = Project(), t = Layer(name: "t", kind: .text); t.text = "Fall"; t.size = 200; t.duration = 20; p.layers = [t]
+        let still = pixels(draw(p, 0, 360), 160, 90)
+        t.addEffect(EffectSpec.named("Text Physics")!.make()); p.layers = [t]
+        XCTAssertGreaterThan(gap(still, pixels(draw(p, 0.3, 360), 160, 90)), 0.005); XCTAssertLessThan(gap(still, pixels(draw(p, 15, 360), 160, 90)), 0.003, "they come to rest as the text was")
+    }
+
+    func testAChildTakesPartOfItsParentsMove() {
+        var p = Project(), up = Layer(name: "up", kind: .null), child = star()
+        up.duration = 4; child.duration = 4
+        up[.x] = Animated(0, keys: [Key(time: 0, value: 0, ease: .linear), Key(time: 2, value: 200)]); up[.rotation] = Animated(90); up[.scale] = Animated(300)
+        child.parent = up.id; child.addEffect(EffectSpec.named("Parenting Helper")!.make())
+        for (k, v) in ["Position": 50.0, "Turn": 0, "Size": 0, "Delay": 1] { child.effects[0].params[k] = Animated(v) }
+        p.layers = [child, up]
+        let m = Renderer.matrix(child, 2, p); XCTAssertEqual(m.tx, 50, accuracy: 0.01); XCTAssertEqual(m.a, 1, accuracy: 0.001); XCTAssertEqual(m.b, 0, accuracy: 0.001)
+        child.effects[0].enabled = false; p.layers = [child, up]; XCTAssertEqual(Renderer.matrix(child, 2, p).tx, 200, accuracy: 0.01)
+        child.effects[0].enabled = true; up.parent = child.id; up.addEffect(child.effects[0]); p.layers = [child, up]
+        XCTAssertFalse(Renderer.matrix(child, 2, p).tx.isNaN, "a damaged project with a ring of parents does not hang")
+    }
+
+    /// Slices show earlier frames of the clip, and a held clip stands still between its steps.
+    func testClipsAreSlicedAndHeldInTime() async throws {
+        let name = try await Demo.clip(frames: 90), size = CGSize(width: 640, height: 360)
+        var l = try await Media.layer(for: name, title: "a"), p = Project(); p.width = 640; p.height = 360
+        func shown(_ times: [Double]) async throws -> [[Float]] {
+            p.layers = [l]
+            let t = try await Timeline.build(p), g = AVAssetImageGenerator(asset: t.composition)
+            g.videoComposition = t.video(p, height: 360, final: true); g.requestedTimeToleranceBefore = .zero; g.requestedTimeToleranceAfter = .zero
+            var out: [[Float]] = []
+            for time in times { out.append(pixels(CIImage(cgImage: try await g.image(at: cm(time)).image), 160, 90)) }
+            return out
+        }
+        func strip(_ a: [Float], _ k: Int) -> [Float] { (0..<90).flatMap { y in a[(y * 160 + k * 40) * 4..<(y * 160 + k * 40 + 40) * 4] } }
+        l.addEffect(EffectSpec.named("Time Slice")!.make()); l.effects[0].params["Slices"] = Animated(4); l.effects[0].params["Delay"] = Animated(0.3)
+        let cut = try await shown([0.1, 1.5])
+        for k in 0..<4 {
+            let want = 45 - k * 9, near = (0..<90).min { gap(strip(cut[1], k), strip(pixels(Demo.frame($0, size), 160, 90), k)) < gap(strip(cut[1], k), strip(pixels(Demo.frame($1, size), 160, 90), k)) }!
+            XCTAssertLessThanOrEqual(abs(near - want), 2, "slice \(k) shows frame \(near) and not \(want)")
+        }
+        l.effects = []; l.wires = [Wire(from: Wire.source, to: Wire.output)]
+        l.addEffect(EffectSpec.named("Time Quantization")!.make()); l.effects[0].params["Steps a second"] = Animated(2)
+        let held = try await shown([1.05, 1.4, 1.6])
+        XCTAssertLessThan(gap(held[0], held[1]), 0.003); XCTAssertGreaterThan(gap(held[1], held[2]), 0.005)
     }
 
     /// A curve may swing past the range of a setting. That must never stop the app.

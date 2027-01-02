@@ -5,6 +5,9 @@ struct TextLook: Equatable {
     var weight = 0.0             // percent of the letter size added around every letter
     var rise: [Double] = []      // for each letter, in letter sizes
     var alpha: [Double] = []     // for each letter
+    var loose: [Loose] = []      // for each letter that left its line
+    /// In letter sizes, up is positive. The turn is in radians.
+    struct Loose: Equatable { var x = 0.0, y = 0.0, turn = 0.0 }
 }
 
 extension EffectSpec {
@@ -29,6 +32,10 @@ extension EffectSpec {
             one("Text Wave", "Text", [p("Height", 0, 200, 18), p("Length", 1, 60, 8), p("Speed", -10, 10, 1)]),
             one("Text Spacing", "Text", [p("Letters", -50, 300, 30), p("Lines", 20, 400, 100)]),
             one("Font Weight", "Text", [p("Weight", 0, 30, 6)]),
+            one("Text Physics", "Text", [pick("Move", ["Fall into place", "Fall away"]), p("Height", 0, 2000, 450), p("Gravity", 100, 8000, 2400), p("Bounce", 0, 90, 45), p("One after another", 0, 1, 0.06), p("Tumble", 0, 720, 70), p("Start at", 0, 60, 0), p("Seed", 0, 100, 1)]),
+            one("Time Slice", "Motion", [p("Slices", 2, 6, 5), p("Delay", 0, 1, 0.12), pick("Direction", ["Left to right", "Right to left", "Top to bottom", "Bottom to top"])]),
+            one("2D Collider", "Motion", [p("Speed X", -4000, 4000, 700), p("Speed Y", -4000, 4000, 0), p("Gravity", -8000, 8000, 2000), p("Bounce", 0, 100, 78), pick("Roll", ["Off", "On"])]),
+            one("Parenting Helper", "Motion", [p("Position", 0, 200, 100), p("Turn", 0, 200, 100), p("Size", 0, 200, 100), p("Delay", 0, 5, 0.15)]),
         ]
     }
 }
@@ -111,11 +118,86 @@ extension Renderer {
                 how.spacing += v("Letters")
                 how.leading = how.leading * max(v("Lines"), 10) / 100
                 l.lettering = how
+            case "Text Physics":
+                let g = max(v("Gravity"), 1), high = min(max(v("Height"), 0), 2000), away = v("Move") > 0.5, big = max(l.size, 1), seed = v("Seed").rounded()
+                var faint = [Double](repeating: 1, count: n)
+                look.loose = (0..<n).map { i in
+                    let since = t - v("Start at") - Double(i) * max(v("One after another"), 0), way = dice(i, seed + 21) * 2 - 1, turn = v("Tumble") * .pi / 180 * way
+                    if away {
+                        guard since > 0 else { return TextLook.Loose() }
+                        let fallen = g * since * since / 2
+                        if fallen > 2400 { faint[i] = 0 }   // long out of the picture
+                        return TextLook.Loose(x: way * min(since, 3) * 90 / big, y: -min(fallen, 2400) / big, turn: turn * min(since, 3))
+                    }
+                    guard since > 0 else { faint[i] = 0; return TextLook.Loose() }
+                    let y = Self.drop(high, since, gravity: g, bounce: v("Bounce") / 100)
+                    return TextLook.Loose(y: y / big, turn: high > 0 ? turn * y / high : 0)
+                }
+                dim { faint[$0] }
             case "Font Weight": look.weight += min(max(v("Weight"), 0), 40)
             default: break
             }
         }
         return (l, look)
+    }
+
+    /// How high a ball is that was let go at this height, and bounces.
+    static func drop(_ high: Double, _ time: Double, gravity g: Double, bounce: Double) -> Double {
+        var left = time - (2 * high / g).squareRoot(), speed = (2 * high * g).squareRoot()
+        if left < 0 { return high - g * time * time / 2 }
+        for _ in 0..<40 {
+            speed *= min(max(bounce, 0), 0.95)
+            let air = 2 * speed / g
+            if speed < 12 { return 0 }
+            if left < air { return speed * left - g * left * left / 2 }
+            left -= air
+        }
+        return 0
+    }
+
+    /// How far a box has come that flies about inside the canvas and bounces off its edges. Everything in units, y down.
+    static func flown(from c: CGPoint, half: CGSize, in canvas: CGSize, _ time: Double, speed: CGPoint, gravity: Double, bounce: Double) -> CGPoint {
+        let room = CGPoint(x: max(canvas.width / 2 - half.width, 0), y: max(canvas.height / 2 - half.height, 0)), step = 1.0 / 240
+        var x = Double(c.x), y = Double(c.y), vx = Double(speed.x), vy = Double(speed.y), left = min(max(time, 0), 120)
+        while left > 0 {   // from the start every time, so a jump to any moment shows the same as playing
+            let d = min(step, left)
+            left -= d
+            x += vx * d; y += vy * d + gravity * d * d / 2; vy += gravity * d
+            if abs(x) > room.x { x = x < 0 ? -room.x : room.x; if x * vx > 0 || room.x == 0 { vx *= -bounce } }
+            if abs(y) > room.y { y = y < 0 ? -room.y : room.y; if y * vy > 0 || room.y == 0 { vy *= -bounce; if abs(vy) < abs(gravity) * step * 2 { vy = 0 } } }
+        }
+        return CGPoint(x: x - c.x, y: y - c.y)
+    }
+
+    /// The share of a parent's move, turn and size that a layer takes over.
+    static func taken(_ m: CGAffineTransform, move: Double, turn: Double, size: Double) -> CGAffineTransform {
+        if move == 1, turn == 1, size == 1 { return m }
+        let wide = hypot(m.a, m.b), high = wide > 1e-9 ? (m.a * m.d - m.b * m.c) / wide : 1
+        func part(_ s: Double) -> Double { let x = 1 + (s - 1) * size; return abs(x) < 1e-4 ? 1e-4 : x }
+        return CGAffineTransform(translationX: m.tx * move, y: m.ty * move).rotated(by: atan2(m.b, m.a) * turn).scaledBy(x: part(wide), y: part(high))
+    }
+
+    /// How a clip is cut into slices of time, if it is.
+    static func slices(_ layer: Layer, _ t: Double) -> (count: Int, delay: Double, way: Int)? {
+        setting("Time Slice", layer, t).map { (min(max(Int(min(max($0("Slices"), 2), 6).rounded()), 2), 6), min(max($0("Delay"), 0), 2), Int(min(max($0("Direction"), 0), 3).rounded())) }
+    }
+
+    /// Letters that left their lines, each in its own place.
+    static func scatter(_ s: NSAttributedString, in box: CGRect, _ loose: [TextLook.Loose], unit: Double) {
+        guard let c = UIGraphicsGetCurrentContext() else { return }
+        let store = NSTextStorage(attributedString: s), plan = NSLayoutManager(), room = NSTextContainer(size: CGSize(width: box.width + 1, height: 1e6))
+        room.lineFragmentPadding = 0
+        plan.addTextContainer(room)
+        store.addLayoutManager(plan)
+        for (n, i) in s.string.indices.enumerated() where n < loose.count {
+            let glyphs = plan.glyphRange(forCharacterRange: NSRange(i..<s.string.index(after: i), in: s.string), actualCharacterRange: nil), r = plan.boundingRect(forGlyphRange: glyphs, in: room)
+            guard glyphs.length > 0, r.width > 0 else { continue }
+            c.saveGState()
+            c.translateBy(x: box.minX + r.midX + loose[n].x * unit, y: box.minY + r.midY - loose[n].y * unit)
+            c.rotate(by: loose[n].turn)
+            plan.drawGlyphs(forGlyphRange: glyphs, at: CGPoint(x: -r.midX, y: -r.midY))
+            c.restoreGState()
+        }
     }
 
     /// How an outline is drawn when a layer has one of the line effects.

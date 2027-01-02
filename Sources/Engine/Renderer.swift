@@ -6,6 +6,7 @@ final class Renderer {
     struct Frames {
         var current: (UUID) -> CIImage?          // decoded, upright video frame
         var next: (UUID) -> CIImage? = { _ in nil }   // the following source frame, for slow motion
+        var past: (UUID, Int) -> CIImage? = { _, _ in nil }   // earlier moments of a clip, for Time Slice
     }
 
     static let shared = Renderer()
@@ -17,6 +18,7 @@ final class Renderer {
         let options: [CIContextOption: Any] = [.cacheIntermediates: false, .workingFormat: CIFormat.RGBAh]
         context = MTLCreateSystemDefaultDevice().map { CIContext(mtlDevice: $0, options: options) } ?? CIContext(options: options)
         cache.countLimit = 60
+        cache.totalCostLimit = 320_000_000   // bytes. Letters that fly apart make a large picture for every frame.
     }
 
     func render(_ project: Project, at time: Double, size: CGSize, frames: Frames, final: Bool) -> CIImage {
@@ -47,7 +49,9 @@ final class Renderer {
                 out = EffectSpec.mix(out, changed, layer[.opacity].at(local) / 100)
                 continue
             }
-            guard var image = content(layer, layer.kind == .text || layer.kind == .shape ? local : real, time, pass) else { continue }
+            let still = layer.kind == .text || layer.kind == .shape || Timeline.holds(layer)
+            guard var image = content(layer, still ? local : real, time, pass) else { continue }
+            if let cut = Self.slices(layer, local) { image = sliced(image, layer, still ? local : real, time, pass, cut) }
             if let v = Self.setting("Copy Background", layer, local) {   // what lies below shows through the layer, and the effects change that
                 let here = place(image, layer, now, pass), zoom = max(v("Zoom") / 100, 0.01), r = here.extent.isInfinite ? area : here.extent
                 let moved = CGAffineTransform(translationX: r.midX + v("X") * pass.u, y: r.midY - v("Y") * pass.u).scaledBy(x: zoom, y: zoom).translatedBy(x: -r.midX, y: -r.midY)
@@ -61,6 +65,14 @@ final class Renderer {
             if let v = Self.setting("Echo Keyframes", layer, local) {   // where it was a moment ago, behind it
                 let n = Int(min(max(v("Count"), 1), 16).rounded())
                 for k in 1...n { image = image.composited(over: EffectSpec.fade(place(flat, layer, max(now - Double(k) * max(v("Delay"), 0.001), layer.start), pass), 1 - v("Fade") / 100 * Double(k) / Double(n))) }
+            }
+            if let v = Self.setting("2D Collider", layer, local), !image.extent.isInfinite, !image.extent.isEmpty {
+                let r = image.extent, c = CGPoint(x: r.midX / pass.u, y: -r.midY / pass.u)
+                // Whole steps, so a small preview and a large export bounce at the same moment.
+                let half = CGSize(width: (r.width / pass.u / 8).rounded() * 4, height: (r.height / pass.u / 8).rounded() * 4)
+                let d = Self.flown(from: c, half: half, in: pass.project.canvas, local, speed: CGPoint(x: v("Speed X"), y: v("Speed Y")), gravity: v("Gravity"), bounce: min(max(v("Bounce") / 100, 0), 1))
+                let turn = v("Roll") > 0.5 ? -d.x / max(half.height, 1) : 0
+                image = image.transformed(by: CGAffineTransform(translationX: r.midX + d.x * pass.u, y: r.midY - d.y * pass.u).rotated(by: turn).translatedBy(x: -r.midX, y: -r.midY))
             }
             image = EffectSpec.fade(image, layer[.opacity].at(local) / 100)
             out = (layer.blend.masks ? keep(out, by: image, layer.blend).composited(over: base) : blend(image, over: out, layer.blend)).cropped(to: area)
@@ -98,6 +110,23 @@ final class Renderer {
             return trim(compose(layer.id, over: CIImage.empty(), time, pass, in: area), layer, pass)
         case .audio, .null, .adjustment:
             return nil
+        }
+    }
+
+    /// Strips of a picture, each a little further back in time.
+    private func sliced(_ now: CIImage, _ layer: Layer, _ local: Double, _ time: Double, _ pass: Pass, _ cut: (count: Int, delay: Double, way: Int)) -> CIImage {
+        let r = now.extent.isInfinite ? pass.frame : now.extent, n = Double(cut.count)
+        guard !r.isEmpty else { return now }
+        return (0..<cut.count).reduce(CIImage.empty()) { out, k in
+            let back = Double(k) * cut.delay, then = max(local - back, 0)
+            var image = now
+            if k > 0, layer.kind == .video {
+                image = pass.frames.past(layer.id, k - 1).flatMap { fit(matte($0, layer, layer.sourceFrame(then), pass.u), layer, pass) } ?? now
+            } else if k > 0 { image = content(layer, then, max(time - back, layer.start), pass) ?? now }
+            let at = Double(cut.way % 2 == 0 ? k : cut.count - 1 - k), side = cut.way < 2
+            let from = ((side ? r.width : r.height) * at / n).rounded(), to = ((side ? r.width : r.height) * (at + 1) / n).rounded()
+            let part = side ? CGRect(x: r.minX + from, y: r.minY, width: to - from, height: r.height) : CGRect(x: r.minX, y: r.maxY - to, width: r.width, height: to - from)
+            return image.cropped(to: part).composited(over: out)
         }
     }
 
@@ -184,7 +213,8 @@ final class Renderer {
         if layer.kind == .text {
             var (s, box) = Self.text(layer, k, room: pass.size.width * zoom, look: look)
             // Long or tall text enlarged for a 4K video would pass the limit and vanish. A little softer is better.
-            let most = max(box.width, box.height) + layer.size * k * 0.5 + 2
+            let far = look.loose.reduce(0) { max($0, abs($1.x), abs($1.y)) }   // letters that flew off need room around the text
+            let most = max(box.width, box.height) + layer.size * k * (0.5 + 2 * far) + 2
             if most > 7900 {
                 zoom *= 7900 / most
                 k = pass.u * zoom
@@ -194,9 +224,10 @@ final class Renderer {
                 let (side, curve) = Self.ring(s, radius: round[0] * k, turn: round[1] * .pi / 180, inside: round[2] > 0.5)
                 return picture(key, CGSize(width: min(side, 7900), height: min(side, 7900)), scale: 1 / zoom, curve)
             }
-            let pad = layer.size * k * 0.25
+            let pad = layer.size * k * (0.25 + far)
             size = CGSize(width: box.width.rounded(.up) + pad * 2, height: box.height.rounded(.up) + pad * 2)
             draw = { s.draw(with: CGRect(x: pad, y: pad, width: box.width.rounded(.up), height: box.height.rounded(.up)), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil) }
+            if !look.loose.isEmpty { draw = { Self.scatter(s, in: CGRect(x: pad, y: pad, width: box.width.rounded(.up), height: box.height.rounded(.up)), look.loose, unit: layer.size * k) } }
         } else {
             size = CGSize(width: layer.outline.width * k, height: layer.outline.height * k)
             let path = layer.shape.path(in: CGRect(origin: .zero, size: size), layer.box)
@@ -227,7 +258,7 @@ final class Renderer {
         let drawing = UIGraphicsImageRenderer(size: size, format: format).image { _ in draw() }
         guard let cg = drawing.cgImage else { return nil }
         let image = CIImage(cgImage: cg).transformed(by: CGAffineTransform(scaleX: scale, y: scale).translatedBy(x: -size.width / 2, y: -size.height / 2))
-        cache.setObject(image, forKey: key)
+        cache.setObject(image, forKey: key, cost: Int(size.width * size.height * 4))
         return image
     }
 
@@ -235,7 +266,8 @@ final class Renderer {
 
     private func effects(_ layer: Layer, on source: CIImage, _ local: Double, _ pass: Pass) -> CIImage {
         guard !layer.effects.isEmpty else { return source }
-        let env = EffectSpec.Env(time: local, u: pass.u, frame: pass.frame, length: layer.duration, beats: pass.project.beats.sorted().map { $0 - layer.start }, full: layer.cutout == nil && (layer.kind == .video || layer.kind == .image))
+        let env = EffectSpec.Env(time: local, u: pass.u, frame: pass.frame, length: layer.duration, beats: pass.project.beats.sorted().map { $0 - layer.start }, full: layer.cutout == nil && (layer.kind == .video || layer.kind == .image),
+                                 heard: { Hearing.shared.levels(pass.project, layer.start + local - $0) })
         var done: [UUID: CIImage] = [Wire.source: source], open = Set<UUID>()
 
         func input(_ node: UUID, _ port: Int) -> CIImage? { layer.wires.first { $0.to == node && $0.port == port }.flatMap { result($0.from) } }
@@ -260,7 +292,7 @@ final class Renderer {
     private static func side(_ percent: Double) -> Double { abs(percent) < 0.01 ? 0.0001 : percent / 100 }
 
     /// Layer to canvas, in units with y down. Parents apply at every time, even outside their own span.
-    static func matrix(_ layer: Layer, _ time: Double, _ project: Project) -> CGAffineTransform {
+    static func matrix(_ layer: Layer, _ time: Double, _ project: Project, _ depth: Int = 0) -> CGAffineTransform {
         var m = CGAffineTransform.identity, seen = Set<UUID>(), cursor: Layer? = layer
         while let l = cursor, seen.insert(l.id).inserted {
             let t = time - l.start, s = max(l[.scale].at(t) / 100, 0.0001)
@@ -269,6 +301,9 @@ final class Renderer {
                 .translatedBy(x: -l[.anchorX].at(t), y: -l[.anchorY].at(t))
             m = m.concatenating(own)
             cursor = l.parent.flatMap { project[$0] }
+            if depth < 16, let up = cursor, let v = setting("Parenting Helper", l, t) {
+                return m.concatenating(taken(matrix(up, time - min(max(v("Delay"), 0), 60), project, depth + 1), move: v("Position") / 100, turn: v("Turn") / 100, size: v("Size") / 100))
+            }
         }
         return m
     }
