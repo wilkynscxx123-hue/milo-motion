@@ -69,6 +69,7 @@ final class EditorModel {
     @ObservationIgnored private var wanted: Double?
     @ObservationIgnored private var observer: Any?
     @ObservationIgnored private var stops: [Any] = []
+    @ObservationIgnored var shown: () -> CGImage? = { nil }   // the picture the preview shows right now
     @ObservationIgnored var hold: (Bool) -> Void = { _ in }   // the preview keeps its picture while this is on
     @ObservationIgnored private var left: Date?   // the version that was saved when this editor closed
 
@@ -102,6 +103,7 @@ final class EditorModel {
     }
 
     func close() {
+        if !project.layers.isEmpty, Thumbs.shared.image(project.id) == nil, let now = shown() { Thumbs.shared.show(UIImage(cgImage: now), for: project.id) }
         pause()
         building?.cancel()
         saveNow()

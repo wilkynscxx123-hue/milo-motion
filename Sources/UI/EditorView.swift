@@ -408,13 +408,14 @@ struct PlayerSurface: UIViewRepresentable {
         func hold(_ on: Bool) {
             settled = !on
             guard on else { return release() }
-            guard let now = video.displayedPixelBuffer().map({ CIImage(cvPixelBuffer: $0) }), let picture = Renderer.shared.context.createCGImage(now, from: now.extent) else { return }
+            guard let picture else { return }
             change {
                 if still.superlayer == nil { still.contentsGravity = .resizeAspect; layer.addSublayer(still) }
                 still.frame = bounds
                 still.contents = picture
             }
         }
+        var picture: CGImage? { video.displayedPixelBuffer().map { CIImage(cvPixelBuffer: $0) }.flatMap { Renderer.shared.context.createCGImage($0, from: $0.extent) } }
         func release() { if settled, video.isReadyForDisplay, still.contents != nil { change { still.contents = nil } } }
         override func layoutSubviews() { super.layoutSubviews(); change { still.frame = bounds } }
         private func change(_ c: () -> Void) { CATransaction.begin(); CATransaction.setDisableActions(true); c(); CATransaction.commit() }
@@ -422,6 +423,7 @@ struct PlayerSurface: UIViewRepresentable {
     func makeUIView(context: Context) -> Surface { let v = Surface(); v.video.player = player; v.video.videoGravity = .resizeAspect; v.backgroundColor = .clear
         v.watch = v.video.observe(\.isReadyForDisplay, options: [.initial, .new]) { [weak v] layer, _ in if layer.isReadyForDisplay { DispatchQueue.main.async { v?.release(); ready() } } }
         model?.hold = { [weak v] in v?.hold($0) }
+        model?.shown = { [weak v] in v?.picture }
         return v
     }
     func updateUIView(_ v: Surface, context: Context) { v.video.player = player }

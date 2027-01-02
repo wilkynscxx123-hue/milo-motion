@@ -54,6 +54,22 @@ final class RenderTests: XCTestCase {
         }
     }
 
+    /// Home shows the picture it has, draws it again once the project changed, and throws it away with the project.
+    @MainActor func testProjectPicturesFollowTheProject() async throws {
+        var p = Project(), l = star(); l.start = 0; l.duration = 2; p.width = 640; p.height = 360; p.layers = [l]
+        p.updated = Date(timeIntervalSince1970: 1_000_000)
+        let old = UIGraphicsImageRenderer(size: CGSize(width: 9, height: 9)).image { $0.fill(CGRect(x: 0, y: 0, width: 9, height: 9)) }, file = Thumbs.file(p.id), side = old.size.width * old.scale
+        try old.jpegData(compressionQuality: 1)!.write(to: file)
+        try FileManager.default.setAttributes([.modificationDate: p.updated], ofItemAtPath: file.path)
+        await Thumbs.shared.load(p)
+        XCTAssertEqual(Thumbs.shared.image(p.id)?.size.width, side, "nothing changed, so nothing is drawn")
+        p.updated = Date(timeIntervalSince1970: 1_000_060)
+        await Thumbs.shared.load(p)
+        XCTAssertEqual(Thumbs.shared.image(p.id)?.size.width, 640, "the change is in the picture")
+        Thumbs.shared.tidy(keep: [p.id]); XCTAssertTrue(FileManager.default.fileExists(atPath: file.path))
+        Thumbs.shared.tidy(keep: []); XCTAssertFalse(FileManager.default.fileExists(atPath: file.path))
+    }
+
     /// A layer waiting beside the canvas comes into view when its group slides over.
     func testGroupsBringInWhatLiesBesideTheCanvas() {
         var p = Project(), l = star(); p.width = 1920; p.height = 1080; p.layers = [l]

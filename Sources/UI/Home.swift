@@ -6,29 +6,48 @@ import SwiftUI
 final class Thumbs {
     static let shared = Thumbs()
     private var images: [UUID: UIImage] = [:]
-    private static func file(_ id: UUID) -> URL { URL.cachesDirectory.appending(path: "thumb-\(id.uuidString).jpg") }
+    @ObservationIgnored private var drawn: [UUID: Date] = [:]   // which state of the project a picture shows
+    static func file(_ id: UUID) -> URL { URL.cachesDirectory.appending(path: "thumb-\(id.uuidString).jpg") }
+
+    private static var files: [URL] { ((try? FileManager.default.contentsOfDirectory(at: .cachesDirectory, includingPropertiesForKeys: nil)) ?? []).filter { $0.lastPathComponent.hasPrefix("thumb-") } }
 
     func image(_ id: UUID) -> UIImage? { images[id] }
 
     /// The pictures belong to the projects, so they leave with them.
     func clear() {
-        images = [:]
-        for f in (try? FileManager.default.contentsOfDirectory(at: .cachesDirectory, includingPropertiesForKeys: nil)) ?? [] where f.lastPathComponent.hasPrefix("thumb-") { try? FileManager.default.removeItem(at: f) }
+        images = [:]; drawn = [:]
+        for f in Self.files { try? FileManager.default.removeItem(at: f) }
     }
+
+    /// What the editor showed last stands in until the real picture is drawn.
+    func show(_ image: UIImage, for id: UUID) { if images[id] == nil { images[id] = image } }
 
     func load(_ p: Project) async {
-        guard images[p.id] == nil else { return }
-        if let saved = UIImage(contentsOfFile: Self.file(p.id).path) { images[p.id] = saved } else { await draw(p) }
+        if p.layers.isEmpty { images[p.id] = nil; drawn[p.id] = nil; return }
+        if drawn[p.id] == nil, let saved = UIImage(contentsOfFile: Self.file(p.id).path) {
+            images[p.id] = saved
+            drawn[p.id] = (try? FileManager.default.attributesOfItem(atPath: Self.file(p.id).path))?[.modificationDate] as? Date
+        }
+        // An edit here or on another device makes the picture old. It stays up until the new one is there.
+        if let d = drawn[p.id], images[p.id] != nil, d > p.updated.addingTimeInterval(-1) { return }
+        await draw(p)
     }
 
-    func draw(_ p: Project) async {
-        guard !p.layers.isEmpty, let t = try? await Timeline.build(p) else { return }
+    private func draw(_ p: Project) async {
+        guard let t = try? await Timeline.build(p) else { return }
         let g = AVAssetImageGenerator(asset: t.composition)
         g.videoComposition = t.video(p, height: min(p.height, 480), final: false)
-        guard let cg = try? await g.image(at: cm(p.duration * 0.4)).image else { return }
-        let image = UIImage(cgImage: cg)
-        images[p.id] = image
-        try? image.jpegData(compressionQuality: 0.8)?.write(to: Self.file(p.id), options: .atomic)
+        guard let cg = try? await g.image(at: cm(p.duration * 0.4)).image, !Task.isCancelled else { return }
+        let image = UIImage(cgImage: cg), file = Self.file(p.id)
+        images[p.id] = image; drawn[p.id] = p.updated
+        try? image.jpegData(compressionQuality: 0.8)?.write(to: file, options: .atomic)
+        try? FileManager.default.setAttributes([.modificationDate: p.updated], ofItemAtPath: file.path)
+    }
+
+    /// Deleted projects leave no pictures behind.
+    func tidy(keep: [UUID]) {
+        let names = Set(keep.map { Self.file($0).lastPathComponent })
+        for f in Self.files where !names.contains(f.lastPathComponent) { try? FileManager.default.removeItem(at: f) }
     }
 }
 
@@ -86,10 +105,9 @@ struct HomeView: View {
         ZStack {
             if let editor {
                 EditorView(model: editor, drive: drive, stage: stage, from: opened) {
-                    let done = editor.project
                     returning = true
                     Motion.run { self.editor = nil }
-                    Task { await Thumbs.shared.draw(done); await drive.sync() }
+                    Task { await drive.sync() }
                 }.id(editor.project.id).transition(.opacity).zIndex(1)
             } else { home.transition(.stay) }
         }
@@ -153,7 +171,7 @@ struct HomeView: View {
             Button("Cancel", role: .cancel) {}
         } message: { p in Text("“\(p.name)” moves into it.") }
         .alert("Milo Motion", isPresented: Binding(get: { problem != nil }, set: { if !$0 { problem = nil } })) { Button("OK") {} } message: { Text(problem ?? "") }
-        .task { await drive.sync() }
+        .task { Thumbs.shared.tidy(keep: library.projects.map(\.id)); await drive.sync() }
         .onChange(of: phase) { _, p in if p == .active { Task { await drive.sync() } } }
         #if DEBUG
         .task { if let p = await Demo.projectIfAsked(library) { open(p) } else if let why = Demo.failure { problem = why } }
@@ -267,7 +285,7 @@ struct HomeView: View {
                 else { Image(systemName: p.layers.last?.kind.symbol ?? "film").font(.icon(22)).foregroundStyle(p.layers.last?.kind.tint ?? .muted) }
             }
             .clipped()
-            .task(id: p.id) { await Thumbs.shared.load(p) }
+            .task(id: "\(p.id) \(p.updated.timeIntervalSince1970)") { await Thumbs.shared.load(p) }
     }
 
     // MARK: Saved looks and curves
