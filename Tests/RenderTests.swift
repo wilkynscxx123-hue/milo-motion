@@ -449,10 +449,10 @@ final class RenderTests: XCTestCase {
             for time in times { out.append(pixels(CIImage(cgImage: try await g.image(at: cm(time)).image), 160, 90)) }
             return out
         }
-        func strip(_ a: [Float], _ k: Int) -> [Float] { (0..<90).flatMap { y in a[(y * 160 + k * 40) * 4..<(y * 160 + k * 40 + 40) * 4] } }
-        l.addEffect(EffectSpec.named("Time Slice")!.make()); l.effects[0].params["Slices"] = Animated(4); l.effects[0].params["Delay"] = Animated(0.3)
+        func strip(_ a: [Float], _ k: Int) -> [Float] { Array(a[k * 30 * 160 * 4..<(k + 1) * 30 * 160 * 4]) }   // from the top
+        l.addEffect(EffectSpec.named("Time Slice")!.make()); l.effects[0].params["Slices"] = Animated(3); l.effects[0].params["Delay"] = Animated(0.3); l.effects[0].params["Direction"] = Animated(2)
         let cut = try await shown([0.1, 1.5])
-        for k in 0..<4 {
+        for k in 0..<3 {
             let want = 45 - k * 9, near = (0..<90).min { gap(strip(cut[1], k), strip(pixels(Demo.frame($0, size), 160, 90), k)) < gap(strip(cut[1], k), strip(pixels(Demo.frame($1, size), 160, 90), k)) }!
             XCTAssertLessThanOrEqual(abs(near - want), 2, "slice \(k) shows frame \(near) and not \(want)")
         }
