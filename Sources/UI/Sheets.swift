@@ -1,3 +1,4 @@
+import AVKit
 import Photos
 import SwiftUI
 
@@ -106,7 +107,9 @@ struct ExportSheet: View {
     @State private var fps = 30
     @State private var hevc = true
     @State private var note: String?
+    @State private var saving = false
     @State private var saved = false
+    @State private var leaving = false
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -121,11 +124,15 @@ struct ExportSheet: View {
                     } footer: { Text("Keep Milo Motion open. If you leave, the export starts again when you return.") }
                 case .done(let url):
                     Section {
-                        Label("Export finished", systemImage: "checkmark.circle.fill").foregroundStyle(Color.good).accessibilityIdentifier("export done")
-                        LabeledContent("Video") { Text(verbatim: facts(url)).foregroundStyle(Color.soft) }.accessibilityIdentifier("export facts")
+                        Finished(url: url).listRowInsets(EdgeInsets())
+                        HStack {
+                            Label("Export finished", systemImage: "checkmark.circle.fill").foregroundStyle(Color.good).accessibilityIdentifier("export done")
+                            Spacer()
+                            Text(verbatim: facts(url)).font(.note).foregroundStyle(Color.soft).accessibilityIdentifier("export facts")
+                        }
+                        if let note { Label(note, systemImage: "exclamationmark.triangle").foregroundStyle(Color.danger) }
                         ShareLink(item: url)
-                        Button("Export again", systemImage: "arrow.clockwise") { exporter.cancel() }
-                        if let note { Text(note).font(.note).foregroundStyle(Color.muted) }
+                        Button("Export again", systemImage: "arrow.clockwise") { exporter.cancel() }.disabled(saving)
                     }
                 case .idle, .failed:
                     if case .failed(let why) = exporter.state { Section { Label(why, systemImage: "exclamationmark.triangle").foregroundStyle(Color.danger) } }
@@ -145,26 +152,34 @@ struct ExportSheet: View {
                 Group {
                     switch exporter.state {
                     case .running: EmptyView()
-                    case .done(let url): Button("Save to Photos") { save(url) }.disabled(saved)
+                    case .done(let url): Button(saved ? "Saved to Photos" : "Save to Photos") { save(url) }.disabled(saving || saved)
                     case .idle, .failed: Button("Export video") { note = nil; saved = false; exporter.start(project, height: height, fps: fps, hevc: hevc) }.accessibilityIdentifier("export start")
                     }
                 }.buttonStyle(BigButton()).padding(.horizontal, Gap.two).padding(.vertical, Gap.one).background(Color.panel.ignoresSafeArea(edges: .bottom))
             }
             .navigationTitle("Export").navigationBarTitleDisplayMode(.inline).tint(.accent)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Close") { if unsaved { leaving = true } else { dismiss() } }.disabled(running || saving).accessibilityIdentifier("Close export") } }
+            .alert("Close without saving?", isPresented: $leaving) {
+                Button("Close", role: .destructive) { dismiss() }
+                Button("Keep open", role: .cancel) {}
+            } message: { Text("This video is not in Photos yet. If you shared it already, you can close.") }
         }
-        .interactiveDismissDisabled(running)
+        .interactiveDismissDisabled(running || unsaved)
         .onAppear { short = min(project.width, project.height); fps = project.fps }
         .onDisappear { exporter.cancel() }
     }
 
     private func save(_ url: URL) {
-        saved = true   // one tap, one copy in Photos
+        saving = true   // one tap, one copy in Photos
+        note = nil
         Task {
-            do { try await Exporter.saveToPhotos { PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url) }; note = "Saved to Photos" }
-            catch { note = error.localizedDescription; saved = false }
+            defer { saving = false }
+            do { try await Exporter.saveToPhotos { PHAssetChangeRequest.creationRequestForAssetFromVideo(atFileURL: url) }; saved = true }
+            catch { note = error.localizedDescription }
         }
     }
     private var running: Bool { if case .running = exporter.state { true } else { false } }
+    private var unsaved: Bool { if case .done = exporter.state { !saved } else { false } }
     private var height: Int { project.height <= project.width ? short : Int((Double(short) * Double(project.height) / Double(project.width) / 2).rounded()) * 2 }
 
     private var width: Int { Int((Double(height) * Double(project.width) / Double(project.height) / 2).rounded()) * 2 }
@@ -183,5 +198,16 @@ struct ExportSheet: View {
             if have < need.count { return "The cutout on “\(l.name)” has \(need.count - have) frames that are not rendered. Those show the full picture." }
         }
         return nil
+    }
+}
+
+/// The finished video, to look at before it is saved.
+private struct Finished: View {
+    var url: URL
+    @State private var player = AVPlayer()
+    var body: some View {
+        VideoPlayer(player: player).frame(height: 170).accessibilityIdentifier("export video")
+            .task(id: url) { player.replaceCurrentItem(with: AVPlayerItem(url: url)) }
+            .onDisappear { player.pause() }
     }
 }

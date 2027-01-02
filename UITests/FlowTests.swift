@@ -236,11 +236,17 @@ final class FlowTests: XCTestCase {
     }
 
     func testExport() {
-        app.buttons["Export"].tap(); shot("export options")
+        app.buttons["Export"].tap(); XCTAssertTrue(app.buttons["export start"].waitForExistence(timeout: 8)); sleep(1); shot("export options")
         app.buttons["export start"].tap()
         let done = app.descendants(matching: .any)["export done"].firstMatch
-        XCTAssertTrue(done.waitForExistence(timeout: 120)); shot("export done")
+        XCTAssertTrue(done.waitForExistence(timeout: 120)); sleep(2); shot("export done")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label CONTAINS '1920 × 1080'")).firstMatch.exists, "the finished size is shown")
+        app.buttons["Close export"].tap()
+        let stay = app.alerts.buttons["Keep open"]
+        XCTAssertTrue(stay.waitForExistence(timeout: 5), "an unsaved video is not thrown away in one tap"); stay.tap(); sleep(1)
+        XCTAssertTrue(done.exists)
+        app.buttons["Close export"].tap(); XCTAssertTrue(app.alerts.buttons["Close"].waitForExistence(timeout: 5)); app.alerts.buttons["Close"].tap()
+        sleep(2); XCTAssertFalse(done.exists)
     }
 
     func testWelcomeSignInSavesAndSignOut() {
