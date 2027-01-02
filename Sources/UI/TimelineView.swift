@@ -6,6 +6,7 @@ struct EditorTimeline: View {
     var style: Workspace.Timeline
     var fit = 0   // goes up when the transport bar asks to see everything
     var room: CGFloat = 0   // below the last row, for a button that floats there
+    var reveal: () -> Void = {}  // shows the panel a clip's own menu asks for
     var leave: () -> Void = {}   // a tap where nothing is
     @State private var zoom = 70.0
     @State private var zoomStart: Double?
@@ -126,7 +127,7 @@ struct EditorTimeline: View {
         Menu {
             Button(l.hidden ? "Show" : "Hide", systemImage: l.hidden ? "eye" : "eye.slash") { model.edit { $0[l.id]?.hidden.toggle() } }
             Button(l.locked ? "Unlock" : "Lock", systemImage: l.locked ? "lock.open" : "lock") { model.edit { $0[l.id]?.locked.toggle() } }
-            if Panel.link.fits(l) { Button("Parent and group", systemImage: "link") { model.selection = l.id; model.panel = .link } }
+            if Panel.link.fits(l) { Button("Parent and group", systemImage: "link") { model.selection = l.id; model.panel = .link; reveal() } }
         } label: {
             let state: String? = l.locked ? "lock.fill" : l.hidden ? "eye.slash" : l.parent != nil ? "link" : l.group != nil ? "arrow.turn.down.right" : nil
             HStack(spacing: Gap.hair) {

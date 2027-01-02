@@ -126,7 +126,7 @@ struct EditorView: View {
     }
 
     private var timeline: some View {
-        EditorTimeline(model: model, style: work.timeline, fit: fit, room: closed ? 80 : 0) { model.selection = nil; open = false }
+        EditorTimeline(model: model, style: work.timeline, fit: fit, room: closed ? 80 : 0, reveal: { open = true }) { model.selection = nil; open = false }
             .overlay(alignment: .bottomTrailing) { if closed { plus } }
     }
 
