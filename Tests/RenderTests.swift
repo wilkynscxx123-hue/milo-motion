@@ -91,7 +91,7 @@ final class RenderTests: XCTestCase {
             if spec.inputs > 1 { l.connect(Wire.source, to: e.id, port: 1) }
             p.layers = [l]
             let small = pixels(draw(p, 0.4, 360), 160, 90), large = pixels(draw(p, 0.4, 1080), 160, 90)
-            if spec.id != "Contour Lines" { XCTAssertGreaterThan(small.reduce(0, +), 14400 + 30, "\(spec.id) drew nothing") }   // one flat color has no lines
+            if !["Contour Lines", "Copy Background"].contains(spec.id) { XCTAssertGreaterThan(small.reduce(0, +), 14400 + 30, "\(spec.id) drew nothing") }   // one flat color has no lines, and below the star there is nothing to copy
             XCTAssertLessThan(gap(small, large), 0.03, "\(spec.id) changes with resolution")
         }
     }

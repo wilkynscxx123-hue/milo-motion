@@ -185,9 +185,11 @@ final class FlowTests: XCTestCase {
         let b = app.buttons["tool-\(t)"], bar = app.descendants(matching: .any)["tool bar"].firstMatch
         if !b.exists, app.buttons["Close panel"].exists { app.buttons["Close panel"].tap(); sleep(1) }   // a panel takes the bar's place
         guard b.waitForExistence(timeout: 2) else { XCTFail(t); return }
-        if bar.exists, bar.frame.height < 100 {
-            for _ in 0..<6 where b.frame.maxX > bar.frame.maxX { bar.swipeLeft(velocity: .slow) }
-            for _ in 0..<6 where b.frame.minX < bar.frame.minX { bar.swipeRight(velocity: .slow) }
+        if bar.exists, bar.frame.height < 100 {   // by hand and not with a swipe, which runs on and passes the button
+            for _ in 0..<8 where b.frame.maxX > bar.frame.maxX || b.frame.minX < bar.frame.minX {
+                let by = min(max(bar.frame.midX - b.frame.midX, -bar.frame.width * 0.6), bar.frame.width * 0.6), from = bar.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.5)).withOffset(CGVector(dx: -by / 2, dy: 0))
+                from.press(forDuration: 0.05, thenDragTo: from.withOffset(CGVector(dx: by, dy: 0)), withVelocity: .slow, thenHoldForDuration: 0.2)
+            }
         } else if bar.exists { for _ in 0..<4 where b.frame.maxY > bar.frame.maxY { bar.swipeUp(velocity: .slow) } }
         XCTAssertTrue(b.isHittable, t); b.tap(); sleep(1)
     }
@@ -208,7 +210,7 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(field.waitForExistence(timeout: 3)); field.tap(); sleep(1); field.typeText("X"); sleep(1); shot("typing")
         XCTAssertTrue(field.isHittable, "the keyboard must not cover what is typed")
         XCTAssertTrue((field.value as? String ?? "").hasSuffix("X"), "typing goes on after the words")
-        app.buttons["Undo"].tap()
+        app.buttons["Close panel"].tap(); sleep(1); app.buttons["Undo"].tap()
         turn(.landscapeLeft); shot("sideways quick cut")
         XCTAssertTrue(pictureShows(), "turning right after an undo must not lose the picture")
         XCTAssertFalse(app.buttons["Close panel"].exists, "no button that does nothing")

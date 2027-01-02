@@ -11,9 +11,7 @@ struct LayoutSheet: View {
         NavigationStack {
             List { Group {
                 Section {
-                    ForEach(Workspace.Mode.allCases, id: \.self) { m in
-                        choice(Workspace.preset(m).name, Workspace.hint(m), work.mode == m && work.name == Workspace.preset(m).name, m) { model.setLayout(.preset(m)) }
-                    }
+                    LayoutChoice(chosen: work.name == Workspace.preset(work.mode).name ? work.mode : nil) { model.setLayout(.preset($0)) }
                 } footer: { Text("Switching only rearranges the screen. Layers, keys, effects and wires stay as they are.") }
                 if !Presets.shared.workspaces.isEmpty {
                     Section("Saved") {
@@ -45,15 +43,37 @@ struct LayoutSheet: View {
         }
     }
 
-    private func choice(_ title: String, _ hint: String, _ on: Bool, _ mode: Workspace.Mode? = nil, _ tap: @escaping () -> Void) -> some View {
+    private func choice(_ title: String, _ hint: String, _ on: Bool, _ tap: @escaping () -> Void) -> some View {
         Button(action: tap) {
-            HStack(spacing: 14) { if let mode { LayoutPicture(mode: mode) }; VStack(alignment: .leading, spacing: Gap.hair) { Text(title).foregroundStyle(Color.paper); Text(hint).font(.micro).foregroundStyle(Color.muted) }; Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(Color.accent) } }.contentShape(Rectangle())
+            HStack(spacing: 14) { VStack(alignment: .leading, spacing: Gap.hair) { Text(title).foregroundStyle(Color.paper); Text(hint).font(.micro).foregroundStyle(Color.muted) }; Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(Color.accent) } }.contentShape(Rectangle())
         }.accessibilityIdentifier("layout-\(title)")
     }
 
     /// Changing one panel turns the current preset into a hybrid.
     private func bind<T>(_ key: WritableKeyPath<Workspace, T>) -> Binding<T> {
         Binding(get: { work[keyPath: key] }, set: { v in var w = work; w[keyPath: key] = v; w.mode = .hybrid; w.name = "Custom mix"; model.setLayout(w) })
+    }
+}
+
+/// All five next to each other, so none waits below the edge of a small sheet.
+struct LayoutChoice: View {
+    var chosen: Workspace.Mode?
+    var pick: (Workspace.Mode) -> Void
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(alignment: .top, spacing: 6) {
+                ForEach(Workspace.Mode.allCases, id: \.self) { m in
+                    let on = m == chosen, name = Workspace.preset(m).name
+                    Button { pick(m) } label: {
+                        VStack(spacing: 6) {
+                            LayoutPicture(mode: m).overlay { if on { RoundedRectangle(cornerRadius: 7).strokeBorder(Color.accent, lineWidth: 2.5) } }
+                            Text(name).font(.tiny).foregroundStyle(on ? Color.accent : .paper).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8)
+                        }.frame(maxWidth: .infinity).contentShape(Rectangle())
+                    }.buttonStyle(Press()).accessibilityLabel(name).accessibilityHint(Workspace.hint(m)).accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("layout-\(name)")
+                }
+            }
+            Text(chosen.map(Workspace.hint) ?? "Your own mix of panels.").font(.micro).foregroundStyle(Color.muted)
+        }.padding(.vertical, 6)
     }
 }
 

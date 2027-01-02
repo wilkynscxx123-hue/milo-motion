@@ -14,7 +14,7 @@ struct CutTop: View {
             Spacer(minLength: 8)
             IconButton(symbol: "rectangle.3.group", label: "Workspace", width: 42) { sheet(.layout) }
             Button { sheet(.project) } label: {
-                HStack(spacing: 5) { Text("\(min(model.project.width, model.project.height))P").font(.section); Image(systemName: "arrowtriangle.down.fill").font(.system(size: 7)) }
+                HStack(spacing: 5) { Text(verbatim: "\(min(model.project.width, model.project.height))P").font(.section); Image(systemName: "arrowtriangle.down.fill").font(.system(size: 7)) }
                     .foregroundStyle(Color.paper).padding(.horizontal, 10).frame(height: 30).background(Color.raised, in: RoundedRectangle(cornerRadius: 7)).frame(minHeight: 44).contentShape(Rectangle())
             }.buttonStyle(Press()).accessibilityLabel("Project settings").accessibilityIdentifier("Project settings")
             Button { model.pause(); sheet(.export) } label: {

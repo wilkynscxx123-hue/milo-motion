@@ -57,11 +57,7 @@ struct NewProjectSheet: View {
                 TextField("Name", text: $project.name).accessibilityIdentifier("project name")
                 CanvasFields(width: $project.width, height: $project.height, fps: $project.fps)
                 Section("Workspace") {
-                    ForEach(Workspace.Mode.allCases, id: \.self) { m in
-                        Button { project.layout = .preset(m) } label: {
-                            HStack(spacing: 14) { LayoutPicture(mode: m); VStack(alignment: .leading, spacing: Gap.hair) { Text(Workspace.preset(m).name).foregroundStyle(Color.paper); Text(Workspace.hint(m)).font(.micro).foregroundStyle(Color.muted) }; Spacer(); if project.layout.mode == m { Image(systemName: "checkmark").foregroundStyle(Color.accent) } }.contentShape(Rectangle())
-                        }
-                    }
+                    LayoutChoice(chosen: project.layout.mode) { project.layout = .preset($0) }
                 }
             }.listRowBackground(Color.raised) }.sheetStyle()
             .navigationTitle("New project").navigationBarTitleDisplayMode(.inline).tint(.accent)

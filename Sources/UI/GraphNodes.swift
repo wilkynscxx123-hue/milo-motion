@@ -83,10 +83,10 @@ struct CurveBox: View {
     private func curve(_ e: Ease, _ i: Int) -> some View {
         GeometryReader { geo in
             // Room above and below for overshoot.
-            let w = geo.size.width, h = geo.size.height
-            let at = { (x: Double, y: Double) in CGPoint(x: x * w, y: h * (0.8 - y * 0.6)) }
+            let w = geo.size.width, h = geo.size.height, low = clear ? 0.74 : 0.8, rise = clear ? 0.49 : 0.6   // over the picture a whole handle has to fit above
+            let at = { (x: Double, y: Double) in CGPoint(x: x * w, y: h * (low - y * rise)) }
             let held = { (x: Double, y: Double) in at(x, min(max(y, -0.33), 1.33)) }   // a handle pulled further stays within reach
-            let point = { (p: CGPoint) in (x: min(max(p.x / w, 0), 1), y: min(max((0.8 - p.y / h) / 0.6, -0.33), 1.33)) }
+            let point = { (p: CGPoint) in (x: min(max(p.x / w, 0), 1), y: min(max((low - p.y / h) / rise, -0.33), 1.33)) }
             ZStack {
                 if clear {
                     Path { p in for q in [0.25, 0.5, 0.75] { p.move(to: at(q, 0)); p.addLine(to: at(q, 1)); p.move(to: at(0, q)); p.addLine(to: at(1, q)) } }.stroke(Color.white.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))

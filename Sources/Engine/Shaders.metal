@@ -619,8 +619,9 @@ float4 miloSky(float cell, float size, float speed, float t, float4 tint, float 
 float4 miloBeams(float2 c, float n, float width, float inner, float outer, float turn, float random, float tick, float4 tint, destination dest) {
     float2 d = dest.coord() - c; float a = fract(atan2(d.y, d.x) / 6.28318 + 1.0 + turn) * n, r = length(d), g = floor(a), f = abs(fract(a) - 0.5) * 2.0;
     float h = h1(float2(g, tick)), from = inner * mix(1.0, 0.6 + 0.9 * h, random), w = width * mix(1.0, h * 1.4, random), soft = max(0.03, n / (3.14159 * max(r, 1.0))), x;
-    if (random > 0.5) x = (1.0 - smoothstep(w * saturate((r - from) / max(outer * 0.6, 1.0)) - soft, w * saturate((r - from) / max(outer * 0.6, 1.0)) + soft, f)) * step(from, r);
-    else x = (1.0 - smoothstep(w - soft, w + soft, f)) * smoothstep(inner * 0.9, inner + 1.0, r) * (1.0 - smoothstep(outer * 0.4, outer, r));
+    if (random > 0.5) w *= saturate((r - from) / max(outer * 0.6, 1.0));
+    x = saturate((min(f + soft, w) - max(f - soft, -w)) / (2.0 * soft));   // how much of this spot the ray covers, so thin tips are as light in a small picture as in a large one
+    if (random <= 0.5) x *= smoothstep(inner * 0.9, inner + 1.0, r) * (1.0 - smoothstep(outer * 0.4, outer, r));
     return float4(tint.rgb, 1.0) * x * tint.a;
 }
 float4 miloFlare(float2 c, float size, float k, float4 tint, float t, destination dest) {
