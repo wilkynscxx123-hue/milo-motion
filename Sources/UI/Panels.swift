@@ -295,10 +295,10 @@ struct PanelView: View {
                         if EditorModel.clipboard.source != l.id { button("Paste effects", "doc.on.clipboard") { model.pasteEffects() } }
                         button("Paste to every clip", "square.stack.3d.down.right") { model.pasteEffectsEverywhere() }
                     }
+                }
                 let ordered = l.chain?.compactMap { id in l.effects.first { $0.id == id } } ?? l.effects
                 ForEach(ordered) { e in EffectControls(model: model, effect: e).padding(Gap.one).surface(radius: Round.card) }
                 if l.effects.isEmpty { Text("No effects yet.").font(.note).foregroundStyle(Color.muted) }
-                }
             }
         }
     }
