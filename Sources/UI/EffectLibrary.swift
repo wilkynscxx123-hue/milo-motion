@@ -76,7 +76,7 @@ struct EffectLibrary: View {
 final class EffectSamples {
     static let shared = EffectSamples()
     private(set) var images: [String: UIImage] = [:]
-    @ObservationIgnored private var started = false
+    @ObservationIgnored private var started = false, filtered = false
 
     func prepare() {
         guard !started else { return }
@@ -106,9 +106,23 @@ final class EffectSamples {
         "Wipe": ["Softness": 12], "Drop Shadow": ["Distance": 70, "Softness": 24, "Opacity": 100], "Fill": ["Red": 30, "Green": 58, "Blue": 100, "Amount": 65], "Sharpen": ["Amount": 300, "Radius": 24], "Flicker": ["Speed": 5], "Mirror": ["Center X": 42],
     ]
 
-    nonisolated static func draw(_ spec: EffectSpec, _ photo: CIImage) -> CGImage? {
+    /// The colour filters under Looks, on the same photo.
+    func prepareFilters() {
+        guard !filtered else { return }
+        filtered = true
+        let filters = Presets.filters
+        Task.detached(priority: .userInitiated) {
+            guard let photo = Self.photo("EffectSample"), let spec = EffectSpec.named("Color Adjust") else { return }
+            for (name, values) in filters {
+                guard let cg = Self.draw(spec, photo, values) else { continue }
+                await MainActor.run { Self.shared.images["filter-" + name] = UIImage(cgImage: cg) }
+            }
+        }
+    }
+
+    nonisolated static func draw(_ spec: EffectSpec, _ photo: CIImage, _ exact: [String: Double]? = nil) -> CGImage? {
         let frame = photo.extent, u = min(frame.width, frame.height) / 1080
-        let values = Dictionary(uniqueKeysWithValues: spec.params.map { ($0.key, $0.normal) }).merging(strength[spec.id] ?? [:]) { $1 }
+        let values = Dictionary(uniqueKeysWithValues: spec.params.map { ($0.key, $0.normal) }).merging(exact ?? strength[spec.id] ?? [:]) { $1 }
         // Blurs and shakes read past the edge, so they get endless edge pixels instead of a dark rim.
         let input = spec.category == "Blur" || spec.id == "Shake" ? photo.clampedToExtent() : photo
         let ghost = photo.clampedToExtent().transformed(by: CGAffineTransform(translationX: 34, y: -8).scaledBy(x: 1.25, y: 1.25)).cropped(to: frame)

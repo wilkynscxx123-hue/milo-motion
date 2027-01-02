@@ -41,7 +41,15 @@ enum Files {
         var hash = SHA256()
         while let data = try handle.read(upToCount: 4 << 20), !data.isEmpty { hash.update(data: data) }
         let name = hash.finalize().prefix(16).map { String(format: "%02x", $0) }.joined() + "." + url.pathExtension.lowercased()
-        if !FileManager.default.fileExists(atPath: media(name).path) { try FileManager.default.copyItem(at: url, to: media(name)) }
+        let to = media(name), size = { (f: URL) in (try? FileManager.default.attributesOfItem(atPath: f.path))?[.size] as? Int }
+        // The name stands for the content, so a file of another length is a copy that was cut short.
+        if let there = size(to), there == size(url) { return name }
+        // Copied under another name first: if the app stops halfway, the half file is never taken for the clip.
+        let part = media(UUID().uuidString + ".part")
+        defer { try? FileManager.default.removeItem(at: part) }
+        try FileManager.default.copyItem(at: url, to: part)
+        try? FileManager.default.removeItem(at: to)
+        try FileManager.default.moveItem(at: part, to: to)
         return name
     }
 }

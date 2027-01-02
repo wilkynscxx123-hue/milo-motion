@@ -66,6 +66,16 @@ final class ModelTests: XCTestCase {
         p.ungroup(n); XCTAssertEqual(p.layers.count, 2); XCTAssertTrue(p.layers.allSatisfy { $0.group == nil })
     }
 
+    func testACopyThatWasCutShortIsReplaced() throws {
+        let clip = URL.temporaryDirectory.appending(path: "whole.mov"); try Data((0..<5000).map { UInt8($0 % 251) }).write(to: clip)
+        let name = try Files.importMedia(clip); defer { try? FileManager.default.removeItem(at: Files.media(name)) }
+        try Data([1, 2, 3]).write(to: Files.media(name))
+        XCTAssertEqual(try Files.importMedia(clip), name)
+        XCTAssertEqual(try Data(contentsOf: Files.media(name)), try Data(contentsOf: clip))
+        let folder = Files.media(name).deletingLastPathComponent()
+        XCTAssertFalse(try FileManager.default.contentsOfDirectory(atPath: folder.path).contains { $0.hasSuffix(".part") })
+    }
+
     func testEffectsGoToEveryOtherUnlockedClip() {
         var p = Project(), from = video(), own = video(1), kept = video(2)
         from.addEffect(EffectSpec.named("Lens")!.make()); own.addEffect(EffectSpec.named("Shake")!.make()); kept.locked = true

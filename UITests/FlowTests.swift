@@ -138,6 +138,8 @@ final class FlowTests: XCTestCase {
         reach("Copy effects"); clips.firstMatch.tap(); sleep(1)   // the panel stays open for the next layer
         XCTAssertTrue(app.buttons["Paste to every clip"].exists); reach("Paste effects"); shot("effects pasted")
         XCTAssertTrue(app.buttons["Undo"].isEnabled)
+        tool("Looks"); reach("filter-Mono"); XCTAssertTrue(app.buttons["filter-Mono"].isSelected); shot("filter chosen")
+        app.buttons["filter-Mono"].tap(); sleep(1); XCTAssertFalse(app.buttons["filter-Mono"].isSelected, "a second tap takes it off")
     }
     /// Scrolls the panel until the button can be tapped.
     private func reach(_ name: String) {

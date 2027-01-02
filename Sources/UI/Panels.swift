@@ -322,7 +322,20 @@ struct PanelView: View {
             heading("Transitions")
             Flow { ForEach(Presets.builtIn.filter { match($0.name) }) { k in Button(k.name) { model.editLayer { $0.apply(k) } }.buttonStyle(Chip()) } }
             heading("Filters")
-            Flow { ForEach(Presets.filters.filter { match($0.0) }, id: \.0) { f in Button(f.0) { filter(f.1) }.buttonStyle(Chip()) } }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 96), spacing: Gap.one)], spacing: Gap.one) {
+                ForEach(Presets.filters.filter { match($0.0) }, id: \.0) { f in
+                    let on = plainFilter?.params == Self.filter(f.1).params
+                    Button { filter(f.1) } label: {
+                        VStack(spacing: Gap.half) {
+                            Color.raised.aspectRatio(16 / 10, contentMode: .fit)
+                                .overlay { if let image = EffectSamples.shared.images["filter-" + f.0] { Image(uiImage: image).resizable().scaledToFill().allowsHitTesting(false) } }
+                                .clipShape(RoundedRectangle(cornerRadius: Round.control))
+                                .overlay { RoundedRectangle(cornerRadius: Round.control).strokeBorder(on ? Color.accent : .line, lineWidth: on ? 2 : 1) }
+                            Text(f.0).font(.tiny).foregroundStyle(on ? Color.accent : .paper).lineLimit(1)
+                        }.contentShape(Rectangle())
+                    }.buttonStyle(Press()).accessibilityLabel(f.0).accessibilityAddTraits(on ? .isSelected : []).accessibilityIdentifier("filter-\(f.0)")
+                }
+            }.task { EffectSamples.shared.prepareFilters() }
             if !Presets.shared.looks.isEmpty {
                 heading("Saved")
                 Flow { ForEach(Presets.shared.looks.filter { match($0.name) }) { k in
@@ -332,13 +345,19 @@ struct PanelView: View {
             }
         }
     }
+    private static func filter(_ values: [String: Double]) -> Effect {
+        var e = EffectSpec.named("Color Adjust")!.make()
+        values.forEach { e.params[$0] = Animated($1) }
+        return e
+    }
+    /// The colour effect without keyframes, which is what a filter leaves behind.
+    private var plainFilter: Effect? { model.layer?.effects.first { $0.type == "Color Adjust" && $0.params.values.allSatisfy(\.keys.isEmpty) } }
+    /// One tap swaps the filter instead of stacking another on top, and a second tap takes it off.
     private func filter(_ values: [String: Double]) {
+        let old = plainFilter, new = Self.filter(values)
         model.editLayer { l in
-            // One tap swaps the filter instead of stacking another on top.
-            if let old = l.effects.first(where: { $0.type == "Color Adjust" && $0.params.values.allSatisfy(\.keys.isEmpty) }) { l.removeEffect(old.id) }
-            var e = EffectSpec.named("Color Adjust")!.make()
-            values.forEach { e.params[$0] = Animated($1) }
-            l.addEffect(e)
+            if let old { l.removeEffect(old.id) }
+            if old?.params != new.params { l.addEffect(new) }
         }
     }
 
