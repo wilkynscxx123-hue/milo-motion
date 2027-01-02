@@ -22,14 +22,20 @@ struct EditorView: View {
     private var work: Workspace { model.project.layout }
     private var docks: [Dock] { (work.inspector ? [.inspector] : []) + (work.graph ? [.graph] : []) + (work.nodes ? [.nodes] : []) }
 
-    /// Layer Stack keeps its menu out of the way until the plus is tapped.
-    private var tucked: Bool { work.mode == .layers && docks == [.inspector] }
-    private var closed: Bool { tucked && !open }
+    /// Layer Stack has its own bars, rows and tools, in Stack.swift. `open` there means that the plus was tapped.
+    private var stack: Bool { work.mode == .layers && docks == [.inspector] }
+    private var adding: Bool { stack && open && model.layer == nil }
+    private func leave() {
+        #if DEBUG
+        NSLog("DEMO close tapped")
+        #endif
+        model.close(); close()
+    }
 
     var body: some View {
         GeometryReader { geo in
             // With nothing selected the panel only offers a row of things to add, so the timeline gets the rest.
-            let panel = docks == [.inspector] && model.layer == nil ? max(geo.size.height * 0.18, 136) : geo.size.height * (tucked ? 0.29 : 0.26)
+            let panel = docks == [.inspector] && model.layer == nil ? max(geo.size.height * 0.18, 136) : geo.size.height * 0.26
             // Wide pictures leave bars in portrait. A strip of the timeline takes that room, so keyframes stay in reach while a tool is open.
             let strip: CGFloat = 78, bars: CGFloat = work.quickBar ? 216 : 166, tall: CGFloat = geo.size.width * model.project.canvas.height / model.project.canvas.width
             let spare: CGFloat = geo.size.height * 0.66 - bars - tall
@@ -37,15 +43,15 @@ struct EditorView: View {
             let using = open && !work.inspector, peek = !docks.isEmpty || spare >= strip ? strip : 0
             let same = whole.width == geo.size.width, wide = geo.size.width > (same ? whole.height : geo.size.height), typing = same && whole.height - geo.size.height > 120
             VStack(spacing: 0) {
-                top.arrive(1)
+                Group { if stack { StackTop(model: model, sheet: { sheet = $0 }) { leave() } } else { top } }.arrive(1)
                 // The picture stays the same view when the device turns: a fresh one could miss the frame it should show.
                 (wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))) {
                     VStack(spacing: 0) {
-                        picture
-                        transport.arrive(2)
+                        picture.overlay { if stack { StackOverlay(model: model) } }
+                        Group { if stack { if wide || !typing { StackControls(model: model) { fit += 1 } } } else { transport } }.arrive(2)
                         if wide { timeline.arrive(3) }
                     }
-                    if wide, closed { } else if wide {
+                    if stack { stackBelow(geo.size, wide: wide, typing: typing) } else if wide {
                         VStack(spacing: 0) {
                             if work.quickBar { quickBar.arrive(3) }
                             side.arrive(3)
@@ -55,9 +61,9 @@ struct EditorView: View {
                         VStack(spacing: 0) {
                             if work.quickBar, !typing { quickBar.arrive(3) }
                             // Together always as tall, so the picture never jumps.
-                            if !typing, !using || peek > 0 { timeline.frame(height: using ? peek : docks.isEmpty || closed ? lower : lower - panel).arrive(3) }
+                            if !typing, !using || peek > 0 { timeline.frame(height: using ? peek : docks.isEmpty ? lower : lower - panel).arrive(3) }
                             if using { self.panel().frame(height: typing ? 150 : lower - peek) }
-                            else if !docks.isEmpty, !closed { dockView.frame(height: typing ? 170 : panel).arrive(4) }
+                            else if !docks.isEmpty { dockView.frame(height: typing ? 170 : panel).arrive(4) }
                             if !work.inspector, !typing { tools().arrive(4) }
                         }
                     }
@@ -78,7 +84,8 @@ struct EditorView: View {
             }.presentationDetents([.medium, .large]).preferredColorScheme(.dark)
         }
         .fullScreenCover(isPresented: $model.cutting) { CutoutScreen(model: model) }
-        .onChange(of: work.mode) { open = false }
+        .onChange(of: work.mode) { open = false; if stack { model.selection = nil } }   // Layer Stack begins with all its rows
+        .onChange(of: model.selection) { if stack { open = false } }
         .onAppear { drive.editing = model.project.id }
         .onDisappear { drive.editing = nil }
         .onChange(of: phase) { _, p in if p != .active { model.pause(); model.saveNow() } }
@@ -88,12 +95,7 @@ struct EditorView: View {
 
     private var top: some View {
         HStack(spacing: 0) {
-            Button {
-                #if DEBUG
-                NSLog("DEMO close tapped")
-                #endif
-                model.close(); close()
-            } label: {
+            Button { leave() } label: {
                 HStack(spacing: Gap.half) { Image(systemName: "chevron.left").font(.icon(16)); Text(model.project.name).font(.strong).lineLimit(1) }.frame(minHeight: 44).contentShape(Rectangle())
             }.buttonStyle(Press()).accessibilityLabel("Close project").accessibilityIdentifier("Close project")
             Spacer(minLength: 8)
@@ -126,15 +128,31 @@ struct EditorView: View {
     }
 
     private var timeline: some View {
-        EditorTimeline(model: model, style: work.timeline, fit: fit, room: closed ? 80 : 0, reveal: { open = true }) { model.selection = nil; open = false }
-            .overlay(alignment: .bottomTrailing) { if closed { plus } }
+        EditorTimeline(model: model, style: work.timeline, slim: stack, fit: fit, room: stack && model.layer == nil ? 72 : 0, reveal: { open = !stack }) { model.selection = nil; open = false }
+            .overlay(alignment: .bottomTrailing) { if stack, !open, model.layer == nil { plus } }
     }
 
     private var plus: some View {
-        Button { open = true } label: {
-            Image(systemName: "plus").font(.system(size: 24, weight: .semibold)).foregroundStyle(Color.plus).frame(width: 56, height: 56)
-                .background(Color.black, in: Circle()).overlay { Circle().strokeBorder(Color.plus, lineWidth: 2) }.contentShape(Circle())
-        }.buttonStyle(Press()).padding(Gap.two).accessibilityLabel(model.layer == nil ? "Add" : "Open tools").accessibilityIdentifier("open menu")
+        Button { Motion.run(Motion.slide) { open = true } } label: {
+            Image(systemName: "plus").font(.system(size: 24, weight: .medium)).foregroundStyle(Color.plus).frame(width: 52, height: 52)
+                .background(Color.black, in: Circle()).overlay { Circle().strokeBorder(Color.plus, lineWidth: 2) }.shadow(color: .black.opacity(0.4), radius: 6, y: 3).contentShape(Circle())
+        }.buttonStyle(Press()).padding(10).accessibilityLabel("Add").accessibilityIdentifier("open menu")
+    }
+
+    /// Everything below the controls. Its height never changes, so neither does the picture.
+    @ViewBuilder private func stackBelow(_ size: CGSize, wide: Bool, typing: Bool) -> some View {
+        let all = max(size.height * 0.367, 272), tools = min(max(200, all * 0.6), 280)
+        if wide {
+            if model.layer != nil { StackTools(model: model).frame(width: min(max(size.width * 0.4, 320), 420)) }
+            else if adding { StackAdd(model: model) { open = false }.frame(width: min(max(size.width * 0.44, 340), 420)) }
+        } else {
+            // The tools stay the same view while the keyboard is up, or the box being typed in would lose it again.
+            VStack(spacing: 0) {
+                if !typing { timeline.arrive(3) }
+                if model.layer != nil { StackTools(model: model).frame(height: typing ? 170 : tools) }
+            }.frame(height: !typing ? all : model.layer == nil ? 0 : 170).clipped()
+                .overlay(alignment: .bottom) { if adding, !typing { StackAdd(model: model) { Motion.run(Motion.slide) { open = false } }.frame(height: all - 36).transition(.move(edge: .bottom)) } }
+        }
     }
 
     /// `fixed` when nothing else could take its place, so there is nothing to close.
@@ -145,7 +163,7 @@ struct EditorView: View {
         }
     }
 
-    @ViewBuilder private var side: some View { if !tucked, open || docks.isEmpty { panel(fixed: docks.isEmpty) } else { dockView } }
+    @ViewBuilder private var side: some View { if open || docks.isEmpty { panel(fixed: docks.isEmpty) } else { dockView } }
 
     private var dockView: some View {
         let shown = docks.contains(dock) ? dock : docks[0]
@@ -157,10 +175,10 @@ struct EditorView: View {
             case .inspector:
                 VStack(spacing: 0) {
                     let deep = model.layer != nil && model.panel != .tools   // one step in from the tools
-                    if deep || tucked {
-                        HStack { if deep { IconButton(symbol: "square.grid.2x2", label: "All tools") { model.panel = .tools } }; if model.panel == .add { SourceTabs(model: model) } else { Text(model.panel.rawValue).font(.section); Spacer() }; if deep, model.panel != .add { Button { model.panel = .add } label: { Label("Add", systemImage: "plus") }.buttonStyle(Chip(height: 30)).accessibilityLabel("Add layer").accessibilityIdentifier("Add layer") }; if tucked { IconButton(symbol: "chevron.down", label: "Close menu") { open = false } } }.frame(minHeight: 44).padding(.leading, deep ? Gap.one : Gap.two).padding(.trailing, Gap.one).background(Color.panel)
+                    if deep {
+                        HStack { IconButton(symbol: "square.grid.2x2", label: "All tools") { model.panel = .tools }; if model.panel == .add { SourceTabs(model: model) } else { Text(model.panel.rawValue).font(.section); Spacer() }; if model.panel != .add { Button { model.panel = .add } label: { Label("Add", systemImage: "plus") }.buttonStyle(Chip(height: 30)).accessibilityLabel("Add layer").accessibilityIdentifier("Add layer") } }.frame(minHeight: 44).padding(.leading, Gap.one).padding(.trailing, Gap.one).background(Color.panel)
                     }
-                    PanelView(model: model, tabs: model.layer == nil && !tucked)
+                    PanelView(model: model, tabs: model.layer == nil)
                 }
             case .graph: GraphPanel(model: model)
             case .nodes: NodePanel(model: model)
@@ -182,7 +200,7 @@ struct EditorView: View {
                         }
                     }
                     if model.canCut { action("AI cutout", "person.crop.rectangle") { model.openCutout() } }
-                    ForEach(Panel.allCases.filter { $0 != .tools && $0 != .add && $0.fits(model.layer) }) { p in
+                    ForEach(Panel.bar.filter { $0.fits(model.layer) }) { p in
                         Button { choose(p, fixed) } label: { Tile(title: p.rawValue, symbol: p.symbol, on: open && model.panel == p, named: named, slide: tool).frame(width: 60) }.buttonStyle(Press()).accessibilityLabel(p.rawValue).accessibilityIdentifier("tool-\(p.rawValue)")
                     }
                     if model.layer != nil {
@@ -232,7 +250,7 @@ struct Preview: View {
     @State private var ready = false
     @State private var zoom = 1.0
     @State private var pan = CGSize.zero
-    private enum Hold { case move(x: Double, y: Double), size(scale: Double, turn: Double, pivot: CGPoint) }
+    private enum Hold { case move(x: Double, y: Double), size(scale: Double, turn: Double, pivot: CGPoint), stretch(Prop, from: Double, pivot: CGPoint) }
     @State private var hold: Hold?
     @State private var centred = [false, false]   // shows the centre lines while a layer rests on them
     @State private var zoomFrom: Double?
@@ -272,6 +290,9 @@ struct Preview: View {
                     case .size(let scale, let turn, let pivot):
                         let new = Self.resized(scale, turn, around: pivot, from: v.startLocation, to: v.location), t = model.local, tol = model.tolerance
                         model.editLayer("resize") { l in l[.scale].set(new.scale, at: t, tolerance: tol); if new.turn != turn || l[.rotation].at(t) != turn { l[.rotation].set(new.turn, at: t, tolerance: tol) } }
+                    case .stretch(let side, let from, let pivot):
+                        let new = Self.stretched(from, around: pivot, from: v.startLocation, to: v.location), t = model.local, tol = model.tolerance
+                        model.editLayer("resize") { $0[side].set(new, at: t, tolerance: tol) }
                     }
                 } else {
                     if panFrom == nil { panFrom = pan }
@@ -293,6 +314,7 @@ struct Preview: View {
                         case .size(let scale, let turn, _):
                             pinchFrom = scale
                             if model.value(.prop(.rotation)) != turn { model.editLayer("resize") { $0[.rotation].set(turn, at: t, tolerance: tol) } }
+                        case .stretch(let side, let from, _): model.editLayer("resize") { $0[side].set(from, at: t, tolerance: tol) }
                         case nil: break
                         }
                         hold = nil
@@ -320,7 +342,7 @@ struct Preview: View {
 
     /// The selected layer, while it is on screen. Before its start and after its end there is nothing to take hold of.
     private var held: Layer? {
-        guard let l = model.layer, l.kind != .audio, l.kind != .adjustment, model.local > -model.tolerance, model.local < l.duration else { return nil }
+        guard !model.viewing, let l = model.layer, l.kind != .audio, l.kind != .adjustment, model.local > -model.tolerance, model.local < l.duration else { return nil }
         return l
     }
 
@@ -340,19 +362,32 @@ struct Preview: View {
         return d.applying(m.inverted())
     }
 
-    /// A corner resizes and turns, anywhere else moves. On small layers the corners give way, so there is always room to move.
+    /// A corner resizes and turns, the middle of a side stretches, anywhere else moves. On small layers the corners give way, so there is always room to move.
     private func grab(_ l: Layer, _ at: CGPoint, _ area: CGSize, _ s: Double) -> Hold {
         let m = Renderer.matrix(l, model.time, model.project), t = model.local
         func screen(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * s * zoom + area.width / 2 + pan.width, y: p.y * s * zoom + area.height / 2 + pan.height) }
         let pivot = screen(CGPoint(x: l[.anchorX].at(t), y: l[.anchorY].at(t)).applying(m))
-        for c in corners(l, m).map(screen) where hypot(c.x - at.x, c.y - at.y) < min(28, hypot(c.x - pivot.x, c.y - pivot.y) / 2) {
+        let corners = corners(l, m).map(screen)
+        for c in corners where hypot(c.x - at.x, c.y - at.y) < min(28, hypot(c.x - pivot.x, c.y - pivot.y) / 2) {
             return .size(scale: model.value(.prop(.scale)), turn: model.value(.prop(.rotation)), pivot: pivot)
+        }
+        for (i, c) in Self.middles(corners).enumerated() where hypot(c.x - at.x, c.y - at.y) < min(22, hypot(c.x - pivot.x, c.y - pivot.y) / 3) {
+            let side: Prop = i % 2 == 0 ? .height : .width
+            return .stretch(side, from: model.value(.prop(side)), pivot: pivot)
         }
         return .move(x: model.value(.prop(.x)), y: model.value(.prop(.y)))
     }
     private func corners(_ l: Layer, _ m: CGAffineTransform) -> [CGPoint] {
         let b = box(l)
         return [(-0.5, -0.5), (0.5, -0.5), (0.5, 0.5), (-0.5, 0.5)].map { CGPoint(x: $0.0 * b.width, y: $0.1 * b.height).applying(m) }
+    }
+    /// Between each corner and the next: top, right, bottom, left.
+    private static func middles(_ c: [CGPoint]) -> [CGPoint] { c.indices.map { i in let n = c[(i + 1) % c.count]; return CGPoint(x: (c[i].x + n.x) / 2, y: (c[i].y + n.y) / 2) } }
+    /// Counts only how far the finger goes along the line from the pivot to where it started.
+    nonisolated static func stretched(_ value: Double, around p: CGPoint, from a: CGPoint, to b: CGPoint) -> Double {
+        let d = (a.x - p.x) * (a.x - p.x) + (a.y - p.y) * (a.y - p.y)
+        guard d > 1 else { return value }
+        return min(max(value * ((b.x - p.x) * (a.x - p.x) + (b.y - p.y) * (a.y - p.y)) / d, 1), 2000)
     }
     /// Pulling away from the pivot grows, going around it turns. Small turns are ignored and right angles catch, so resizing stays straight.
     nonisolated static func resized(_ scale: Double, _ turn: Double, around p: CGPoint, from a: CGPoint, to b: CGPoint) -> (scale: Double, turn: Double) {
@@ -384,10 +419,13 @@ struct Preview: View {
 
     private func outline(_ l: Layer, _ s: Double, _ size: CGSize) -> some View {
         let corners = corners(l, Renderer.matrix(l, model.time, model.project)).map { CGPoint(x: $0.x * s + size.width / 2, y: $0.y * s + size.height / 2) }
-        let dot = 11 / zoom
+        let dot = 11 / zoom, frame = Path { $0.addLines(corners); $0.closeSubpath() }, dash: [CGFloat] = l.kind == .null ? [5, 4] : []
+        // White with a dark edge, so it shows on any picture.
+        let dots = Path { p in for c in corners + Self.middles(corners) { p.addEllipse(in: CGRect(x: c.x - dot / 2, y: c.y - dot / 2, width: dot, height: dot)) } }
         return ZStack {
-            Path { $0.addLines(corners); $0.closeSubpath() }.stroke(Color.accent, style: StrokeStyle(lineWidth: 1.5 / zoom, dash: l.kind == .null ? [5, 4] : []))
-            if !l.locked { Path { p in for c in corners { p.addRoundedRect(in: CGRect(x: c.x - dot / 2, y: c.y - dot / 2, width: dot, height: dot), cornerSize: CGSize(width: dot / 4, height: dot / 4)) } }.fill(Color.paper) }
+            frame.stroke(Color.black.opacity(0.6), style: StrokeStyle(lineWidth: 3.5 / zoom, dash: dash))
+            frame.stroke(Color.white, style: StrokeStyle(lineWidth: 1.8 / zoom, dash: dash))
+            if !l.locked { dots.fill(Color.white); dots.stroke(Color.black.opacity(0.75), lineWidth: 1.2 / zoom) }
         }.allowsHitTesting(false)
     }
 

@@ -162,6 +162,35 @@ final class ModelTests: XCTestCase {
         m.close()
     }
 
+    /// What the buttons of Layer Stack do.
+    @MainActor func testLayerStackButtons() throws {
+        var p = Project()
+        let layers = ["A", "B", "C"].map { n in var l = Layer(name: n, kind: .shape); l.start = 1; l.duration = 2; return l }
+        var inner = Layer(name: "In A", kind: .shape); inner.group = layers[0].id
+        var song = Layer(name: "Song", kind: .audio); song.duration = 4; song[.volume] = Animated(60)
+        p.layers = [layers[0], inner, layers[1], layers[2], song]
+        let m = EditorModel(p, library: Library(folder: try temp(), spare: try temp()))
+        func order() -> [String] { m.project.layers.map(\.name) }
+        XCTAssertEqual(m.restack(layers[0].id, by: 2), 2); XCTAssertEqual(order().filter { $0 != "In A" }, ["B", "C", "A", "Song"], "passes its neighbours, not what lies in its own group")
+        XCTAssertEqual(m.restack(layers[0].id, by: 5), 1, "says how far it got"); XCTAssertEqual(order().last, "A")
+        m.selection = layers[1].id
+        m.scrub(2); m.trim(start: true); XCTAssertEqual(m.layer?.start, 2); XCTAssertEqual(m.layer?.end, 3)
+        m.trim(start: false); XCTAssertEqual(m.layer?.end, 3, "nothing is cut at the very edge"); XCTAssertNotNil(m.message)
+        m.scrub(2.5); m.trim(start: false); XCTAssertEqual(try XCTUnwrap(m.layer).end, 2.5, accuracy: 1e-9)
+        m.goToEdge(start: true); XCTAssertEqual(m.time, 2); m.goToEdge(start: true); XCTAssertEqual(m.time, 0, "the second tap goes on to the start of the project")
+        m.goToEdge(start: false); XCTAssertEqual(m.time, 2.5 - m.project.frame, accuracy: 1e-9); m.goToEdge(start: false); XCTAssertEqual(m.time, 4 - m.project.frame, accuracy: 1e-9)
+        m.selection = song.id; XCTAssertFalse(m.muted); m.toggleMute(); XCTAssertTrue(m.muted); m.toggleMute(); XCTAssertEqual(m.layer?[.volume].value, 60, "as loud as before")
+        m.close()
+    }
+
+    func testEveryShapeFillsItsBox() {
+        let box = CGRect(x: 0, y: 0, width: 100, height: 100)
+        for s in ShapeKind.allCases {
+            let b = s.path(in: box).bounds
+            XCTAssertTrue(box.insetBy(dx: -1, dy: -1).contains(b), "\(s) reaches beyond \(b)"); XCTAssertGreaterThan(min(b.width, b.height), 60, "\(s)")
+        }
+    }
+
     /// A clip that is still being added when the project closes finishes later, in an editor nobody sees.
     @MainActor func testClosedEditorNeverUndoesNewerWork() throws {
         let lib = Library(folder: try temp(), spare: try temp())

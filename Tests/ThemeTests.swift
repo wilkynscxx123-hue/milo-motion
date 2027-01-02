@@ -50,6 +50,12 @@ final class ThemeTests: XCTestCase {
         for (v, s) in [(0, "0"), (-0.001, "0"), (100, "100"), (300, "300"), (0.25, "0.25"), (0.5, "0.5"), (12.5, "12.5"), (-7, "-7"), (10, "10"), (99.96, "100"), (1200.4, "1200")] as [(Double, String)] { XCTAssertEqual(short(v), s) }
     }
 
+    func testSideDragsStretchAlongTheirLine() {
+        let p = CGPoint(x: 100, y: 100), a = CGPoint(x: 140, y: 100)
+        func pull(_ x: Double, _ y: Double) -> Double { Preview.stretched(50, around: p, from: a, to: CGPoint(x: x, y: y)) }
+        XCTAssertEqual(pull(180, 100), 100, accuracy: 1e-9); XCTAssertEqual(pull(180, 160), 100, accuracy: 1e-9, "going sideways changes nothing"); XCTAssertEqual(pull(60, 100), 1, "never turns inside out")
+    }
+
     func testCornerDragsResizeAndTurn() {
         let p = CGPoint(x: 100, y: 100), a = CGPoint(x: 140, y: 100)
         func pull(_ x: Double, _ y: Double, turn: Double = 0) -> (scale: Double, turn: Double) { Preview.resized(50, turn, around: p, from: a, to: CGPoint(x: x, y: y)) }

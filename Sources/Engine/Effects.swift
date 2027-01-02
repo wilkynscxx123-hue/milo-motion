@@ -12,7 +12,12 @@ enum Kernels {
     static let key = library.flatMap { try? CIColorKernel(functionName: "miloKey", fromMetalLibraryData: $0) }
 }
 
-struct ParamSpec { var key: String; var min, max, normal: Double }
+struct ParamSpec {
+    var key: String
+    var min, max, normal: Double
+    var color: String?             // the color this is the red, green or blue part of
+    var choices: [String] = []     // names for 0, 1, 2… where only those make sense
+}
 
 struct EffectSpec: Identifiable {
     /// u is pixels per canvas unit. frame is the canvas in pixels, centred on the origin.
@@ -40,6 +45,12 @@ struct EffectSpec: Identifiable {
     private static func p(_ k: String, _ min: Double, _ max: Double, _ normal: Double) -> ParamSpec {
         ParamSpec(key: k, min: min, max: max, normal: normal)
     }
+
+    /// A color as three values in percent, so each can have keys like any other value.
+    private static func c(_ name: String, _ r: Double, _ g: Double, _ b: Double) -> [ParamSpec] {
+        zip(["R", "G", "B"], [r, g, b]).map { ParamSpec(key: "\(name) \($0)", min: 0, max: 100, normal: $1, color: name) }
+    }
+    private static func pick(_ k: String, _ choices: [String], _ normal: Double = 0) -> ParamSpec { ParamSpec(key: k, min: 0, max: Double(choices.count - 1), normal: normal, choices: choices) }
 
     static let all: [EffectSpec] = [
         // Motion
@@ -131,6 +142,12 @@ struct EffectSpec: Identifiable {
             let dark = blur(fade(tint(i, 0), v("Opacity") / 100), v("Softness") * e.u)
             return i.composited(over: dark.transformed(by: CGAffineTransform(translationX: sin(a) * d, y: cos(a) * d)))
         },
+        one("Outline", "Light", [p("Width", 0, 80, 10)] + c("Color", 100, 100, 100) + [p("Softness", 0, 60, 0), p("Opacity", 0, 100, 100)]) { i, v, e in
+            let w = v("Width") * e.u
+            guard w > 0.2 else { return i }
+            let wide = tint(i, 0).applyingFilter("CIMorphologyMaximum", parameters: ["inputRadius": w])
+            return i.composited(over: fade(blur(paint(wide, rgb(v, "Color")), v("Softness") * e.u), v("Opacity") / 100))
+        },
         one("Flicker", "Light", [p("Amount", 0, 100, 75), p("Speed", 0, 30, 7)]) { i, v, e in
             fade(i, 1 - v("Amount") / 100 * (noise(e.time * v("Speed"), 5) + 1) / 2)
         },
@@ -163,9 +180,7 @@ struct EffectSpec: Identifiable {
             return mix(i, fill, v("Amount") / 100)
         },
         one("Fill", "Color", [p("Red", 0, 100, 100), p("Green", 0, 100, 100), p("Blue", 0, 100, 100), p("Amount", 0, 100, 100)]) { i, v, _ in
-            func linear(_ k: String) -> Double { let c = v(k) / 100; return c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
-            let flat = tint(i, 0).applyingFilter("CIColorMatrix", parameters: ["inputBiasVector": CIVector(x: linear("Red"), y: linear("Green"), z: linear("Blue"), w: 0)])
-            return mix(i, flat, v("Amount") / 100)
+            mix(i, paint(i, CIVector(x: linear(v("Red") / 100), y: linear(v("Green") / 100), z: linear(v("Blue") / 100), w: 0)), v("Amount") / 100)
         },
         one("Invert", "Color", [p("Amount", 0, 100, 100)]) { i, v, _ in
             let flipped = i.applyingFilter("CILinearToSRGBToneCurve").applyingFilter("CIColorMatrix", parameters: [
@@ -287,6 +302,12 @@ struct EffectSpec: Identifiable {
         i.applyingFilter("CIColorMatrix", parameters: ["inputRVector": CIVector(x: k, y: 0, z: 0, w: 0), "inputGVector": CIVector(x: 0, y: k, z: 0, w: 0),
                                                        "inputBVector": CIVector(x: 0, y: 0, z: k, w: 0)])
     }
+    /// From how a color is written down to how light adds up, which is what kernels work with.
+    static func linear(_ c: Double) -> Double { c <= 0.04045 ? c / 12.92 : pow((c + 0.055) / 1.055, 2.4) }
+    /// The color kept in the three values that start with this name.
+    static func rgb(_ v: Values, _ name: String) -> CIVector { CIVector(x: linear(v(name + " R") / 100), y: linear(v(name + " G") / 100), z: linear(v(name + " B") / 100), w: 0) }
+    /// One color wherever the picture is, as solid as it was.
+    static func paint(_ i: CIImage, _ color: CIVector) -> CIImage { tint(i, 0).applyingFilter("CIColorMatrix", parameters: ["inputBiasVector": color]) }
     static func fade(_ i: CIImage, _ alpha: Double) -> CIImage {
         alpha >= 1 ? i : i.applyingFilter("CIColorMatrix", parameters: ["inputAVector": CIVector(x: 0, y: 0, z: 0, w: max(alpha, 0))])
     }

@@ -45,7 +45,10 @@ struct Project: Codable, Equatable, Identifiable {
 struct RGBA: Codable, Equatable, Hashable { var r, g, b, a: Double }
 
 enum LayerKind: String, Codable { case video, image, audio, text, shape, null, adjustment, group }
-enum ShapeKind: String, Codable, CaseIterable { case rectangle, rounded, ellipse, triangle, star, hexagon, ring, arrow }
+enum ShapeKind: String, Codable, CaseIterable {
+    case rectangle, rounded, ellipse, triangle, star, hexagon, ring, arrow
+    case pentagon, octagon, diamond, burst, plus, heart, flower, bubble, pie, trapezoid
+}
 enum SlowMotion: String, Codable, CaseIterable { case off = "Off", blend = "Blend", flow = "Optical flow" }
 
 enum Blend: String, Codable, CaseIterable {

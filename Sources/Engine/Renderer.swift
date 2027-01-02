@@ -318,8 +318,48 @@ extension ShapeKind {
             path.close()
             return path
         }
+        /// Straight lines through points that are given as parts of the box.
+        func through(_ points: [(Double, Double)]) -> UIBezierPath {
+            let path = UIBezierPath()
+            for (i, p) in points.enumerated() {
+                let q = CGPoint(x: r.minX + p.0 * r.width, y: r.minY + p.1 * r.height)
+                i == 0 ? path.move(to: q) : path.addLine(to: q)
+            }
+            path.close()
+            return path
+        }
+        func spot(_ x: Double, _ y: Double) -> CGPoint { CGPoint(x: r.minX + x * r.width, y: r.minY + y * r.height) }
         switch self {
         case .rectangle: return UIBezierPath(rect: r)
+        case .pentagon: return polygon(5)
+        case .octagon: return polygon(8)
+        case .diamond: return polygon(4)
+        case .burst: return polygon(12, inner: 0.74)
+        case .plus: return through([(0.34, 0), (0.66, 0), (0.66, 0.34), (1, 0.34), (1, 0.66), (0.66, 0.66), (0.66, 1), (0.34, 1), (0.34, 0.66), (0, 0.66), (0, 0.34), (0.34, 0.34)])
+        case .trapezoid: return through([(0.22, 0.1), (0.78, 0.1), (1, 0.9), (0, 0.9)])
+        case .pie:
+            return through([(0.5, 0.5)] + (0...60).map { i in let a = (Double(i) / 60 * 300 - 30) * .pi / 180; return (0.5 + cos(a) / 2, 0.5 + sin(a) / 2) })
+        case .flower:
+            return through((0..<120).map { i in let a = Double(i) / 120 * 2 * .pi, d = 0.39 + 0.11 * cos(a * 6); return (0.5 + sin(a) * d, 0.5 - cos(a) * d) })
+        case .heart:
+            let path = UIBezierPath()
+            path.move(to: spot(0.5, 0.94))
+            path.addCurve(to: spot(0, 0.32), controlPoint1: spot(0.28, 0.76), controlPoint2: spot(0, 0.56))
+            path.addCurve(to: spot(0.5, 0.24), controlPoint1: spot(0, 0), controlPoint2: spot(0.4, -0.02))
+            path.addCurve(to: spot(1, 0.32), controlPoint1: spot(0.6, -0.02), controlPoint2: spot(1, 0))
+            path.addCurve(to: spot(0.5, 0.94), controlPoint1: spot(1, 0.56), controlPoint2: spot(0.72, 0.76))
+            path.close()
+            return path
+        case .bubble:
+            let path = UIBezierPath(), c = 0.14, low = 0.78
+            path.move(to: spot(c, 0))
+            path.addLine(to: spot(1 - c, 0)); path.addQuadCurve(to: spot(1, c), controlPoint: spot(1, 0))
+            path.addLine(to: spot(1, low - c)); path.addQuadCurve(to: spot(1 - c, low), controlPoint: spot(1, low))
+            path.addLine(to: spot(0.46, low)); path.addLine(to: spot(0.24, 1)); path.addLine(to: spot(0.24, low)); path.addLine(to: spot(c, low))
+            path.addQuadCurve(to: spot(0, low - c), controlPoint: spot(0, low))
+            path.addLine(to: spot(0, c)); path.addQuadCurve(to: spot(c, 0), controlPoint: spot(0, 0))
+            path.close()
+            return path
         case .rounded: return UIBezierPath(roundedRect: r, cornerRadius: min(r.width, r.height) * (box?.corner ?? 0.18))
         case .ellipse: return UIBezierPath(ovalIn: r)
         case .triangle: return polygon(3)
@@ -330,14 +370,7 @@ extension ShapeKind {
             path.append(UIBezierPath(ovalIn: r.insetBy(dx: r.width * 0.14, dy: r.height * 0.14)).reversing())
             return path
         case .arrow:
-            let path = UIBezierPath()
-            let pts = [(0.0, 0.36), (0.55, 0.36), (0.55, 0.12), (1.0, 0.5), (0.55, 0.88), (0.55, 0.64), (0.0, 0.64)]
-            for (i, p) in pts.enumerated() {
-                let q = CGPoint(x: r.minX + p.0 * r.width, y: r.minY + p.1 * r.height)
-                i == 0 ? path.move(to: q) : path.addLine(to: q)
-            }
-            path.close()
-            return path
+            return through([(0.0, 0.36), (0.55, 0.36), (0.55, 0.12), (1.0, 0.5), (0.55, 0.88), (0.55, 0.64), (0.0, 0.64)])
         }
     }
 }

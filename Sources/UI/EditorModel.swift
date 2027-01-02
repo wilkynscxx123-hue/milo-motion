@@ -5,13 +5,16 @@ import SwiftUI
 
 enum Panel: String, CaseIterable, Identifiable {
     case tools = "Tools", add = "Add", content = "Style", edit = "Edit", move = "Move", effects = "Effects", looks = "Looks"   // in the order of the tool bar
-    case speed = "Speed", sound = "Sound", blend = "Blend", link = "Link"
+    case speed = "Speed", sound = "Sound", blend = "Blend", link = "Link", color = "Color", shadow = "Border and shadow"
+    /// What tool bars offer. Color and shadow have their own button only in Layer Stack; elsewhere they are part of Style and Effects.
+    static let bar = allCases.filter { ![.tools, .add, .color, .shadow].contains($0) }
     var id: String { rawValue }
     var symbol: String {
         switch self {
         case .tools: "square.grid.2x2"; case .add: "plus.circle.fill"; case .edit: "scissors"; case .move: "arrow.up.and.down.and.arrow.left.and.right"
         case .effects: "camera.filters"; case .looks: "swatchpalette"; case .content: "paintbrush"; case .speed: "gauge.with.needle"
         case .sound: "speaker.wave.2"; case .blend: "circle.lefthalf.filled.inverse"; case .link: "link"
+        case .color: "paintpalette"; case .shadow: "square.on.square.squareshape.controlhandles"
         }
     }
     func fits(_ l: Layer?) -> Bool {
@@ -19,7 +22,8 @@ enum Panel: String, CaseIterable, Identifiable {
         switch self {
         case .tools, .add, .edit: return true
         case .move, .link: return l.kind != .audio && l.kind != .adjustment
-        case .effects, .looks, .blend: return l.isVisual
+        case .effects, .looks, .blend, .color: return l.isVisual
+        case .shadow: return l.isVisual && l.kind != .adjustment
         case .content: return l.kind == .text || l.kind == .shape
         case .speed, .sound: return l.hasSpeed
         }
@@ -48,13 +52,15 @@ final class Clipboard {
 @MainActor @Observable
 final class EditorModel {
     private(set) var project: Project
-    var selection: UUID? { didSet { if selection != oldValue { node = nil; param = .prop(Prop.allCases.first { layer?[$0].keys.isEmpty == false } ?? .x); if selection == nil { panel = .add } else if oldValue == nil || !panel.fits(layer) { panel = .tools } } } }
+    var selection: UUID? { didSet { if selection != oldValue { node = nil; param = .prop(Prop.allCases.first { layer?[$0].keys.isEmpty == false } ?? .x); viewing = false; if selection == nil { panel = .add } else if oldValue == nil || !panel.fits(layer) { panel = .tools } } } }
     var panel = Panel.add
     var source = Source.media
     var param = ParamRef.prop(.x)
     var node: UUID?
     var message: String?
     var cutting = false   // the cutout screen is open
+    var viewing = false   // two fingers and drags move the view, also while a layer is selected
+    @ObservationIgnored private var silenced: [UUID: Animated] = [:]   // the loudness a muted clip had
     @ObservationIgnored var fresh: UUID?   // a title that still says what every new title says
     var canCut: Bool { layer?.kind == .video || layer?.kind == .image }
     func openCutout() { pause(); cutting = true }
@@ -269,12 +275,17 @@ final class EditorModel {
         panel = .move
     }
 
-    func importFile(_ url: URL, title: String) async {
+    /// `sound` takes only what can be heard, also from a video.
+    func importFile(_ url: URL, title: String, sound: Bool = false) async {
         busy = "Adding \(title)"
         defer { busy = nil }
         do {
             let name = try await Task.detached { try Files.importMedia(url) }.value
             var l = try await Media.layer(for: name, title: title)
+            if sound {
+                guard l.hasSpeed else { message = "There is no sound in \(title)."; return }
+                l.kind = .audio
+            }
             // In track workspaces clips line up after each other, as in any fast cutter.
             let isMain = l.kind == .video || l.kind == .image
             let end = project.layers.filter { ($0.kind == .video || $0.kind == .image) && $0.group == nil }.map(\.end).max()
@@ -348,6 +359,48 @@ final class EditorModel {
             guard let at = peers.firstIndex(of: i), peers.indices.contains(at + step) else { return }
             p.layers.swapAt(i, peers[at + step])
         }
+    }
+
+    /// Moves a layer up or down in the list, past others of the same group. Returns how far it got.
+    @discardableResult func restack(_ id: UUID, by steps: Int) -> Int {
+        var left = steps
+        edit("stack\(id)") { p in
+            while left != 0 {
+                guard let i = p.layers.firstIndex(where: { $0.id == id }), !p.layers[i].locked else { break }
+                let peers = p.layers.indices.filter { p.layers[$0].group == p.layers[i].group }
+                guard let at = peers.firstIndex(of: i), peers.indices.contains(at + left.signum()) else { break }
+                p.layers.swapAt(i, peers[at + left.signum()])
+                left -= left.signum()
+            }
+        }
+        return steps - left
+    }
+
+    var muted: Bool { layer.map { $0.hasSpeed && $0[.volume].keys.isEmpty && $0[.volume].value == 0 } ?? false }
+    func toggleMute() {
+        guard let l = layer, l.hasSpeed, unlocked else { return }
+        let back = silenced[l.id] ?? Animated(100), off = muted
+        if !off { silenced[l.id] = l[.volume] }
+        editLayer { $0[.volume] = off ? back : Animated(0) }
+    }
+    /// Cuts away everything before or after the playhead.
+    func trim(start: Bool) {
+        guard let l = layer, unlocked else { return }
+        let t = time
+        guard t > l.start + project.frame / 2, t < l.end - project.frame / 2 else { message = "Move the playhead inside the layer to cut it there."; return }
+        edit { start ? $0.trimStart(l.id, to: t) : $0.trimEnd(l.id, to: t) }
+    }
+    /// To the edge of the selected layer first, then to the end of the project.
+    func goToEdge(start: Bool) {
+        let last = project.duration - project.frame
+        guard let l = layer else { return scrub(start ? 0 : last) }
+        if start { scrub(time > l.start + tolerance ? l.start : 0) } else { scrub(time < l.end - project.frame - tolerance ? l.end - project.frame : last) }
+    }
+    func addSticker(_ s: String) {
+        var l = Layer(name: s, kind: .text)
+        l.text = s
+        l.size = 320
+        add(l)
     }
 
     func extractAudio() {

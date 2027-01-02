@@ -12,6 +12,8 @@ enum Round { static let clip: CGFloat = 4, control: CGFloat = 8, card: CGFloat =
 extension Color {
     init(hex: UInt32, _ opacity: Double = 1) { self.init(.sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255, opacity: opacity) }
 
+    /// Buttons that lie on a raised sheet.
+    static let tile = Color(hex: 0x24314B)
     // Surfaces, darkest first. Deep blue, darkest around the picture so it hardly tints how the picture looks.
     static let ink = Color(hex: 0x0A0F1A), panel = Color(hex: 0x101827), raised = Color(hex: 0x182236), pressed = Color(hex: 0x25324C)
     static let line = Color(hex: 0xDCE7FA, 0.1), lineStrong = Color(hex: 0xDCE7FA, 0.22)
@@ -53,6 +55,20 @@ extension LayerKind {
     }
 }
 
+extension LayerKind {
+    /// Clips in Layer Stack are so low that only a full colour tells them apart.
+    var bright: Color {
+        switch self {
+        case .text: Color(hex: 0xE6AE4C)
+        case .shape, .group: Color(hex: 0x42B48C)
+        case .video, .image: Color(hex: 0x6F9FD8)
+        case .audio: Color(hex: 0x3F7FE0)
+        case .adjustment: Color(hex: 0xD98484)
+        case .null: Color(hex: 0x9AA8C0)
+        }
+    }
+}
+
 extension UIFont {
     /// Archivo at an exact weight (100 to 900) and width (62 to 125), with digits that never jump.
     static func archivo(_ size: CGFloat, _ weight: CGFloat, width: CGFloat) -> UIFont {
@@ -70,6 +86,8 @@ extension Font {
     static let screen = archivo(30, 740, 122), title = archivo(20, 700, 116), sheetTitle = archivo(16, 680, 114), section = archivo(13, 660, 110)
     static let text = archivo(15, 420), lead = archivo(18, 430), strong = archivo(15, 640), note = archivo(13, 430), label = archivo(13, 560)
     static let micro = archivo(11, 480), tiny = archivo(11, 580, 94), clip = archivo(11, 640, 84), time = archivo(14, 620, 106)
+    static let clock = archivo(12, 600, 108)   // the time on the playhead
+    static let badge = archivo(10, 600, 96)   // under icons, never for reading
     /// SF Symbols, always at one weight.
     static func icon(_ size: CGFloat) -> Font { .system(size: size, weight: .medium) }
 }

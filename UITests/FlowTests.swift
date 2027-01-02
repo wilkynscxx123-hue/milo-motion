@@ -57,6 +57,7 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 8))
     }
     private func layout(_ name: String) {
+        if app.buttons["Back to layers"].exists { app.buttons["Back to layers"].tap(); sleep(1) }   // Layer Stack shows the selected layer's bar instead
         app.buttons["Workspace"].tap()
         let b = app.buttons["layout-\(name)"]
         XCTAssertTrue(b.waitForExistence(timeout: 5)); b.tap()
@@ -199,17 +200,23 @@ final class FlowTests: XCTestCase {
 
     func testLayerToolsAddPanelAndEffectLibrary() {
         layout("Layer Stack")
-        XCTAssertTrue(app.buttons["open menu"].exists); XCTAssertFalse(app.buttons["Photos"].exists, "the menu waits behind the plus"); shot("menu closed")
-        app.descendants(matching: .any)["clip-Title"].firstMatch.tap(); sleep(1); XCTAssertFalse(app.buttons["tile-Effects"].exists, "choosing a clip does not open the menu")
-        app.buttons["open menu"].tap(); sleep(1); XCTAssertTrue(app.buttons["tile-Effects"].exists); shot("layer tools")
-        // Left of the start there is never a clip.
-        app.buttons["Go to start"].tap()
-        app.descendants(matching: .any)["timeline"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6)).tap(); sleep(1); shot("tools closed")
-        XCTAssertFalse(app.buttons["tile-Effects"].exists, "a tap beside the clips closes the tools")
-        app.buttons["open menu"].tap(); sleep(1); shot("add menu"); XCTAssertTrue(app.buttons["Files"].exists)
-        app.buttons["Close menu"].tap(); sleep(1); XCTAssertTrue(app.buttons["open menu"].exists); app.buttons["open menu"].tap()
-        app.descendants(matching: .any)["clip-Clip"].firstMatch.tap(); XCTAssertTrue(app.buttons["AI cutout"].waitForExistence(timeout: 3)); shot("clip tools")
-        app.descendants(matching: .any)["clip-Title"].firstMatch.tap(); sleep(1)
+        XCTAssertTrue(app.buttons["open menu"].exists); XCTAssertFalse(app.buttons["add-Shape"].exists, "the menu waits behind the plus"); shot("stack")
+        app.buttons["open menu"].tap(); sleep(1); XCTAssertTrue(app.buttons["Hexagon"].exists); shot("stack add shape")
+        for k in ["Media", "Audio", "Stickers", "Object", "Library"] { app.buttons["add-\(k)"].tap(); sleep(k == "Media" ? 4 : 1); shot("stack add \(k)") }
+        app.buttons["add-Shape"].tap(); app.buttons["Close menu"].tap(); sleep(1); XCTAssertTrue(app.buttons["open menu"].exists)
+        func clip(_ name: String) { app.descendants(matching: .any)["clip-\(name)"].firstMatch.tap(); sleep(1) }
+        clip("Title"); XCTAssertTrue(app.buttons["tile-Effects"].exists, "a tap on a layer opens its tools"); XCTAssertFalse(app.buttons["open menu"].exists); shot("stack layer")
+        app.buttons["tile-Effects"].swipeLeft(); sleep(1); shot("stack layer page 2"); app.buttons["tile-Link"].swipeRight(); sleep(1)
+        app.buttons["tile-Move"].tap(); sleep(1); shot("stack move"); app.buttons["Graph"].tap(); sleep(1); shot("stack graph")
+        app.buttons["All tools"].tap(); app.buttons["All tools"].tap(); sleep(1)
+        app.buttons["tile-Border and shadow"].tap(); sleep(1); app.switches["switch-Outline"].switches.firstMatch.tap(); sleep(1); shot("stack border"); XCTAssertTrue(app.buttons["Undo"].isEnabled)
+        app.buttons["Undo"].tap(); app.buttons["All tools"].tap(); sleep(1); app.buttons["tile-Color"].tap(); sleep(1); shot("stack color"); app.buttons["All tools"].tap(); sleep(1)
+        app.buttons["Zoom the view"].tap(); app.descendants(matching: .any)["preview"].firstMatch.pinch(withScale: 1.5, velocity: 1.5); sleep(1)
+        XCTAssertTrue(app.buttons["Reset view"].exists, "with the magnifier on, two fingers zoom the view"); app.buttons["Reset view"].tap(); app.buttons["Zoom the view"].tap()
+        app.descendants(matching: .any)["timeline"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.9, dy: 0.25)).tap(); sleep(1)
+        XCTAssertFalse(app.buttons["tile-Effects"].exists, "a tap beside the clips closes the tools"); XCTAssertTrue(app.buttons["open menu"].exists)
+        app.buttons["eye-Ring"].tap(); sleep(1); XCTAssertEqual(app.buttons["eye-Ring"].label, "Show Ring"); app.buttons["Undo"].tap()
+        clip("Clip"); XCTAssertTrue(app.buttons["tile-AI cutout"].exists); shot("stack clip"); app.buttons["Back to layers"].tap(); sleep(1); clip("Title")
         app.buttons["tile-Effects"].tap(); app.buttons["Add effect"].tap()
         XCTAssertTrue(app.buttons["effect-Shake"].waitForExistence(timeout: 5)); sleep(3); shot("effect library")
         for id in ["effect-Shake", "effect-Vignette", "effect-Wave", "Recent", "Close"] { print("FLOW hittable \(id): \(app.buttons[id].isHittable)") }
@@ -218,8 +225,7 @@ final class FlowTests: XCTestCase {
         for _ in 0..<15 where app.buttons["effect-Shake"].exists { sleep(1) }
         XCTAssertFalse(app.buttons["effect-Shake"].exists, "choosing an effect closes the library")
         XCTAssertTrue(app.buttons["Undo"].isEnabled)
-        app.buttons["Add layer"].tap(); sleep(1); shot("add media")
-        app.buttons["Shapes"].firstMatch.tap(); sleep(1); shot("add shapes"); app.buttons["Hexagon"].tap(); sleep(1)
+        app.buttons["Back to layers"].tap(); sleep(1); app.buttons["open menu"].tap(); sleep(1); app.buttons["Hexagon"].tap(); sleep(1); shot("stack shape")
         XCTAssertTrue(app.descendants(matching: .any)["clip-Hexagon"].firstMatch.exists)
         // Pull the new shape's corner away from the middle: 140 units each way on a canvas 1080 high.
         let picture = app.descendants(matching: .any)["preview"].firstMatch
@@ -231,7 +237,7 @@ final class FlowTests: XCTestCase {
             XCTAssertFalse(app.buttons["Reset view"].exists, "two fingers size the selected layer, not the view")
         }
         // A new title is ready to type, and the first words replace the ones it came with.
-        app.buttons["Add layer"].tap(); sleep(1); app.buttons["Text"].firstMatch.tap(); sleep(1); app.buttons["Plain"].tap()
+        app.buttons["Back to layers"].tap(); sleep(1); app.buttons["open menu"].tap(); sleep(1); app.buttons["add-Text"].tap()
         let field = app.descendants(matching: .any)["text field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 5)); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15), "the keyboard opens by itself"); sleep(1)
         field.typeText("Hi"); sleep(1); shot("new title")
@@ -316,7 +322,7 @@ final class FlowTests: XCTestCase {
         let save = app.buttons["save presets"]
         XCTAssertTrue(save.waitForExistence(timeout: 15)); XCTAssertFalse(open.exists, "inside a project only presets are offered")
         save.tap(); sleep(1); shot("preset saved")
-        app.buttons["Done"].firstMatch.tap(); sleep(1); app.swipeUp(); sleep(1); shot("imported presets")
+        app.buttons["Done"].firstMatch.tap(); sleep(1); app.descendants(matching: .any)["panel"].firstMatch.swipeUp(); sleep(1); shot("imported presets")
     }
 
     private func openCommunity() {

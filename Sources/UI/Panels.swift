@@ -80,8 +80,85 @@ struct EffectControls: View {
                 IconButton(symbol: "trash", label: "Remove \(effect.type)") { model.editLayer { $0.removeEffect(effect.id) }; model.node = nil }
             }
             if !folded, let spec = EffectSpec.named(effect.type) {
-                ForEach(spec.params, id: \.key) { p in ParamRow(model: model, ref: .effect(effect.id, p.key), title: p.key, range: p.min...p.max) }
+                EffectRows(model: model, effect: effect, spec: spec)
                 if spec.inputs > 1 { Text("Uses two inputs. Wire the second one in the node view.").font(.micro).foregroundStyle(Color.muted) }
+            }
+        }
+    }
+}
+
+/// The values of an effect. Three that make a color share one row, and a few fixed choices become buttons.
+struct EffectRows: View {
+    var model: EditorModel
+    var effect: Effect
+    var spec: EffectSpec
+    var body: some View {
+        ForEach(spec.params.filter { $0.color == nil || $0.key.hasSuffix(" R") }, id: \.key) { p in
+            if let name = p.color { ColorRow(model: model, id: effect.id, name: name) }
+            else if !p.choices.isEmpty { ChoiceRow(model: model, ref: .effect(effect.id, p.key), title: p.key, choices: p.choices) }
+            else { ParamRow(model: model, ref: .effect(effect.id, p.key), title: p.key, range: p.min...p.max) }
+        }
+    }
+}
+
+private struct ColorRow: View {
+    var model: EditorModel
+    var id: UUID
+    var name: String
+    private var refs: [ParamRef] { ["R", "G", "B"].map { .effect(id, "\(name) \($0)") } }
+
+    var body: some View {
+        let keys = model.layer?[refs[0]], onKey = keys?.keyIndex(at: model.local, tolerance: model.tolerance) != nil
+        let now = refs.map { min(max(model.value($0) / 100, 0), 1) }
+        HStack(spacing: Gap.one) {
+            Button {
+                let t = model.local, tol = model.tolerance
+                model.param = refs[0]
+                model.editLayer { l in for r in refs { l[r]?.toggleKey(at: t, tolerance: tol) } }
+            } label: { Image(systemName: onKey ? "diamond.fill" : keys?.keys.isEmpty == false ? "diamond.lefthalf.filled" : "diamond").frame(width: 32, height: 36).contentShape(Rectangle()) }
+                .foregroundStyle(keys?.keys.isEmpty == false ? Color.accent : .faint).accessibilityLabel("\(onKey ? "Remove" : "Add") key for \(name)")
+            Text(name).font(.label).lineLimit(1).minimumScaleFactor(0.8).frame(width: 82, alignment: .leading)
+            Swatches(now: RGBA(r: now[0], g: now[1], b: now[2], a: 1), label: name) { c in
+                let t = model.local, tol = model.tolerance
+                model.editLayer("color\(name)") { l in for (r, v) in zip(refs, [c.r, c.g, c.b]) { l[r]?.set(min(max(v, 0), 1) * 100, at: t, tolerance: tol) } }
+            }
+        }
+    }
+}
+
+private struct ChoiceRow: View {
+    var model: EditorModel
+    var ref: ParamRef
+    var title: String
+    var choices: [String]
+    var body: some View {
+        HStack(spacing: Gap.one) {
+            Text(title).font(.label).lineLimit(1).minimumScaleFactor(0.8).frame(width: 82, alignment: .leading).padding(.leading, 40)
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack { ForEach(Array(choices.enumerated()), id: \.offset) { i, c in Button(c) { model.set(ref, Double(i)) }.buttonStyle(Chip(on: Int(model.value(ref).rounded()) == i)) } }
+            }
+        }.frame(height: 40)
+    }
+}
+
+/// A few colors at hand, and the system's picker for every other one.
+struct Swatches: View {
+    var now: RGBA
+    var label: String
+    var choose: (RGBA) -> Void
+    private static let all: [UInt32] = [0xFFFFFF, 0x000000, 0xFF3B30, 0xFF9500, 0xFFCC00, 0x34C759, 0x32D2E6, 0x2F7BFF, 0x5E5CE6, 0xFF4FA3, 0x8E8E93]
+    var body: some View {
+        HStack(spacing: Gap.one) {
+            ColorPicker(label, selection: Binding(get: { Color(now) }, set: { choose($0.rgba) }), supportsOpacity: false).labelsHidden()
+            ScrollView(.horizontal, showsIndicators: false) {
+                HStack(spacing: Gap.one) {
+                    ForEach(Self.all, id: \.self) { h in
+                        let c = Color(hex: h)
+                        Button { choose(RGBA(r: Double(h >> 16 & 255) / 255, g: Double(h >> 8 & 255) / 255, b: Double(h & 255) / 255, a: 1)) } label: {
+                            Circle().fill(c).overlay { Circle().strokeBorder(Color.lineStrong, lineWidth: 1) }.frame(width: 26, height: 26).frame(width: 30, height: 36).contentShape(Rectangle())
+                        }.buttonStyle(Press()).accessibilityLabel("\(label) \(String(h, radix: 16))")
+                    }
+                }
             }
         }
     }
@@ -137,6 +214,8 @@ struct PanelView: View {
                 case .sound: sound
                 case .blend: blend
                 case .link: link
+                case .color: paint
+                case .shadow: switched("Outline", "Border"); switched("Drop Shadow", "Shadow")
                 }
             }.padding(Gap.two).frame(maxWidth: .infinity, alignment: .leading).arrive().id(model.panel).buttonStyle(Press())
         }
@@ -145,15 +224,7 @@ struct PanelView: View {
         .onChange(of: picks) { _, new in
             guard !new.isEmpty else { return }
             picks = []
-            Task {
-                for item in new {
-                    do {
-                        guard let f = try await item.loadTransferable(type: PickedFile.self) else { model.message = "That item could not be read."; continue }
-                        await model.importFile(f.url, title: "Clip \(model.project.layers.count + 1)")
-                        try? FileManager.default.removeItem(at: f.url)
-                    } catch { model.message = error.localizedDescription }
-                }
-            }
+            Task { await model.importPicks(new) }
         }
         .pickFiles($files, [.audio, .movie, .image], several: true) { urls in
             Task { for u in urls { await model.importFile(u, title: u.deletingPathExtension().lastPathComponent) } }
@@ -218,7 +289,7 @@ struct PanelView: View {
         LazyVGrid(columns: Self.tiles, spacing: Gap.one) {
             Button { model.panel = .add } label: { Tile(title: "Add", symbol: "plus", color: .accent) }.accessibilityIdentifier("Add layer")
             if model.canCut { tile("AI cutout", "person.crop.rectangle") { model.openCutout() } }
-            ForEach(Panel.allCases.filter { $0 != .tools && $0 != .add && $0.fits(model.layer) }) { p in
+            ForEach(Panel.bar.filter { $0.fits(model.layer) }) { p in
                 Button { model.panel = p } label: { Tile(title: p.rawValue, symbol: p.symbol) }.accessibilityIdentifier("tile-\(p.rawValue)")
             }
             tile("Split", "square.split.2x1") { model.split() }
@@ -286,6 +357,29 @@ struct PanelView: View {
     private func replace(_ l: Layer) -> some View {
         button("Replace from Files", "arrow.triangle.2.circlepath") { swapping = true }
             .pickFiles($swapping, l.kind == .audio ? [.audio, .movie] : [.movie, .image]) { urls in Task { await model.replaceClip(urls[0]) } }
+    }
+
+    /// Color and shadow are effects too, so their keys, order and wires work like those of any other.
+    private func switched(_ type: String, _ title: String) -> some View {
+        let e = model.layer?.effects.first { $0.type == type }
+        return VStack(spacing: Gap.half) {
+            Toggle(title, isOn: Binding(get: { e?.enabled == true }, set: { on in
+                model.editLayer { l in
+                    if let i = l.effects.firstIndex(where: { $0.type == type }) { l.effects[i].enabled = on } else if on, let spec = EffectSpec.named(type) { l.addEffect(spec.make()) }
+                }
+            })).font(.strong).tint(.accent).frame(minHeight: 40).accessibilityIdentifier("switch-\(type)")
+            if let e, e.enabled, let spec = EffectSpec.named(type) { EffectRows(model: model, effect: e, spec: spec) }
+        }
+    }
+
+    @ViewBuilder private var paint: some View {
+        if let l = model.layer {
+            if l.kind == .text || l.kind == .shape {
+                Swatches(now: l.color, label: "Color") { c in model.editLayer("color") { $0.color = RGBA(r: c.r, g: c.g, b: c.b, a: $0.color.a) } }
+            } else if l.kind != .adjustment { switched("Fill", "Solid color") }
+            if l.kind != .adjustment { switched("Gradient Fill", "Gradient") }
+            switched("Color Adjust", "Adjust colors")
+        }
     }
 
     private var blurToggle: some View {
