@@ -5,7 +5,7 @@ import CryptoKit
 enum Files {
     static let root: URL = {
         let base = URL.applicationSupportDirectory.appending(path: "Milo")
-        for d in ["Projects", "Unsaved", "Media", "Mattes"] {
+        for d in ["Projects", "Unsaved", "Media", "Mattes", "Paths"] {
             try? FileManager.default.createDirectory(at: base.appending(path: d), withIntermediateDirectories: true)
         }
         return base
@@ -13,6 +13,7 @@ enum Files {
     static var projects: URL { root.appending(path: "Projects") }
     static var unsaved: URL { root.appending(path: "Unsaved") }
     static var mattes: URL { root.appending(path: "Mattes") }
+    static var paths: URL { root.appending(path: "Paths") }
     /// Names come from project files, so nothing in one may point outside the media folder.
     static func media(_ name: String) -> URL {
         let last = (name as NSString).lastPathComponent
@@ -156,6 +157,7 @@ final class Library {
         }
         sweep(Files.root.appending(path: "Media"), keep: media)
         sweep(Files.mattes, keep: mattes)
+        sweep(Files.paths, keep: Set(media.map { Follow.Shelf.file($0).lastPathComponent }))
         sweep(Files.root.appending(path: "Fonts"), keep: Set((layers.map(\.font) + fonts).map { $0 + ".ttf" }))
     }
 }

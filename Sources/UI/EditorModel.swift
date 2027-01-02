@@ -66,6 +66,7 @@ final class EditorModel {
     var canCut: Bool { layer?.kind == .video || layer?.kind == .image }
     func openCutout() { pause(); cutting = true }
     var busy: String?
+    private(set) var working: Task<Void, Never>?   // a clip being studied, which a tap on the notice stops
     private(set) var time = 0.0
     private(set) var playing = false
     private(set) var undoStack: [Project] = []
@@ -145,6 +146,7 @@ final class EditorModel {
         if !project.layers.isEmpty, Thumbs.shared.image(project.id) == nil, let now = shown() { Thumbs.shared.show(UIImage(cgImage: now), for: project.id) }
         pause()
         building?.cancel()
+        working?.cancel()
         saveNow()
         left = project.updated
         if let observer { player.removeTimeObserver(observer) }
@@ -471,6 +473,45 @@ final class EditorModel {
         g.requestedTimeToleranceBefore = .zero
         g.requestedTimeToleranceAfter = .zero
         return try await g.image(at: cm(t)).image
+    }
+
+    /// Studies the clip for the effect that asks for it. The effect says what comes of it.
+    func study(_ e: Effect) {
+        guard working == nil, let l = layer, l.kind == .video, let name = l.media, let used = Captions.used(by: l) else { message = "Put this effect on a video clip."; return }
+        let turns = l.mediaTurns, now = min(max(local, 0), l.duration), canvas = project.canvas, end = l.mediaDuration > 0 ? min(used.upperBound, l.mediaDuration) : used.upperBound
+        func value(_ key: String) -> Double { e.params[key]?.at(now) ?? EffectSpec.named(e.type)?.params.first { $0.key == key }?.normal ?? 0 }
+        let spot = CGPoint(x: value("X") / 100, y: value("Y") / 100), side = value("Box") / 100, calm = value("Steadiness") / 100 * 0.6, from = e.type == "Object Tracking" ? l.sourceTime(now) : used.lowerBound
+        guard end - from > 0.1 else { message = "Move the playhead to where it should begin."; return }
+        pause()
+        let words = e.type == "Stabilizer" ? "Studying the clip" : "Following"
+        busy = words + ". Tap to stop."
+        let step: (Double) -> Void = { [weak self] done in Task { @MainActor [weak self] in if self?.working != nil { self?.busy = "\(words) \(Int(min(max(done, 0), 1) * 100))%. Tap to stop." } } }
+        working = Task {
+            defer { working = nil; busy = nil }
+            do {
+                let job = Task.detached(priority: .userInitiated) { () -> Follow.Found in
+                    switch e.type {
+                    case "Object Tracking": return try await Follow.object(name, turns: turns, from...end, at: spot, side: side, step)
+                    case "Face Tracking": return try await Follow.face(name, turns: turns, from...end, step)
+                    default:
+                        let steps = try await Follow.wander(name, turns: turns, from...end, step)
+                        return Follow.Found(steps: steps, aspect: 1)
+                    }
+                }
+                let found = try await withTaskCancellationHandler { try await job.value } onCancel: { job.cancel() }
+                try Task.checkCancellation()
+                guard let clip = project[l.id] else { return }   // it may be gone by now
+                if e.type == "Stabilizer" {
+                    try Follow.Shelf.shared.keep(found.steps, name)
+                    redraw()
+                    message = "The clip is steady now. Zoom hides the edges."
+                } else {
+                    let null = Follow.follower(found, of: clip, canvas: canvas, steadiness: calm)
+                    edit { p in p.layers.insert(null, at: p.layers.firstIndex { $0.id == clip.id }.map { $0 + 1 } ?? p.layers.count) }
+                    message = (found.lost ? "It was lost on the way, so the follower stops there. " : "") + "Choose “Follower” as the parent of a text or a picture, and it goes along."
+                }
+            } catch { if !(error is CancellationError) { message = error.localizedDescription } }
+        }
     }
 
     func findBeats() async {

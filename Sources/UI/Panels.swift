@@ -107,7 +107,19 @@ struct EffectRows: View {
             else if !p.choices.isEmpty { ChoiceRow(model: model, ref: .effect(effect.id, p.key), title: p.key, choices: p.choices) }
             else { ParamRow(model: model, ref: .effect(effect.id, p.key), title: p.key, range: p.min...p.max) }
         }
+        if let (title, hint) = Self.studies[effect.type] {
+            VStack(alignment: .leading, spacing: Gap.one) {
+                Button { model.study(effect) } label: { Label(title, systemImage: "viewfinder").frame(maxWidth: .infinity) }.buttonStyle(Chip(on: true)).disabled(model.working != nil).accessibilityIdentifier("study")
+                Text(hint).font(.micro).foregroundStyle(Color.muted).frame(maxWidth: .infinity, alignment: .leading)
+            }.padding(.vertical, Gap.half)
+        }
     }
+    /// Effects that need to look through the clip first.
+    private static let studies = [
+        "Stabilizer": ("Study the clip", "Goes through the clip once on this phone. After that the picture stays steady."),
+        "Object Tracking": ("Follow it", "Drag the blue box onto something in the picture. Milo follows it from the playhead on and makes a layer that other layers can have as their parent."),
+        "Face Tracking": ("Follow the face", "Makes a layer that stays on the largest face. Other layers can have it as their parent."),
+    ]
 }
 
 private struct ColorRow: View {

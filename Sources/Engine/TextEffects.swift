@@ -35,6 +35,9 @@ extension EffectSpec {
             one("Text Physics", "Text", [pick("Move", ["Fall into place", "Fall away"]), p("Height", 0, 2000, 450), p("Gravity", 100, 8000, 2400), p("Bounce", 0, 90, 45), p("One after another", 0, 1, 0.06), p("Tumble", 0, 720, 70), p("Start at", 0, 60, 0), p("Seed", 0, 100, 1)]),
             one("Time Slice", "Motion", [p("Slices", 2, 6, 5), p("Delay", 0, 1, 0.12), pick("Direction", ["Left to right", "Right to left", "Top to bottom", "Bottom to top"])]),
             one("2D Collider", "Motion", [p("Speed X", -4000, 4000, 700), p("Speed Y", -4000, 4000, 0), p("Gravity", -8000, 8000, 2000), p("Bounce", 0, 100, 78), pick("Roll", ["Off", "On"])]),
+            one("Stabilizer", "Motion", [p("Smoothness", 0.1, 6, 1.5), p("Strength", 0, 100, 100), p("Zoom", 100, 200, 110), pick("Turn", ["Off", "On"], 1)]),
+            one("Object Tracking", "Motion", [p("X", 0, 100, 50), p("Y", 0, 100, 50), p("Box", 3, 60, 14)]),
+            one("Face Tracking", "Motion", [p("Steadiness", 0, 100, 30)]),
             one("Parenting Helper", "Motion", [p("Position", 0, 200, 100), p("Turn", 0, 200, 100), p("Size", 0, 200, 100), p("Delay", 0, 5, 0.15)]),
         ]
     }

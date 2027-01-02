@@ -462,6 +462,58 @@ final class RenderTests: XCTestCase {
         XCTAssertLessThan(gap(held[0], held[1]), 0.003); XCTAssertGreaterThan(gap(held[1], held[2]), 0.005)
     }
 
+    func testFollowingFindsShiftsTurnsAndSizes() throws {
+        func look(_ x: Double, _ y: Double) -> Float { Float(0.5 + 0.17 * sin(x * 0.13 + 1) * cos(y * 0.11) + 0.15 * sin(x * 0.037 + y * 0.051) + 0.12 * cos(y * 0.19 - x * 0.07)) }
+        func picture(_ m: Follow.Move) -> Follow.Gray {   // every point of the first one, moved
+            let w = 160, h = 112, d = (1 + m.a) * (1 + m.a) + m.b * m.b
+            var v: [Float] = []
+            for y in 0..<h { for x in 0..<w {
+                let u = Double(x) + 0.5 - 80 - m.x, n = Double(y) + 0.5 - 56 - m.y
+                v.append(look(((1 + m.a) * u + m.b * n) / d, ((1 + m.a) * n - m.b * u) / d))
+            } }
+            return Follow.Gray(w: w, h: h, v: v)
+        }
+        let first = picture(.init()).levels(3), box = CGRect(x: 30, y: 20, width: 100, height: 72)
+        for m in [Follow.Move(x: 3.4, y: -2.2), Follow.Move(a: 0.03, b: 0.05, x: -5, y: 4), Follow.Move(a: -0.04, b: -0.03, x: 9, y: 1)] {
+            let got = try XCTUnwrap(Follow.match(first, picture(m).levels(3), box))
+            XCTAssertEqual(got.move.x, m.x, accuracy: 0.15); XCTAssertEqual(got.move.y, m.y, accuracy: 0.15); XCTAssertEqual(got.move.a, m.a, accuracy: 0.004); XCTAssertEqual(got.move.b, m.b, accuracy: 0.004); XCTAssertLessThan(got.off, 0.1)
+        }
+        // A walk with a shake on top becomes a walk. The ends do not sag.
+        let path = (0..<90).map { i in Follow.Step(time: Double(i) / 30, x: Double(i) * 0.004 + (i % 2 == 0 ? 0.01 : -0.01), y: 0, size: 0) }
+        for i in [0, 1, 20, 45, 88, 89] { XCTAssertEqual(path[i].x + Follow.correction(path, path[i].time, over: 1).x, Double(i) * 0.004, accuracy: 0.004, "\(i)") }
+        XCTAssertEqual(Follow.keys((0...100).map { (Double($0) / 10, $0 < 50 ? Double($0) : 50) }, close: 0.1).map(\.time), [0, 5, 10])
+        XCTAssertEqual(Follow.keys((0...100).map { (Double($0) / 10, 7) }, close: 0.1).count, 1)
+    }
+
+    func testAnObjectIsFollowedAndAShakeIsTakenOut() async throws {
+        let name = try await Demo.clip(frames: 60)
+        var l = try await Media.layer(for: name, title: "walk"); l.start = 2
+        // The neck of the figure, one second in. It walks one width in 120 frames.
+        let found = try await Follow.object(name, turns: 0, 1...2, at: CGPoint(x: 0.23, y: 0.39), side: 0.14) { _ in }
+        XCTAssertFalse(found.lost); XCTAssertEqual(found.aspect, 16.0 / 9, accuracy: 0.02)
+        let first = try XCTUnwrap(found.steps.first), last = try XCTUnwrap(found.steps.last)
+        XCTAssertEqual((last.x - first.x) / (last.time - first.time), 0.25, accuracy: 0.02); XCTAssertEqual(last.y, first.y, accuracy: 0.02); XCTAssertEqual(last.size, 1, accuracy: 0.08)
+        let null = Follow.follower(found, of: l, canvas: CGSize(width: 1920, height: 1080))
+        XCTAssertEqual(null.parent, l.id); XCTAssertEqual(null.start, 2); XCTAssertEqual(null[.x].at(1), (0.23 - 0.5) * 1920, accuracy: 25); XCTAssertEqual(null[.x].at(1.9) - null[.x].at(1), 432, accuracy: 40)
+        XCTAssertLessThan(null[.x].keys.count, 12, "a straight walk needs few keyframes")
+        do { _ = try await Follow.face(name, turns: 0, 0...1) { _ in } } catch { print("FACE \(error)") }   // no person in it. It only must not crash.
+
+        let photo = try XCTUnwrap(EffectSamples.photo("EffectSample")), shaky = "test-\(UUID()).mov", size = CGSize(width: 320, height: 192)
+        func off(_ i: Int) -> CGPoint { CGPoint(x: [0, 9, -6, 4, -10, 7, 2, -8][i % 8], y: [3, -5, 6, -2, 4, -7, 1, 5][i % 8]) }
+        func frame(_ i: Int) -> CIImage { photo.transformed(by: CGAffineTransform(scaleX: 1.3, y: 1.3)).transformed(by: CGAffineTransform(translationX: 160 + off(i).x, y: 96 + off(i).y)).cropped(to: CGRect(origin: .zero, size: size)) }
+        defer { try? FileManager.default.removeItem(at: Files.media(shaky)); try? FileManager.default.removeItem(at: Follow.Shelf.file(shaky)) }
+        try await Synthetic.write(to: Files.media(shaky), size: size, frames: 24, fps: 24, draw: frame)
+        let path = try await Follow.wander(shaky, turns: 0, 0...1) { _ in }
+        XCTAssertEqual(path.count, 24)
+        XCTAssertEqual((path[1].x - path[0].x) * 320, 9, accuracy: 0.8); XCTAssertEqual((path[4].x - path[0].x) * 320, -10, accuracy: 1.2); XCTAssertEqual((path[1].y - path[0].y) * 320, 8, accuracy: 0.8)   // up in Core Image is less from the top
+        try Follow.Shelf.shared.keep(path, shaky)
+        var clip = try await Media.layer(for: shaky, title: "shaky"), p = Project(); p.width = 320; p.height = 192
+        func wobble() -> Float { p.layers = [clip]; let a = [8, 9, 10, 11].map { i in pixels(draw(p, (Double(i) + 0.5) / 24, 192, .init(current: { _ in frame(i) })), 160, 96) }; return gap(a[0], a[1]) + gap(a[1], a[2]) + gap(a[2], a[3]) }
+        let before = wobble()
+        clip.addEffect(EffectSpec.named("Stabilizer")!.make())
+        XCTAssertLessThan(wobble(), before * 0.45)
+    }
+
     /// A curve may swing past the range of a setting. That must never stop the app.
     func testEffectsSurviveWildValues() {
         let area = CGRect(x: -80, y: -45, width: 160, height: 90), photo = CIImage(color: .red).cropped(to: CGRect(x: -40, y: -30, width: 80, height: 60))

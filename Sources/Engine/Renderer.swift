@@ -96,7 +96,7 @@ final class Renderer {
                     image = (layer.slowMotion == .flow && pass.final ? flow.between(image, next, phase, context) : nil) ?? EffectSpec.mix(image, next, phase)
                 }
             }
-            image = matte(image, layer, layer.sourceFrame(local), pass.u)
+            image = steadied(matte(image, layer, layer.sourceFrame(local), pass.u), layer, local)
             return fit(image, layer, pass)
         case .image:
             guard let name = layer.media else { return waiting(layer, pass) }
@@ -113,6 +113,15 @@ final class Renderer {
         }
     }
 
+    /// Takes the shakes out of a clip that was studied before.
+    private func steadied(_ image: CIImage, _ layer: Layer, _ local: Double) -> CIImage {
+        guard let v = Self.setting("Stabilizer", layer, local), let path = layer.media.flatMap({ Follow.Shelf.shared.path($0) }) else { return image }
+        let c = Follow.correction(path, layer.sourceTime(local), over: min(max(v("Smoothness"), 0.05), 20)), k = min(max(v("Strength") / 100, 0), 1), e = image.extent
+        let size = min(max(v("Zoom") / 100, 0.1), 10) * exp(c.size * k)
+        let m = CGAffineTransform(translationX: e.midX + c.x * k * e.width, y: e.midY - c.y * k * e.width).rotated(by: v("Turn") > 0.5 ? -c.turn * k : 0).scaledBy(x: size, y: size).translatedBy(x: -e.midX, y: -e.midY)
+        return image.transformed(by: m).cropped(to: e)
+    }
+
     /// Strips of a picture, each a little further back in time.
     private func sliced(_ now: CIImage, _ layer: Layer, _ local: Double, _ time: Double, _ pass: Pass, _ cut: (count: Int, delay: Double, way: Int)) -> CIImage {
         let r = now.extent.isInfinite ? pass.frame : now.extent, n = Double(cut.count)
@@ -121,7 +130,7 @@ final class Renderer {
             let back = Double(k) * cut.delay, then = max(local - back, 0)
             var image = now
             if k > 0, layer.kind == .video {
-                image = pass.frames.past(layer.id, k - 1).flatMap { fit(matte($0, layer, layer.sourceFrame(then), pass.u), layer, pass) } ?? now
+                image = pass.frames.past(layer.id, k - 1).flatMap { fit(steadied(matte($0, layer, layer.sourceFrame(then), pass.u), layer, then), layer, pass) } ?? now
             } else if k > 0 { image = content(layer, then, max(time - back, layer.start), pass) ?? now }
             let at = Double(cut.way % 2 == 0 ? k : cut.count - 1 - k), side = cut.way < 2
             let from = ((side ? r.width : r.height) * at / n).rounded(), to = ((side ? r.width : r.height) * (at + 1) / n).rounded()

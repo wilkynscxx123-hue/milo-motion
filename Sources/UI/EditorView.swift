@@ -327,7 +327,7 @@ struct Notice: View {
         if let text = model.busy ?? model.message {
             HStack { if model.busy != nil { ProgressView().tint(.accent) }; Text(text).font(.label) }
                 .foregroundStyle(Color.paper).padding(Gap.two).surface(.pressed, radius: Round.card, line: .lineStrong).padding(.top, Gap.four + Gap.three).arrive().padding(.horizontal, Gap.three)
-                .onTapGesture { model.message = nil }
+                .onTapGesture { if model.busy != nil { model.working?.cancel() } else { model.message = nil } }
                 .task(id: text) { guard model.busy == nil else { return }; try? await Task.sleep(for: .seconds(4)); if !Task.isCancelled, model.message == text { model.message = nil } }
                 .accessibilityIdentifier("notice")
         }
@@ -341,7 +341,7 @@ struct Preview: View {
     @State private var ready = false
     @State private var zoom = 1.0
     @State private var pan = CGSize.zero
-    private enum Hold { case move(x: Double, y: Double), size(scale: Double, turn: Double, pivot: CGPoint), stretch(Prop, from: Double, pivot: CGPoint) }
+    private enum Hold { case move(x: Double, y: Double), size(scale: Double, turn: Double, pivot: CGPoint), stretch(Prop, from: Double, pivot: CGPoint), spot(UUID, x: Double, y: Double) }
     @State private var hold: Hold?
     @State private var centred = [false, false]   // shows the centre lines while a layer rests on them
     @State private var zoomFrom: Double?
@@ -362,7 +362,7 @@ struct Preview: View {
                 Rectangle().strokeBorder(.white.opacity(0.1), lineWidth: 1 / zoom).allowsHitTesting(false)
                 if centred[0] { Color.accent.frame(width: 1 / zoom).allowsHitTesting(false) }
                 if centred[1] { Color.accent.frame(height: 1 / zoom).allowsHitTesting(false) }
-                if let l = held { outline(l, s, size) }
+                if let l = held { outline(l, s, size); if let e = Self.spotted(l) { spot(e, l, s, size) } }
             }
             .frame(width: size.width, height: size.height)
             .scaleEffect(zoom).offset(pan)
@@ -384,6 +384,13 @@ struct Preview: View {
                     case .stretch(let side, let from, let pivot):
                         let new = Self.stretched(from, around: pivot, from: v.startLocation, to: v.location), t = model.local, tol = model.tolerance
                         model.editLayer("resize") { $0[side].set(new, at: t, tolerance: tol) }
+                    case .spot(let id, let x, let y):
+                        let m = Renderer.matrix(l, model.time, model.project), b = picture(l), t = model.local, tol = model.tolerance
+                        guard abs(m.a * m.d - m.b * m.c) > 1e-9 else { return }
+                        let d = CGSize(width: (v.translation.width - skip.width) / s / zoom, height: (v.translation.height - skip.height) / s / zoom).applying(m.inverted())
+                        model.editLayer("spot") { l in
+                            l[.effect(id, "X")]?.set(min(max(x + d.width / b.width * 100, 0), 100), at: t, tolerance: tol); l[.effect(id, "Y")]?.set(min(max(y + d.height / b.height * 100, 0), 100), at: t, tolerance: tol)
+                        }
                     }
                 } else {
                     if panFrom == nil { panFrom = pan }
@@ -406,7 +413,7 @@ struct Preview: View {
                             pinchFrom = scale
                             if model.value(.prop(.rotation)) != turn { model.editLayer("resize") { $0[.rotation].set(turn, at: t, tolerance: tol) } }
                         case .stretch(let side, let from, _): model.editLayer("resize") { $0[side].set(from, at: t, tolerance: tol) }
-                        case nil: break
+                        case .spot, nil: break
                         }
                         hold = nil
                         centred = [false, false]
@@ -457,6 +464,10 @@ struct Preview: View {
     private func grab(_ l: Layer, _ at: CGPoint, _ area: CGSize, _ s: Double) -> Hold {
         let m = Renderer.matrix(l, model.time, model.project), t = model.local
         func screen(_ p: CGPoint) -> CGPoint { CGPoint(x: p.x * s * zoom + area.width / 2 + pan.width, y: p.y * s * zoom + area.height / 2 + pan.height) }
+        if let e = Self.spotted(l) {
+            let c = screen(place(e, l).applying(m))
+            if hypot(c.x - at.x, c.y - at.y) < 30 { return .spot(e.id, x: l[.effect(e.id, "X")]?.at(t) ?? 50, y: l[.effect(e.id, "Y")]?.at(t) ?? 50) }
+        }
         let pivot = screen(CGPoint(x: l[.anchorX].at(t), y: l[.anchorY].at(t)).applying(m))
         let corners = corners(l, m).map(screen)
         for c in corners where hypot(c.x - at.x, c.y - at.y) < min(28, hypot(c.x - pivot.x, c.y - pivot.y) / 2) {
@@ -506,6 +517,20 @@ struct Preview: View {
         case .null: return CGSize(width: 120, height: 120)
         default: return l.box.map { CGSize(width: $0.width, height: $0.height) } ?? canvas
         }
+    }
+
+    // The box of Object Tracking, which a finger can put on what it should follow.
+    private static func spotted(_ l: Layer) -> Effect? { l.kind == .video ? l.effects.first { $0.type == "Object Tracking" && $0.enabled } : nil }
+    private func picture(_ l: Layer) -> CGSize { Follow.size(l, aspect: l.media.flatMap { Reel.shared.strips[$0]?.aspect } ?? model.project.canvas.width / model.project.canvas.height, canvas: model.project.canvas) }
+    private func place(_ e: Effect, _ l: Layer) -> CGPoint {
+        let b = picture(l), t = model.local
+        return CGPoint(x: ((e.params["X"]?.at(t) ?? 50) / 100 - 0.5) * b.width, y: ((e.params["Y"]?.at(t) ?? 50) / 100 - 0.5) * b.height)
+    }
+    private func spot(_ e: Effect, _ l: Layer, _ s: Double, _ size: CGSize) -> some View {
+        let m = Renderer.matrix(l, model.time, model.project), c = place(e, l), half = picture(l).width * (e.params["Box"]?.at(model.local) ?? 14) / 200
+        let corners = [(-half, -half), (half, -half), (half, half), (-half, half)].map { d -> CGPoint in let p = CGPoint(x: c.x + d.0, y: c.y + d.1).applying(m); return CGPoint(x: p.x * s + size.width / 2, y: p.y * s + size.height / 2) }
+        let frame = Path { p in p.addLines(corners); p.closeSubpath(); p.move(to: CGPoint(x: (corners[0].x + corners[1].x) / 2, y: (corners[0].y + corners[1].y) / 2)); p.addLine(to: CGPoint(x: (corners[2].x + corners[3].x) / 2, y: (corners[2].y + corners[3].y) / 2)); p.move(to: CGPoint(x: (corners[1].x + corners[2].x) / 2, y: (corners[1].y + corners[2].y) / 2)); p.addLine(to: CGPoint(x: (corners[3].x + corners[0].x) / 2, y: (corners[3].y + corners[0].y) / 2)) }
+        return ZStack { frame.stroke(Color.black.opacity(0.6), lineWidth: 3.5 / zoom); frame.stroke(Color.accent, lineWidth: 1.8 / zoom) }.allowsHitTesting(false)
     }
 
     private func outline(_ l: Layer, _ s: Double, _ size: CGSize) -> some View {

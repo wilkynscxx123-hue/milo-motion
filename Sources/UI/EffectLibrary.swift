@@ -187,6 +187,17 @@ final class EffectSamples {
         if ["Matte Fringe", "Smooth Bevel"].contains(spec.id), let key = EffectSpec.named("Green Screen") { input = key.apply([photo], { n in key.params.first { $0.key == n }?.normal ?? 0 }, .init(time: 0, u: u, frame: frame)) }
         let ghost = photo.clampedToExtent().transformed(by: CGAffineTransform(translationX: 34, y: -8).scaledBy(x: 1.25, y: 1.25)).cropped(to: frame)
         let inputs = spec.inputs > 1 ? [input, ghost] : [input]
+        if ["Object Tracking", "Face Tracking"].contains(spec.id) {   // a frame around what is followed
+            let r = CGRect(x: -38, y: -18, width: 76, height: 76), white = CIImage(color: .white)
+            let parts = [CGRect(x: r.minX, y: r.minY, width: 20, height: 4), CGRect(x: r.minX, y: r.minY, width: 4, height: 20), CGRect(x: r.maxX - 20, y: r.minY, width: 20, height: 4), CGRect(x: r.maxX - 4, y: r.minY, width: 4, height: 20),
+                         CGRect(x: r.minX, y: r.maxY - 4, width: 20, height: 4), CGRect(x: r.minX, y: r.maxY - 20, width: 4, height: 20), CGRect(x: r.maxX - 20, y: r.maxY - 4, width: 20, height: 4), CGRect(x: r.maxX - 4, y: r.maxY - 20, width: 4, height: 20)]
+            return Renderer.shared.context.createCGImage(parts.reduce(EffectSpec.tint(photo, 0.55)) { white.cropped(to: $1).composited(over: $0) }.cropped(to: frame), from: frame)
+        }
+        if spec.id == "Stabilizer" {   // the shaky picture behind the steady one
+            let shaky = photo.transformed(by: CGAffineTransform(translationX: 10, y: -7).rotated(by: 0.09)), steady = photo.transformed(by: CGAffineTransform(scaleX: 0.74, y: 0.74))
+            let edge = CIImage(color: .white).cropped(to: steady.extent.insetBy(dx: -2, dy: -2))
+            return Renderer.shared.context.createCGImage(steady.composited(over: edge).composited(over: EffectSpec.tint(shaky, 0.35)).composited(over: CIImage(color: .black).cropped(to: frame)).cropped(to: frame), from: frame)
+        }
         if spec.id == "Time Slice" {   // strips that lag behind a picture on its way down
             return Renderer.shared.context.createCGImage((0..<5).reduce(photo) { out, k in
                 let w = frame.width / 5, moved = photo.clampedToExtent().transformed(by: CGAffineTransform(translationX: 0, y: Double(k) * frame.height * 0.09))
