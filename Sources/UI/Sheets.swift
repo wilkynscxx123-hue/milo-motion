@@ -72,19 +72,24 @@ struct ProjectSheet: View {
     private func bind(_ k: WritableKeyPath<Project, Int>, _ tag: String) -> Binding<Int> { Binding(get: { model.project[keyPath: k] }, set: { v in model.edit("canvas") { $0[keyPath: k] = v } }) }
 }
 
+/// The usual choices, plus the one in use. An imported project can have any size or speed, and a picker without it shows nothing.
+func choices(_ usual: [Int], _ now: Int) -> [Int] { usual.contains(now) ? usual : (usual + [now]).sorted() }
+
 struct CanvasFields: View {
     @Binding var width: Int
     @Binding var height: Int
     @Binding var fps: Int
     private static let shapes: [(String, Int, Int)] = [("16:9", 16, 9), ("9:16", 9, 16), ("1:1", 1, 1), ("4:5", 4, 5), ("4:3", 4, 3), ("21:9", 21, 9)]
     private var short: Int { min(width, height) }
+    private var shape: String { Self.shapes.first { $0.1 * height == $0.2 * width || abs(Double($0.1) / Double($0.2) - Double(width) / Double(height)) < 0.01 }?.0 ?? "" }
 
     var body: some View {
-        Picker("Shape", selection: Binding(get: { Self.shapes.first { $0.1 * height == $0.2 * width || abs(Double($0.1) / Double($0.2) - Double(width) / Double(height)) < 0.01 }?.0 ?? "" }, set: { n in if let s = Self.shapes.first(where: { $0.0 == n }) { set(s.1, s.2, short) } })) {
+        Picker("Shape", selection: Binding(get: { shape }, set: { n in if let s = Self.shapes.first(where: { $0.0 == n }) { set(s.1, s.2, short) } })) {
             ForEach(Self.shapes, id: \.0) { Text($0.0).tag($0.0) }
+            if shape.isEmpty { Text(verbatim: "\(width) × \(height)").tag("") }
         }
-        Picker("Size", selection: Binding(get: { short }, set: { set(width, height, $0) })) { ForEach([720, 1080, 1440, 2160], id: \.self) { Text(verbatim: "\($0)p").tag($0) } }
-        Picker("Frame rate", selection: $fps) { ForEach([24, 25, 30, 60, 120], id: \.self) { Text("\($0) fps").tag($0) } }
+        Picker("Size", selection: Binding(get: { short }, set: { set(width, height, $0) })) { ForEach(choices([720, 1080, 1440, 2160], short), id: \.self) { Text(verbatim: "\($0)p").tag($0) } }
+        Picker("Frame rate", selection: $fps) { ForEach(choices([24, 25, 30, 60, 120], fps), id: \.self) { Text("\($0) fps").tag($0) } }
     }
     private func set(_ w: Int, _ h: Int, _ s: Int) {
         let even = { (v: Double) in Int((v / 2).rounded()) * 2 }, k = Double(s) / Double(min(w, h))
@@ -125,8 +130,8 @@ struct ExportSheet: View {
                 case .idle, .failed:
                     if case .failed(let why) = exporter.state { Section { Label(why, systemImage: "exclamationmark.triangle").foregroundStyle(Color.danger) } }
                     Section {
-                        Picker("Size", selection: $short) { ForEach([720, 1080, 1440, 2160], id: \.self) { Text(verbatim: $0 == 2160 ? "4K" : "\($0)p").tag($0) } }
-                        Picker("Frame rate", selection: $fps) { ForEach(Array(Set([24, 30, 60, 120, project.fps])).sorted(), id: \.self) { Text("\($0) fps").tag($0) } }
+                        Picker("Size", selection: $short) { ForEach(choices([720, 1080, 1440, 2160], min(project.width, project.height)), id: \.self) { Text(verbatim: $0 == 2160 ? "4K" : "\($0)p").tag($0) } }
+                        Picker("Frame rate", selection: $fps) { ForEach(choices([24, 30, 60, 120], project.fps), id: \.self) { Text("\($0) fps").tag($0) } }
                         Toggle("Smaller file (HEVC)", isOn: $hevc)
                         LabeledContent("Video") { Text(verbatim: "\(clock(project.duration, project.fps)) at \(width) × \(height)").foregroundStyle(Color.soft) }
                     } footer: { if let w = warning { Text(w).foregroundStyle(Color.sand) } }

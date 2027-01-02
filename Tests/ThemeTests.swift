@@ -13,6 +13,10 @@ final class ThemeTests: XCTestCase {
         XCTAssertEqual(width(normal, "1111"), width(normal, "8888"), accuracy: 0.01, "the timecode must not wobble")
     }
 
+    func testPickersShowWhatAnImportedProjectUses() {
+        XCTAssertEqual(choices([24, 30, 60], 30), [24, 30, 60]); XCTAssertEqual(choices([24, 30, 60], 50), [24, 30, 50, 60])
+    }
+
     func testFaderDragsAreRelativeAndStayInRange() {
         XCTAssertEqual(Fader.moved(20, by: 0.1, in: -100...100), 40, accuracy: 1e-9)
         XCTAssertEqual(Fader.moved(90, by: 0.5, in: -100...100), 100)

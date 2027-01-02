@@ -4,7 +4,7 @@ import Photos
 import SwiftUI
 
 enum Panel: String, CaseIterable, Identifiable {
-    case tools = "Tools", add = "Add", edit = "Edit", move = "Move", effects = "Effects", looks = "Looks", content = "Style"
+    case tools = "Tools", add = "Add", content = "Style", edit = "Edit", move = "Move", effects = "Effects", looks = "Looks"   // in the order of the tool bar
     case speed = "Speed", sound = "Sound", blend = "Blend", link = "Link"
     var id: String { rawValue }
     var symbol: String {
