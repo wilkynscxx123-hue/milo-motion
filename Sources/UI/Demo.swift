@@ -87,6 +87,12 @@ enum Demo {
     @MainActor private(set) static var failure: String?
     @MainActor private static var made = false   // the home screen asks again each time it appears
 
+    /// A phone that freezes while a new title opens, which a slow test machine only does now and then.
+    @MainActor static func stallIfAsked() {
+        guard ProcessInfo.processInfo.environment["STALL"] != nil else { return }
+        for (after, seconds) in [(0.3, 3.0), (3.7, 2.0)] { DispatchQueue.main.asyncAfter(deadline: .now() + after) { Thread.sleep(forTimeInterval: seconds) } }
+    }
+
     @MainActor static func projectIfAsked(_ library: Library) async -> Project? {
         let args = ProcessInfo.processInfo.arguments
         guard args.contains("-demo"), !made else { return nil }

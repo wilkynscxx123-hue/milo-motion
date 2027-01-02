@@ -8,6 +8,7 @@ final class FlowTests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-demo"]
         app.launchEnvironment["GOOGLE"] = name.contains("Moderator") ? "mia@example.com" : "ada@example.com"
+        if name.contains("LayerTools") { app.launchEnvironment["STALL"] = "1" }   // the phone is busy just when a new title wants the keyboard
         if name.contains("Welcome") {
             app.launchArguments.append("-welcome"); app.launch()
             XCTAssertTrue(app.buttons["google"].waitForExistence(timeout: 60)); sleep(1); shot("welcome")
@@ -206,7 +207,7 @@ final class FlowTests: XCTestCase {
         // A new title is ready to type, and the first words replace the ones it came with.
         app.buttons["Add layer"].tap(); sleep(1); app.buttons["Text"].firstMatch.tap(); sleep(1); app.buttons["Plain"].tap()
         let field = app.descendants(matching: .any)["text field"].firstMatch
-        XCTAssertTrue(field.waitForExistence(timeout: 5)); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "the keyboard opens by itself"); sleep(1)
+        XCTAssertTrue(field.waitForExistence(timeout: 5)); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 15), "the keyboard opens by itself"); sleep(1)
         field.typeText("Hi"); sleep(1); shot("new title")
         XCTAssertEqual(field.value as? String, "Hi")
     }

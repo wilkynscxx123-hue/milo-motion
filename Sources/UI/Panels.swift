@@ -334,13 +334,15 @@ struct PanelView: View {
                 TextField("Text", text: Binding(get: { model.layer?.text ?? "" }, set: { v in model.editLayer("text") { $0.text = v; $0.name = v.isEmpty ? "Text" : String(v.prefix(24)) } }), axis: .vertical)
                     .lineLimit(1...4).field().accessibilityIdentifier("text field").focused($writing)
                     .task(id: l.id) {   // a new title opens ready to type
-                        // A busy phone can miss the first request, so it asks until the writing starts, which clears `fresh`.
-                        for _ in 0..<12 {
-                            guard model.fresh == l.id else { return }
+                        guard model.fresh == l.id else { return }
+                        #if DEBUG
+                        Demo.stallIfAsked()
+                        #endif
+                        // A busy phone can miss the request, and SwiftUI does not repeat it. Then the box itself is asked. Once the writing starts, `fresh` is cleared.
+                        for n in 0..<20 {
                             try? await Task.sleep(for: .milliseconds(350))
                             guard !Task.isCancelled, model.fresh == l.id else { return }
-                            if writing { writing = false; await Task.yield() }   // asked before, and nothing came of it
-                            writing = true
+                            if n == 0 { writing = true } else { Self.write(in: model.layer?.text ?? "") }
                         }
                     }
                     .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { note in
@@ -372,6 +374,14 @@ struct PanelView: View {
                 spacing("Height", "Line height", \.leading, 60...220)
             }
         }
+    }
+    /// Opens the keyboard on the box that shows these words.
+    private static func write(in text: String) {
+        func box(_ v: UIView) -> UITextView? { (v as? UITextView).flatMap { $0.text == text && $0.isEditable ? $0 : nil } ?? v.subviews.lazy.compactMap(box).first }
+        let window = UIApplication.shared.connectedScenes.compactMap { ($0 as? UIWindowScene)?.keyWindow }.first, found = window.flatMap(box), took = found?.becomeFirstResponder() ?? false
+        #if DEBUG
+        NSLog("DEMO keyboard asked again, box %@, took it %@", found == nil ? "missing" : "there", took ? "yes" : "no")
+        #endif
     }
     /// The first words replace the ones a new title comes with. After that, writing goes on at the end unless a tap chose a spot.
     private func place(_ box: UITextView, _ id: UUID) {
