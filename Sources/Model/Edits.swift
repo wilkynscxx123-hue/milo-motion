@@ -97,6 +97,13 @@ extension Project {
     /// Copies for pasting, with members of a group included.
     func copy(_ id: UUID) -> [Layer] { layers.filter { isLinked($0.id, to: id, by: \.group) } }
 
+    /// Adds effects to every video and picture, apart from locked ones and the one they came from.
+    mutating func addEffects(_ look: Look, toClipsExcept source: UUID?) -> Int {
+        let clips = layers.indices.filter { [.video, .image].contains(layers[$0].kind) && !layers[$0].locked && layers[$0].id != source }
+        for i in clips { layers[i].apply(look) }
+        return clips.count
+    }
+
     mutating func paste(_ copied: [Layer], at time: Double) -> UUID? {
         guard let origin = copied.map(\.start).min() else { return nil }
         let ids = Dictionary(uniqueKeysWithValues: copied.map { ($0.id, UUID()) })

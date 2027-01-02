@@ -171,7 +171,7 @@ struct PanelView: View {
                 LazyVGrid(columns: Self.tiles, spacing: Gap.one) {
                     PhotosPicker(selection: $picks, matching: .any(of: [.videos, .images])) { Tile(title: "Photos", symbol: "photo.on.rectangle") }
                     tile("Files", "folder") { files = true }
-                    if !EditorModel.clipboard.isEmpty { tile("Paste layer", "doc.on.clipboard") { model.paste() } }
+                    if !EditorModel.clipboard.layers.isEmpty { tile("Paste layer", "doc.on.clipboard") { model.paste() } }
                 }
             case .audio:
                 LazyVGrid(columns: Self.tiles, spacing: Gap.one) {
@@ -228,7 +228,7 @@ struct PanelView: View {
                 button("Split", "scissors") { model.split() }
                 button("Duplicate", "plus.square.on.square") { model.duplicate() }
                 button("Copy", "doc.on.doc") { model.copy() }
-                if !EditorModel.clipboard.isEmpty { button("Paste", "doc.on.clipboard") { model.paste() } }
+                if !EditorModel.clipboard.layers.isEmpty { button("Paste", "doc.on.clipboard") { model.paste() } }
                 button("Delete", "trash") { model.delete() }
                 button("Delete and close gap", "arrow.left.to.line") { model.delete(ripple: true) }
             }
@@ -289,9 +289,16 @@ struct PanelView: View {
         Group {
             HStack { EffectMenu(model: model); if model.layer?.chain == nil { Text("Wired in the node view").font(.micro).foregroundStyle(Color.muted) } }
             if let l = model.layer {
+                Flow {
+                    if !l.effects.isEmpty { button("Copy effects", "doc.on.doc") { model.copyEffects() } }
+                    if EditorModel.clipboard.look != nil {
+                        if EditorModel.clipboard.source != l.id { button("Paste effects", "doc.on.clipboard") { model.pasteEffects() } }
+                        button("Paste to every clip", "square.stack.3d.down.right") { model.pasteEffectsEverywhere() }
+                    }
                 let ordered = l.chain?.compactMap { id in l.effects.first { $0.id == id } } ?? l.effects
                 ForEach(ordered) { e in EffectControls(model: model, effect: e).padding(Gap.one).surface(radius: Round.card) }
                 if l.effects.isEmpty { Text("No effects yet.").font(.note).foregroundStyle(Color.muted) }
+                }
             }
         }
     }

@@ -132,6 +132,17 @@ final class FlowTests: XCTestCase {
         XCTAssertGreaterThan(clips.count, before, "the copy shows in the timeline")
         app.buttons["Undo"].tap(); sleep(1)
         XCTAssertEqual(clips.count, before)
+        // The title's effects go onto the clip.
+        app.descendants(matching: .any)["clip-Title"].firstMatch.tap(); sleep(1); tool("Effects")
+        reach("Copy effects"); clips.firstMatch.tap(); sleep(1); tool("Effects")
+        XCTAssertTrue(app.buttons["Paste to every clip"].exists); reach("Paste effects"); shot("effects pasted")
+        XCTAssertTrue(app.buttons["Undo"].isEnabled)
+    }
+    /// Scrolls the panel until the button can be tapped.
+    private func reach(_ name: String) {
+        let b = app.buttons[name], panel = app.descendants(matching: .any)["panel"].firstMatch
+        for _ in 0..<5 where !b.isHittable { panel.swipeUp() }
+        XCTAssertTrue(b.isHittable, name); b.tap(); sleep(1)
     }
     private func tool(_ t: String) {
         let b = app.buttons["tool-\(t)"]

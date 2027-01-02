@@ -66,6 +66,15 @@ final class ModelTests: XCTestCase {
         p.ungroup(n); XCTAssertEqual(p.layers.count, 2); XCTAssertTrue(p.layers.allSatisfy { $0.group == nil })
     }
 
+    func testEffectsGoToEveryOtherUnlockedClip() {
+        var p = Project(), from = video(), own = video(1), kept = video(2)
+        from.addEffect(EffectSpec.named("Lens")!.make()); own.addEffect(EffectSpec.named("Shake")!.make()); kept.locked = true
+        p.layers = [from, own, kept, Layer(name: "Title", kind: .text)]
+        XCTAssertEqual(p.addEffects(Look(name: "", effects: from.effects, wires: from.wires), toClipsExcept: from.id), 1)
+        XCTAssertEqual(p.layers.map(\.effects.count), [1, 2, 0, 0], "its own effect stays, and the new one comes after it")
+        XCTAssertEqual(p[own.id]!.chain?.count, 2); XCTAssertNotEqual(p[own.id]!.effects.last!.id, from.effects[0].id)
+    }
+
     func testDuplicatesLandRightAboveInTheSameGroup() {
         var p = Project()
         let low = video(0), mid = video(2), high = video(1)

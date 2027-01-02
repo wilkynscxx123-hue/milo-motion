@@ -35,6 +35,16 @@ enum Source: String, CaseIterable {
 }
 
 /// The one editing session behind all workspace layouts.
+/// What was copied, from one project to the next. Watched, so the paste buttons show up at once.
+@MainActor @Observable
+final class Clipboard {
+    var layers: [Layer] = []
+    private(set) var look: Look?        // the effects alone
+    private(set) var source: UUID?      // the layer they came from
+    func take(_ l: Layer) { look = Look(name: l.name, effects: l.effects, wires: l.wires); source = l.id }
+    func clear() { layers = []; look = nil; source = nil }
+}
+
 @MainActor @Observable
 final class EditorModel {
     private(set) var project: Project
@@ -57,7 +67,7 @@ final class EditorModel {
     var snapping = true
     let player = AVPlayer()
 
-    static var clipboard: [Layer] = []
+    static let clipboard = Clipboard()
 
     @ObservationIgnored private let library: Library
     @ObservationIgnored private var timeline: Timeline?
@@ -282,8 +292,21 @@ final class EditorModel {
         edit { ripple ? $0.rippleDelete(id) : $0.remove(id) }
         selection = nil
     }
-    func copy() { if let id = selection { Self.clipboard = project.copy(id); message = "Copied" } }
-    func paste() { let at = time; put(Self.clipboard) { $0.paste($1, at: at) } }
+    func copy() {
+        guard let l = layer else { return }
+        Self.clipboard.layers = project.copy(l.id)
+        if !l.effects.isEmpty { Self.clipboard.take(l) }
+        message = "Copied"
+    }
+    func paste() { let at = time; put(Self.clipboard.layers) { $0.paste($1, at: at) } }
+    func copyEffects() { if let l = layer { Self.clipboard.take(l); message = "Effects copied" } }
+    func pasteEffects() { if let look = Self.clipboard.look { editLayer { $0.apply(look) } } }
+    func pasteEffectsEverywhere() {
+        guard let look = Self.clipboard.look else { return }
+        var n = 0
+        edit { n = $0.addEffects(look, toClipsExcept: Self.clipboard.source) }
+        message = n == 0 ? "There are no other unlocked clips." : "Added the effects to \(n) clip\(n == 1 ? "" : "s")"
+    }
     func duplicate() { if let id = selection, put(project.copy(id), { $0.duplicate(id, $1) }) { message = "Duplicated. The copy is right above." } }
     /// Every copy gets its own cutout frames, so correcting one never changes the other.
     @discardableResult private func put(_ layers: [Layer], _ place: (inout Project, [Layer]) -> UUID?) -> Bool {

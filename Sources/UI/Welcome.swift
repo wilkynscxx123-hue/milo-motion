@@ -91,7 +91,7 @@ struct AccountSheet: View {
     private func signOut(anyway: Bool = false) {
         busy = true
         Task {
-            if await drive.signOut(anyway: anyway) { EditorModel.clipboard = []; await community.signOut(); if !anyway { Thumbs.shared.clear() } } else { stuck = true }
+            if await drive.signOut(anyway: anyway) { EditorModel.clipboard.clear(); await community.signOut(); if !anyway { Thumbs.shared.clear() } } else { stuck = true }
             busy = false
         }
     }
