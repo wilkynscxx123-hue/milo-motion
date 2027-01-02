@@ -54,6 +54,19 @@ final class RenderTests: XCTestCase {
         }
     }
 
+    /// A layer waiting beside the canvas comes into view when its group slides over.
+    func testGroupsBringInWhatLiesBesideTheCanvas() {
+        var p = Project(), l = star(); p.width = 1920; p.height = 1080; p.layers = [l]
+        let plain = pixels(draw(p, 0, 360), 160, 90)
+        l[.x] = Animated(1900); p.layers = [l]
+        let g = p.group([l.id])!
+        XCTAssertGreaterThan(gap(plain, pixels(draw(p, 0, 360), 160, 90)), 0.001, "out of view for now")
+        p[g]?[.x] = Animated(-1900)
+        XCTAssertLessThan(gap(plain, pixels(draw(p, 0, 360), 160, 90)), 0.001)
+        p[g]?.open = nil
+        XCTAssertGreaterThan(gap(plain, pixels(draw(p, 0, 360), 160, 90)), 0.001, "older projects and imported scenes look as they did")
+    }
+
     func testEveryEffectDrawsAndMatchesAcrossResolutions() {
         for spec in EffectSpec.all {
             var p = Project(), l = star()

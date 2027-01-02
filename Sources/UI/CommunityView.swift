@@ -193,7 +193,7 @@ struct PostsView<Header: View>: View {
                         Button("Try again") { Task { if posts.isEmpty { await list.refresh() } else { await list.next() } } }.buttonStyle(Chip(on: true, height: 40))
                     }.padding(Gap.three)
                 } else if list.loading { ProgressView().padding(Gap.three) }
-                else if list.loaded, posts.isEmpty { Blank(empty.title, symbol: "bubble.left.and.bubble.right", hint: empty.hint) }
+                else if list.loaded, posts.isEmpty { Blank(empty.title, symbol: "bubble.left.and.bubble.right", hint: empty.hint, inset: 0) }
             }.padding(.horizontal, Gap.two).padding(.vertical, Gap.one).frame(maxWidth: 640).frame(maxWidth: .infinity)
         }
         // Its own task: the list changing under the spinner must not cancel the refresh.

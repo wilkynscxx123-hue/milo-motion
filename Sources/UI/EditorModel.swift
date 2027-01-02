@@ -371,6 +371,8 @@ final class EditorModel {
             let hits = try await Task.detached { try await Beats.find(in: Files.media(name)) }.value
             var out: [Double] = []
             for s in l.segments() { out += hits.filter { $0 >= s.source && $0 < s.source + s.length * s.rate }.map { l.start + s.local + ($0 - s.source) / s.rate } }
+            let moved = (project[l.id]?.start ?? l.start) - l.start   // the clip may have been dragged meanwhile
+            out = out.map { $0 + moved }
             edit { $0.beats = out }
             message = out.isEmpty ? "No clear beats found. Tap the marker button to add your own." : "\(out.count) beat\(out.count == 1 ? "" : "s") marked"
         } catch { message = error.localizedDescription }
@@ -391,13 +393,13 @@ final class EditorModel {
         busy = "Listening on this device"
         defer { busy = nil }
         do {
-            let lines = try await Captions.make(for: l)
+            let lines = try await Captions.make(for: l), moved = (project[l.id]?.start ?? l.start) - l.start   // dragged meanwhile
             edit { p in
                 for line in lines {
                     var t = Layer(name: line.text, kind: .text)
                     t.text = line.text
                     t.size = 84
-                    t.start = line.start
+                    t.start = max(line.start + moved, 0)
                     t.duration = line.end - line.start
                     t[.y] = Animated(p.canvas.height * 0.34)
                     p.layers.append(t)

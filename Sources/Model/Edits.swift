@@ -82,6 +82,7 @@ extension Project {
         g.start = members.map(\.start).min()!
         g.duration = members.map(\.end).max()! - g.start
         g.group = members[0].group
+        g.open = true
         for i in layers.indices where ids.contains(layers[i].id) { layers[i].group = g.id }
         layers.insert(g, at: top + 1)
         return g.id

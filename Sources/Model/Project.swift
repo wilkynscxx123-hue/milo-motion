@@ -130,6 +130,7 @@ struct Layer: Codable, Equatable, Identifiable {
     var lettering: Lettering?         // missing in older projects, and while nothing differs from the usual
     var shape = ShapeKind.rounded
     var box: Box?
+    var open: Bool?                   // a group that keeps what lies beside the canvas. Older groups and scenes from other apps cut it off.
 
     var effects: [Effect] = []        // effects are the nodes...
     var wires: [Wire] = []            // ...and these connect them. Empty effects means source -> output.

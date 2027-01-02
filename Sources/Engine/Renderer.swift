@@ -23,7 +23,7 @@ final class Renderer {
         let pass = Pass(project: project, u: size.height / project.canvas.height, size: size, frames: frames, final: final)
         let bg = project.background
         let base = CIImage(color: CIColor(red: bg.r, green: bg.g, blue: bg.b, alpha: bg.a)).cropped(to: pass.frame)
-        return compose(nil, over: base, time, pass).cropped(to: pass.frame)
+        return compose(nil, over: base, time, pass, in: pass.frame)
             .transformed(by: CGAffineTransform(translationX: size.width / 2, y: size.height / 2))
     }
 
@@ -36,13 +36,13 @@ final class Renderer {
         var frame: CGRect { CGRect(x: -size.width / 2, y: -size.height / 2, width: size.width, height: size.height) }
     }
 
-    private func compose(_ group: UUID?, over base: CIImage, _ time: Double, _ pass: Pass) -> CIImage {
+    private func compose(_ group: UUID?, over base: CIImage, _ time: Double, _ pass: Pass, in area: CGRect) -> CIImage {
         var out = base
         for layer in pass.project.layers where layer.group == group && layer.isVisual && !layer.hidden {
             let local = time - layer.start
             guard local >= -1e-6, local < layer.duration - 1e-6 else { continue }
             if layer.kind == .adjustment {
-                let changed = effects(layer, on: out, local, pass).cropped(to: pass.frame)
+                let changed = effects(layer, on: out, local, pass).cropped(to: area)
                 out = EffectSpec.mix(out, changed, layer[.opacity].at(local) / 100)
                 continue
             }
@@ -50,7 +50,7 @@ final class Renderer {
             image = effects(layer, on: image, local, pass)
             image = place(image, layer, time, pass)
             image = EffectSpec.fade(image, layer[.opacity].at(local) / 100)
-            out = (layer.blend.masks ? keep(out, by: image, layer.blend).composited(over: base) : blend(image, over: out, layer.blend)).cropped(to: pass.frame)
+            out = (layer.blend.masks ? keep(out, by: image, layer.blend).composited(over: base) : blend(image, over: out, layer.blend)).cropped(to: area)
         }
         return out
     }
@@ -80,7 +80,9 @@ final class Renderer {
         case .text, .shape:
             return drawn(layer, local, pass)
         case .group:
-            return trim(compose(layer.id, over: CIImage.empty(), time, pass).cropped(to: pass.frame), layer, pass)
+            // A group can be moved, so what lies beside the canvas may still come into view. Effects measure the picture they get, so theirs stays the canvas.
+            let area = layer.open == true && layer.effects.isEmpty ? pass.frame.insetBy(dx: -2 * pass.size.width, dy: -2 * pass.size.height) : pass.frame
+            return trim(compose(layer.id, over: CIImage.empty(), time, pass, in: area), layer, pass)
         case .audio, .null, .adjustment:
             return nil
         }
