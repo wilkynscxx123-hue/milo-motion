@@ -76,7 +76,8 @@ struct EffectLibrary: View {
 final class EffectSamples {
     static let shared = EffectSamples()
     private(set) var images: [String: UIImage] = [:]
-    @ObservationIgnored private var started = false, filtered = false
+    @ObservationIgnored private var started = false
+    @ObservationIgnored private var filtered = false
 
     func prepare() {
         guard !started else { return }
