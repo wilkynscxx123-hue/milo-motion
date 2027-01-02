@@ -145,7 +145,7 @@ final class Library {
     }
 
     /// Removes media and mattes nothing uses. Skipped if any project could not be read, since it may still need them.
-    func cleanUp() {
+    func cleanUp(keeping fonts: [String]) {
         guard unreadable == 0 else { return }
         let layers = projects.flatMap(\.layers)
         let media = Set(layers.compactMap(\.media)), mattes = Set(layers.compactMap { $0.cutout?.id.uuidString })
@@ -156,7 +156,7 @@ final class Library {
         }
         sweep(Files.root.appending(path: "Media"), keep: media)
         sweep(Files.mattes, keep: mattes)
-        sweep(Files.root.appending(path: "Fonts"), keep: Set(layers.map { $0.font + ".ttf" }))
+        sweep(Files.root.appending(path: "Fonts"), keep: Set((layers.map(\.font) + fonts).map { $0 + ".ttf" }))
     }
 }
 
@@ -178,10 +178,16 @@ final class Presets {
     var workspaces: [Workspace] { didSet { store(workspaces, "workspaces") } }
     var recent: [String] { didSet { store(recent, "effects.recent") } }
     var favorites: [String] { didSet { store(favorites, "effects.favorites") } }
+    /// Fonts the person brought in themselves. They stay, also while no title uses them.
+    var fonts: [String] { didSet { store(fonts, "fonts") } }
+    var recentFonts: [String] { didSet { store(recentFonts, "fonts.recent") } }
+    var favoriteFonts: [String] { didSet { store(favoriteFonts, "fonts.favorites") } }
 
     /// What travels with the account.
-    struct Kept: Codable, Equatable { var looks: [Look], curves: [NamedEase], workspaces: [Workspace], recent: [String], favorites: [String] }
-    var kept: Kept { Kept(looks: looks, curves: curves, workspaces: workspaces, recent: recent, favorites: favorites) }
+    struct Kept: Codable, Equatable { var looks: [Look], curves: [NamedEase], workspaces: [Workspace], recent: [String], favorites: [String]
+        var fonts: [String]?, recentFonts: [String]?, favoriteFonts: [String]?   // missing in what older versions saved
+    }
+    var kept: Kept { Kept(looks: looks, curves: curves, workspaces: workspaces, recent: recent, favorites: favorites, fonts: fonts, recentFonts: recentFonts, favoriteFonts: favoriteFonts) }
     var onChange: () -> Void = {}
     private(set) var dirty = false { didSet { disk.set(dirty, forKey: "presets.dirty") } }           // changed here since it was last saved
     private(set) var stamp: String? { didSet { disk.set(stamp, forKey: "presets.stamp") } }         // the version this device has seen
@@ -198,17 +204,22 @@ final class Presets {
             k.workspaces += mine.workspaces.filter { m in !theirs.workspaces.contains { $0.name == m.name } }
             k.recent = mine.recent + theirs.recent.filter { !mine.recent.contains($0) }
             k.favorites += mine.favorites.filter { !theirs.favorites.contains($0) }
+            func join(_ a: [String]?, _ b: [String]?) -> [String] { (a ?? []) + (b ?? []).filter { a?.contains($0) != true } }
+            k.fonts = join(theirs.fonts, mine.fonts)
+            k.recentFonts = join(mine.recentFonts, theirs.recentFonts)
+            k.favoriteFonts = join(theirs.favoriteFonts, mine.favoriteFonts)
         }
         set(k)
         self.stamp = stamp
         dirty = both && k != theirs
     }
     func sent(_ k: Kept, _ stamp: String) { self.stamp = stamp; dirty = kept != k }
-    func clear() { set(Kept(looks: [], curves: [], workspaces: [], recent: [], favorites: [])); stamp = nil; dirty = false }
+    func clear() { set(Kept(looks: [], curves: [], workspaces: [], recent: [], favorites: [], fonts: [], recentFonts: [], favoriteFonts: [])); stamp = nil; dirty = false }
     private func set(_ k: Kept) {
         quiet = true
         defer { quiet = false }
         looks = k.looks; curves = k.curves; workspaces = k.workspaces; recent = k.recent; favorites = k.favorites
+        fonts = k.fonts ?? fonts; recentFonts = k.recentFonts ?? recentFonts; favoriteFonts = k.favoriteFonts ?? favoriteFonts
     }
 
     init(_ disk: UserDefaults = .standard) {
@@ -222,6 +233,9 @@ final class Presets {
         workspaces = load("workspaces")
         recent = load("effects.recent")
         favorites = load("effects.favorites")
+        fonts = load("fonts")
+        recentFonts = load("fonts.recent")
+        favoriteFonts = load("fonts.favorites")
         stamp = disk.string(forKey: "presets.stamp")
         // Versions before accounts never marked anything as changed.
         dirty = was ?? !(looks.isEmpty && curves.isEmpty && workspaces.isEmpty && favorites.isEmpty)

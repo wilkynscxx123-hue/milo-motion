@@ -22,10 +22,14 @@ struct EditorView: View {
     private var work: Workspace { model.project.layout }
     private var docks: [Dock] { (work.inspector ? [.inspector] : []) + (work.graph ? [.graph] : []) + (work.nodes ? [.nodes] : []) }
 
+    /// Layer Stack keeps its menu out of the way until the plus is tapped.
+    private var tucked: Bool { work.mode == .layers && docks == [.inspector] }
+    private var closed: Bool { tucked && !open }
+
     var body: some View {
         GeometryReader { geo in
             // With nothing selected the panel only offers a row of things to add, so the timeline gets the rest.
-            let panel = docks == [.inspector] && model.layer == nil ? max(geo.size.height * 0.18, 136) : geo.size.height * 0.26
+            let panel = docks == [.inspector] && model.layer == nil ? max(geo.size.height * 0.18, 136) : geo.size.height * (tucked ? 0.29 : 0.26)
             // Wide pictures leave bars in portrait. A strip of the timeline takes that room, so keyframes stay in reach while a tool is open.
             let strip: CGFloat = 78, bars: CGFloat = work.quickBar ? 216 : 166, tall: CGFloat = geo.size.width * model.project.canvas.height / model.project.canvas.width
             let spare: CGFloat = geo.size.height * 0.66 - bars - tall
@@ -41,7 +45,7 @@ struct EditorView: View {
                         transport.arrive(2)
                         if wide { timeline.arrive(3) }
                     }
-                    if wide {
+                    if wide, closed { } else if wide {
                         VStack(spacing: 0) {
                             if work.quickBar { quickBar.arrive(3) }
                             side.arrive(3)
@@ -51,9 +55,9 @@ struct EditorView: View {
                         VStack(spacing: 0) {
                             if work.quickBar, !typing { quickBar.arrive(3) }
                             // Together always as tall, so the picture never jumps.
-                            if !typing, !using || peek > 0 { timeline.frame(height: using ? peek : docks.isEmpty ? lower : lower - panel).arrive(3) }
+                            if !typing, !using || peek > 0 { timeline.frame(height: using ? peek : docks.isEmpty || closed ? lower : lower - panel).arrive(3) }
                             if using { self.panel().frame(height: typing ? 150 : lower - peek) }
-                            else if !docks.isEmpty { dockView.frame(height: typing ? 170 : panel).arrive(4) }
+                            else if !docks.isEmpty, !closed { dockView.frame(height: typing ? 170 : panel).arrive(4) }
                             if !work.inspector, !typing { tools().arrive(4) }
                         }
                     }
@@ -74,6 +78,7 @@ struct EditorView: View {
             }.presentationDetents([.medium, .large]).preferredColorScheme(.dark)
         }
         .fullScreenCover(isPresented: $model.cutting) { CutoutScreen(model: model) }
+        .onChange(of: work.mode) { open = false }
         .onAppear { drive.editing = model.project.id }
         .onDisappear { drive.editing = nil }
         .onChange(of: phase) { _, p in if p != .active { model.pause(); model.saveNow() } }
@@ -120,7 +125,17 @@ struct EditorView: View {
         }.padding(.horizontal, Gap.one).frame(height: 44).background(Color.panel, ignoresSafeAreaEdges: []).hairline(.top)
     }
 
-    private var timeline: some View { EditorTimeline(model: model, style: work.timeline, fit: fit) { model.selection = nil; open = false } }
+    private var timeline: some View {
+        EditorTimeline(model: model, style: work.timeline, fit: fit, room: closed ? 80 : 0) { model.selection = nil; open = false }
+            .overlay(alignment: .bottomTrailing) { if closed { plus } }
+    }
+
+    private var plus: some View {
+        Button { open = true } label: {
+            Image(systemName: "plus").font(.system(size: 24, weight: .semibold)).foregroundStyle(Color.plus).frame(width: 56, height: 56)
+                .background(Color.black, in: Circle()).overlay { Circle().strokeBorder(Color.plus, lineWidth: 2) }.contentShape(Circle())
+        }.buttonStyle(Press()).padding(Gap.two).accessibilityLabel(model.layer == nil ? "Add" : "Open tools").accessibilityIdentifier("open menu")
+    }
 
     /// `fixed` when nothing else could take its place, so there is nothing to close.
     private func panel(fixed: Bool = false) -> some View {
@@ -130,7 +145,7 @@ struct EditorView: View {
         }
     }
 
-    @ViewBuilder private var side: some View { if open || docks.isEmpty { panel(fixed: docks.isEmpty) } else { dockView } }
+    @ViewBuilder private var side: some View { if !tucked, open || docks.isEmpty { panel(fixed: docks.isEmpty) } else { dockView } }
 
     private var dockView: some View {
         let shown = docks.contains(dock) ? dock : docks[0]
@@ -141,10 +156,11 @@ struct EditorView: View {
             switch shown {
             case .inspector:
                 VStack(spacing: 0) {
-                    if model.layer != nil, model.panel != .tools {
-                        HStack { IconButton(symbol: "square.grid.2x2", label: "All tools") { model.panel = .tools }; if model.panel == .add { SourceTabs(model: model) } else { Text(model.panel.rawValue).font(.section); Spacer() }; if model.panel != .add { Button { model.panel = .add } label: { Label("Add", systemImage: "plus") }.buttonStyle(Chip(height: 30)).accessibilityLabel("Add layer").accessibilityIdentifier("Add layer") } }.padding(.horizontal, Gap.one).background(Color.panel)
+                    let deep = model.layer != nil && model.panel != .tools   // one step in from the tools
+                    if deep || tucked {
+                        HStack { if deep { IconButton(symbol: "square.grid.2x2", label: "All tools") { model.panel = .tools } }; if model.panel == .add { SourceTabs(model: model) } else { Text(model.panel.rawValue).font(.section); Spacer() }; if deep, model.panel != .add { Button { model.panel = .add } label: { Label("Add", systemImage: "plus") }.buttonStyle(Chip(height: 30)).accessibilityLabel("Add layer").accessibilityIdentifier("Add layer") }; if tucked { IconButton(symbol: "chevron.down", label: "Close menu") { open = false } } }.frame(minHeight: 44).padding(.leading, deep ? Gap.one : Gap.two).padding(.trailing, Gap.one).background(Color.panel)
                     }
-                    PanelView(model: model, tabs: model.layer == nil)
+                    PanelView(model: model, tabs: model.layer == nil && !tucked)
                 }
             case .graph: GraphPanel(model: model)
             case .nodes: NodePanel(model: model)

@@ -408,6 +408,42 @@ final class ImportTests: XCTestCase {
         m.close()
     }
 
+    @MainActor func testOwnFontsAreKeptAndCanBeDeleted() throws {
+        let store = Presets.shared, was = (store.fonts, store.recentFonts, store.favoriteFonts)
+        defer { (store.fonts, store.recentFonts, store.favoriteFonts) = was }
+        let dir = URL.temporaryDirectory.appending(path: UUID().uuidString), library = Library(folder: dir, spare: dir)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: dir) }
+        let picked = URL.temporaryDirectory.appending(path: UUID().uuidString)
+        try FileManager.default.createDirectory(at: picked, withIntermediateDirectories: true); defer { try? FileManager.default.removeItem(at: picked) }
+        func pick(_ name: String, _ data: Data) throws -> URL { let u = picked.appending(path: name); try data.write(to: u); return u }
+        let one = try pick("one.ttf", strangeFont("Drchivo"))
+        let pack = try pick("pack.zip", zip([("__MACOSX/._b.ttf", Data([1])), ("Pack/readme.txt", Data("Hi".utf8)), ("Pack/B.TTF", strangeFont("Erchivo"))]))
+        var p = Project(); let title = Layer(name: "Title", kind: .text); p.layers = [title]
+        let model = EditorModel(p, library: library); model.selection = title.id
+        let first = Set(Typeface.own.map(\.font))
+
+        model.importFonts([try pick("no.ttf", Data("not a font".utf8))])
+        XCTAssertEqual(model.layer?.font, title.font, "a broken file changes nothing"); XCTAssertEqual(Set(Typeface.own.map(\.font)), first)
+        model.importFonts([one, pack])
+        let new = Typeface.own.filter { !first.contains($0.font) }
+        XCTAssertEqual(new.count, 2); let a = try XCTUnwrap(new.first { $0.name.contains("Drchivo") }), b = try XCTUnwrap(new.first { $0.name.contains("Erchivo") })
+        XCTAssertEqual(model.layer?.font, a.font); XCTAssertTrue(Set(store.fonts).isSuperset(of: [a.font, b.font]))
+        XCTAssertFalse(Typeface.phone.contains { $0.name.contains("rchivo") && $0.name != "Archivo" }, "own fonts are listed once")
+
+        model.removeFont(a.font); XCTAssertTrue(Typeface.own.contains(a), "a title uses it")
+        model.removeFont(b.font); XCTAssertFalse(Typeface.own.contains(b)); XCTAssertFalse(store.fonts.contains(b.font))
+        model.use(font: title.font); model.saveNow()
+        model.removeFont(a.font); XCTAssertFalse(Typeface.own.contains(a))
+    }
+
+    @MainActor func testFontListsFromOlderVersionsStayReadable() throws {
+        let old = try JSONDecoder().decode(Presets.Kept.self, from: Data(#"{"looks":[],"curves":[],"workspaces":[],"recent":[],"favorites":["Shake"]}"#.utf8))
+        let disk = try XCTUnwrap(UserDefaults(suiteName: "t.fonts")); disk.removePersistentDomain(forName: "t.fonts"); defer { disk.removePersistentDomain(forName: "t.fonts") }
+        let p = Presets(disk); p.fonts = ["Mine"]
+        p.take(old, "1"); XCTAssertEqual(p.fonts, ["Mine"]); XCTAssertEqual(p.favorites, ["Shake"]); XCTAssertEqual(Presets(disk).fonts, ["Mine"])
+        for k in Typeface.kinds { XCTAssertTrue(Typeface.phone.contains { $0.kind == k }, k) }
+    }
+
     /// Alight Motion shares a project as a zip with its clips inside.
     private func zip(_ files: [(String, Data)]) throws -> Data {
         func le(_ v: Int, _ n: Int) -> Data { Data((0..<n).map { UInt8(truncatingIfNeeded: v >> ($0 * 8)) }) }

@@ -5,6 +5,7 @@ struct EditorTimeline: View {
     var model: EditorModel
     var style: Workspace.Timeline
     var fit = 0   // goes up when the transport bar asks to see everything
+    var room: CGFloat = 0   // below the last row, for a button that floats there
     var leave: () -> Void = {}   // a tap where nothing is
     @State private var zoom = 70.0
     @State private var zoomStart: Double?
@@ -35,7 +36,7 @@ struct EditorTimeline: View {
                         ScrollView(.vertical, showsIndicators: false) {
                             VStack(spacing: Gap.half) {
                                 ForEach(rows, id: \.first?.id) { row in rowView(row, centre, geo.size.width) }
-                            }.padding(.vertical, Gap.half)
+                            }.padding(.vertical, Gap.half).padding(.bottom, room)
                         }
                         // The selected layer stays in view, also when the panel below grows over it.
                         .onChange(of: Seen(id: model.selection, height: geo.size.height)) { _, now in
@@ -47,7 +48,7 @@ struct EditorTimeline: View {
                 Rectangle().fill(Color.accent).frame(width: 1.5).offset(x: centre - 0.75).allowsHitTesting(false)
                 Path { p in p.move(to: CGPoint(x: centre - 5, y: 0)); p.addLine(to: CGPoint(x: centre + 5, y: 0)); p.addLine(to: CGPoint(x: centre, y: 9)); p.closeSubpath() }.fill(Color.accent).allowsHitTesting(false)
                 if model.project.layers.isEmpty {
-                    Text("Add a clip, text or shape below to start").font(.note).foregroundStyle(Color.soft).padding(.horizontal, Gap.two).padding(.vertical, Gap.one).background(Color.ink)
+                    Text(room > 0 ? "Tap the plus to add a clip, text or shape" : "Add a clip, text or shape below to start").font(.note).foregroundStyle(Color.soft).padding(.horizontal, Gap.two).padding(.vertical, Gap.one).background(Color.ink)
                         .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, Gap.three).allowsHitTesting(false).arrive(4)
                 }
             }

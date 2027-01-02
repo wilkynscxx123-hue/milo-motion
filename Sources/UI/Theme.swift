@@ -19,6 +19,8 @@ extension Color {
     static let paper = Color(hex: 0xEEF3FB), soft = Color(hex: 0xB2BED2), muted = Color(hex: 0x8C9AB3), /* never for reading */ faint = Color(hex: 0x6E7C96)
     /// The one accent: the main action, the active choice, the playhead. Text on it is ink.
     static let accent = Color(hex: 0x4C95FF)
+    /// The plus that opens the menu in Layer Stack, and nothing else.
+    static let plus = Color(hex: 0x2FD67B)
     // Meaning, never decoration
     static let danger = Color(hex: 0xF0837A), sand = Color(hex: 0xD9A441), good = Color(hex: 0x8DB28C)
 

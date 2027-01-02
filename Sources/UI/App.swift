@@ -11,7 +11,7 @@ struct MiloMotionApp: App {
     init() {
         Keychain.forgetAfterReinstall()
         let l = Library()
-        l.cleanUp()
+        l.cleanUp(keeping: Presets.shared.fonts)
         Typeface.announce()
         Files.clearTemporary()
         // Bars are drawn by UIKit, which does not see SwiftUI's fonts.

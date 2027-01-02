@@ -21,29 +21,10 @@ struct EffectLibrary: View {
     }
 
     var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: Gap.one) {
-                Text("Effects").font(.screen).tracking(-0.4).accessibilityAddTraits(.isHeader)
-                Spacer()
-                IconButton(symbol: shelf == "Favorites" ? "heart.fill" : "heart", label: "Show favorites", on: shelf == "Favorites") { shelf = shelf == "Favorites" ? "All" : "Favorites" }
-                Button("Close") { dismiss() }.buttonStyle(Chip(height: 36))
-            }.padding(.horizontal, Gap.two).padding(.top, Gap.three)
-            ScrollView(.horizontal, showsIndicators: false) { Tabs(["All", "Recent", "Favorites"] + EffectSpec.categories, $shelf).padding(.horizontal, Gap.two) }.hairline(.bottom)
-            ScrollView {
-                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Gap.one), count: 3), spacing: Gap.two) { ForEach(Array(shown.enumerated()), id: \.element.id) { i, s in tile(s).arrive(i) } }.padding(Gap.two).id(shelf)
-                if shown.isEmpty { Blank("Nothing here", symbol: "camera.filters", hint: shelf == "Favorites" ? "Hold an effect to add it to your favorites." : "Try another category or search.") }
-            }
-            .scrollDismissesKeyboard(.immediately)
-            // The inset pushes the last row clear of the search bar on every screen size.
-            .safeAreaInset(edge: .bottom, spacing: 0) {
-                SearchField(prompt: "Search effects", text: $search).padding(.horizontal, Gap.two).padding(.vertical, Gap.one)
-                    .background(Color.panel.ignoresSafeArea(edges: .bottom)).hairline(.top)
-            }
+        LibrarySheet(title: "Effects", prompt: "Search effects", shelves: ["All", "Recent", "Favorites"] + EffectSpec.categories, shelf: $shelf, search: $search,
+                     empty: shown.isEmpty, hint: shelf == "Favorites" ? "Hold an effect to add it to your favorites." : "Try another category or search.", symbol: "camera.filters") {
+            ForEach(Array(shown.enumerated()), id: \.element.id) { i, s in tile(s).arrive(i) }
         }
-        .foregroundStyle(Color.paper)
-        .presentationDragIndicator(.visible)
-        .presentationCornerRadius(Round.sheet)
-        .presentationBackground(Color.panel)
         .task { EffectSamples.shared.prepare() }
     }
 
@@ -68,6 +49,49 @@ struct EffectLibrary: View {
         .buttonStyle(Press())
         .accessibilityLabel(s.id).accessibilityIdentifier("effect-\(s.id)")
         .contextMenu { Button(liked ? "Remove from favorites" : "Add to favorites", systemImage: liked ? "heart.slash" : "heart") { if liked { store.favorites.removeAll { $0 == s.id } } else { store.favorites.append(s.id) } } }
+    }
+}
+
+/// The sheet effects and fonts are chosen from: shelves on top, pictures in threes, search at the bottom.
+struct LibrarySheet<Extra: View, Tiles: View>: View {
+    var title: String, prompt: String, shelves: [String]
+    @Binding var shelf: String
+    @Binding var search: String
+    var empty: Bool, hint: String, symbol: String
+    @ViewBuilder var extra: Extra
+    @ViewBuilder var tiles: Tiles
+    @Environment(\.dismiss) private var dismiss
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: Gap.one) {
+                Text(title).font(.screen).tracking(-0.4).accessibilityAddTraits(.isHeader)
+                Spacer()
+                extra
+                IconButton(symbol: shelf == "Favorites" ? "heart.fill" : "heart", label: "Show favorites", on: shelf == "Favorites") { shelf = shelf == "Favorites" ? "All" : "Favorites" }
+                Button("Close") { dismiss() }.buttonStyle(Chip(height: 36))
+            }.padding(.horizontal, Gap.two).padding(.top, Gap.three)
+            ScrollView(.horizontal, showsIndicators: false) { Tabs(shelves, $shelf).padding(.horizontal, Gap.two) }.hairline(.bottom)
+            ScrollView {
+                LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: Gap.one), count: 3), spacing: Gap.two) { tiles }.padding(Gap.two).id(shelf)
+                if empty { Blank("Nothing here", symbol: symbol, hint: hint) }
+            }
+            .scrollDismissesKeyboard(.immediately)
+            // The inset pushes the last row clear of the search bar on every screen size.
+            .safeAreaInset(edge: .bottom, spacing: 0) {
+                SearchField(prompt: prompt, text: $search).padding(.horizontal, Gap.two).padding(.vertical, Gap.one)
+                    .background(Color.panel.ignoresSafeArea(edges: .bottom)).hairline(.top)
+            }
+        }
+        .foregroundStyle(Color.paper)
+        .presentationDragIndicator(.visible)
+        .presentationCornerRadius(Round.sheet)
+        .presentationBackground(Color.panel)
+    }
+}
+extension LibrarySheet where Extra == EmptyView {
+    init(title: String, prompt: String, shelves: [String], shelf: Binding<String>, search: Binding<String>, empty: Bool, hint: String, symbol: String, @ViewBuilder tiles: () -> Tiles) {
+        self.init(title: title, prompt: prompt, shelves: shelves, shelf: shelf, search: search, empty: empty, hint: hint, symbol: symbol, extra: { EmptyView() }, tiles: tiles)
     }
 }
 

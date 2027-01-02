@@ -116,6 +116,7 @@ struct PanelView: View {
     @State private var naming = false
     @State private var importing = false
     @State private var swapping = false
+    @State private var choosing = false
     @State private var swap: PhotosPickerItem?
     @State private var name = ""
     @State private var search = ""
@@ -382,9 +383,12 @@ struct PanelView: View {
                         guard let box = note.object as? UITextView, box.text == model.layer?.text else { return }
                         DispatchQueue.main.async { place(box, l.id) }
                     }
-                ScrollView(.horizontal, showsIndicators: false) {
-                    LazyHStack { ForEach(Self.fonts, id: \.font) { f in Button { model.editLayer { $0.font = f.font } } label: { Text(f.name).font(.custom(f.font, size: 15)) }.buttonStyle(Chip(on: l.font == f.font)) } }
-                }.frame(height: 40)
+                HStack(spacing: Gap.one) {
+                    Button { choosing = true } label: { Label("All fonts", systemImage: "textformat") }.buttonStyle(Chip()).accessibilityIdentifier("All fonts")
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        LazyHStack { ForEach(Typeface.own + Typeface.phone) { f in Button { model.use(font: f.font) } label: { Text(f.name).font(.custom(f.font, size: 15)) }.buttonStyle(Chip(on: l.font == f.font)) } }
+                    }
+                }.frame(height: 40).sheet(isPresented: $choosing) { FontLibrary(model: model).preferredColorScheme(.dark) }
             } else {
                 Flow { ForEach(ShapeKind.allCases, id: \.self) { s in Button(s.rawValue.capitalized) { model.editLayer { $0.shape = s; $0.box?.lines = nil } }.buttonStyle(Chip(on: l.shape == s && l.box?.lines == nil)) } }
             }
@@ -438,13 +442,6 @@ struct PanelView: View {
             Text("\(Int(now))%").font(.label).foregroundStyle(Color.soft).frame(width: 48, alignment: .trailing)
         }
     }
-    /// Title fonts that suit edits come first, then everything else on the phone.
-    private static let fonts: [(name: String, font: String)] = {
-        let first = ["Avenir Next", "Archivo", "Futura", "Avenir Next Condensed", "Helvetica Neue", "Impact", "DIN Condensed", "Didot", "Bodoni 72", "Georgia", "American Typewriter", "Marker Felt", "Courier New"]
-        let all = UIFont.familyNames, order = first.filter(all.contains) + all.filter { !first.contains($0) }.sorted()
-        return order.compactMap { f in let n = UIFont.fontNames(forFamilyName: f); return (n.first { $0.hasSuffix("-Bold") } ?? n.first).map { (f, $0) } }
-    }()
-
     private var speed: some View {
         Group {
             row(.speed)

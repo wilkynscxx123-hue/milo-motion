@@ -132,8 +132,16 @@ final class FlowTests: XCTestCase {
         XCTAssertGreaterThan(clips.count, before, "the copy shows in the timeline")
         app.buttons["Undo"].tap(); sleep(1)
         XCTAssertEqual(clips.count, before)
+        // The font library shows the title's own words.
+        app.descendants(matching: .any)["clip-Title"].firstMatch.tap(); sleep(1); tool("Style"); reach("All fonts")
+        XCTAssertTrue(app.buttons["Import font"].waitForExistence(timeout: 5)); sleep(1); shot("font library")
+        app.buttons["Sans"].tap(); sleep(1); shot("fonts by kind"); XCTAssertTrue(app.buttons["font-Futura"].exists); XCTAssertFalse(app.buttons["font-Georgia"].exists)
+        app.buttons["font-Futura"].tap(); sleep(2); shot("font chosen")
+        XCTAssertFalse(app.buttons["Import font"].exists, "choosing a font closes the library")
+        reach("All fonts"); app.buttons["Recent"].tap(); sleep(1); XCTAssertTrue(app.buttons["font-Futura"].isSelected, "the title uses it now")
+        app.buttons["Close"].tap(); sleep(1); app.buttons["Undo"].tap()
         // The title's effects go onto the clip.
-        app.descendants(matching: .any)["clip-Title"].firstMatch.tap(); sleep(1); tool("Effects")
+        tool("Effects")
         XCTAssertTrue(app.buttons["Type Hue A"].exists); app.buttons["fold-Gradient Fill"].tap(); sleep(1); shot("effect folded"); XCTAssertFalse(app.buttons["Type Hue A"].exists)
         reach("Copy effects"); clips.firstMatch.tap(); sleep(1)   // the panel stays open for the next layer
         XCTAssertTrue(app.buttons["Paste to every clip"].exists); reach("Paste effects"); shot("effects pasted")
@@ -191,11 +199,15 @@ final class FlowTests: XCTestCase {
 
     func testLayerToolsAddPanelAndEffectLibrary() {
         layout("Layer Stack")
-        app.descendants(matching: .any)["clip-Title"].firstMatch.tap(); sleep(1); shot("layer tools")
+        XCTAssertTrue(app.buttons["open menu"].exists); XCTAssertFalse(app.buttons["Photos"].exists, "the menu waits behind the plus"); shot("menu closed")
+        app.descendants(matching: .any)["clip-Title"].firstMatch.tap(); sleep(1); XCTAssertFalse(app.buttons["tile-Effects"].exists, "choosing a clip does not open the menu")
+        app.buttons["open menu"].tap(); sleep(1); XCTAssertTrue(app.buttons["tile-Effects"].exists); shot("layer tools")
         // Left of the start there is never a clip.
         app.buttons["Go to start"].tap()
         app.descendants(matching: .any)["timeline"].firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.3, dy: 0.6)).tap(); sleep(1); shot("tools closed")
         XCTAssertFalse(app.buttons["tile-Effects"].exists, "a tap beside the clips closes the tools")
+        app.buttons["open menu"].tap(); sleep(1); shot("add menu"); XCTAssertTrue(app.buttons["Files"].exists)
+        app.buttons["Close menu"].tap(); sleep(1); XCTAssertTrue(app.buttons["open menu"].exists); app.buttons["open menu"].tap()
         app.descendants(matching: .any)["clip-Clip"].firstMatch.tap(); XCTAssertTrue(app.buttons["AI cutout"].waitForExistence(timeout: 3)); shot("clip tools")
         app.descendants(matching: .any)["clip-Title"].firstMatch.tap(); sleep(1)
         app.buttons["tile-Effects"].tap(); app.buttons["Add effect"].tap()

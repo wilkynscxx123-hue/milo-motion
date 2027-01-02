@@ -386,7 +386,7 @@ final class DriveSync {
             guard client != nil, state == .idle, waiting == 0 else { return false }
             for p in library.projects where links[p.id] != nil { library.delete(p.id) }
             presets?.clear()
-            library.cleanUp()
+            library.cleanUp(keeping: presets?.fonts ?? [])
         }
         disconnect()
         account = nil
@@ -482,8 +482,8 @@ final class DriveSync {
 
         /// Sends the fonts Drive does not have yet and gets the ones missing here.
         var fonts = Dictionary(files.filter { $0.appProperties?["kind"] == "font" }.map { ($0.name, $0.id) }) { a, _ in a }
-        func share(fontsOf layers: [Layer]) async throws {
-            for name in Set(layers.filter { $0.kind == .text }.map(\.font)) {
+        func share(fontsOf layers: [Layer], and more: [String] = []) async throws {
+            for name in Set(layers.filter { $0.kind == .text }.map(\.font) + more) {
                 guard let url = Typeface.file(name) else { continue }
                 let id = fonts[url.lastPathComponent]
                 if FileManager.default.fileExists(atPath: url.path) {
@@ -531,7 +531,7 @@ final class DriveSync {
             catch { trouble = error }
         }
         try await each { try await self.pass(presets: client, files, folder) }
-        try await each { try await share(fontsOf: self.library.projects.flatMap(\.layers)) }   // also for projects that were saved without them
+        try await each { try await share(fontsOf: self.library.projects.flatMap(\.layers), and: self.presets?.fonts ?? []) }   // also for projects that were saved without them, and fonts no title uses yet
 
         for id in Set(library.projects.map(\.id)).union(remote.keys) { try await each {
             let local = library.projects.first { $0.id == id }, file = remote[id]

@@ -305,12 +305,15 @@ extension Effect {
 
 /// The closest font on this phone.
 enum Typeface {
-    private static var folder: URL { Files.root.appending(path: "Fonts") }
+    static var folder: URL { Files.root.appending(path: "Fonts") }
+    /// The families that come with the phone and the app. Has to be read before other fonts are announced.
+    static let families = UIFont.familyNames
     /// Fonts announced since the app started. iOS goes on using one whose file is gone, so "it is there" does not mean it is kept.
     private static let ours = OSAllocatedUnfairLock(initialState: Set<String>())
 
     /// Fonts that came with imported projects have to be announced each time the app starts.
     static func announce() {
+        _ = families
         for f in (try? FileManager.default.contentsOfDirectory(at: folder, includingPropertiesForKeys: nil)) ?? [] { announce(f) }
     }
 
@@ -333,6 +336,16 @@ enum Typeface {
         guard (try? data.write(to: url, options: .atomic)) != nil else { return nil }
         announce(url)
         return UIFont(name: name, size: 12) != nil ? name : nil
+    }
+
+    /// Keeps the fonts in a file somebody picked: one font, or a zip the way font sites hand them out.
+    static func bring(_ url: URL) -> [String] {
+        let limit = 40 << 20
+        guard let data = try? Data(contentsOf: url, options: .alwaysMapped) else { return [] }
+        guard data.starts(with: [0x50, 0x4B]) else { return data.count < limit ? [install(data)].compactMap { $0 } : [] }
+        guard let z = try? Zip(data) else { return [] }
+        let fonts = z.entries.filter { e in !e.name.contains("__MACOSX") && [".ttf", ".otf"].contains { e.name.lowercased().hasSuffix($0) } }
+        return fonts.prefix(40).compactMap { e in (try? z.data(e, limit: limit)).flatMap { install($0) } }
     }
 
     private static func plain(_ s: some StringProtocol) -> String { String(s.lowercased().filter { $0.isLetter || $0.isNumber }) }

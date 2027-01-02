@@ -105,6 +105,28 @@ final class EditorModel {
         rebuild()
     }
 
+    /// Brings in fonts somebody picked, and gives the first one to the selected title.
+    func importFonts(_ urls: [URL]) {
+        let names = urls.flatMap { Typeface.bring($0) }
+        guard let first = names.first else { message = "No font in there. Pick a .ttf or .otf file."; return }
+        let store = Presets.shared
+        // Fonts that came with the phone have no file of their own, and need none.
+        store.fonts += Typeface.own.map(\.font).filter { names.contains($0) && !store.fonts.contains($0) }
+        use(font: first)
+        message = Set(names).count == 1 ? "Font added" : "\(Set(names).count) fonts added"
+    }
+    func use(font: String) {
+        editLayer { if $0.kind == .text { $0.font = font } }
+        Presets.shared.recentFonts = Array(([font] + Presets.shared.recentFonts.filter { $0 != font }).prefix(12))
+    }
+    /// A font that a title still needs stays, or that title would change its look.
+    func removeFont(_ name: String) {
+        guard !(library.projects.flatMap(\.layers) + project.layers).contains(where: { $0.kind == .text && $0.font == name }) else { message = "A title still uses this font"; return }
+        let store = Presets.shared
+        store.fonts.removeAll { $0 == name }; store.recentFonts.removeAll { $0 == name }; store.favoriteFonts.removeAll { $0 == name }
+        if let file = Typeface.file(name) { try? FileManager.default.removeItem(at: file) }
+    }
+
     /// Puts right what an older version imported wrongly, as one step that Undo takes back.
     func repairImport() {
         guard let p = project.repaired() else { return }
