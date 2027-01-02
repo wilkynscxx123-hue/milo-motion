@@ -138,7 +138,14 @@ extension Cutout.Stroke {
         guard let x = xs.min(), let y = ys.min() else { return .zero }
         return CGRect(x: x, y: y, width: xs.max()! - x, height: ys.max()! - y)
     }
-    var isTap: Bool { max(bounds.width, bounds.height) < 0.02 }
+    /// A tap picks a whole subject, everything else paints. Only taps have a single point.
+    var isTap: Bool { points.count == 1 }
+    /// A tap wobbles by a few points. Seen up close the same wobble covers less of the picture, and short strokes there are meant.
+    func settled(zoom: Double) -> Self {
+        var s = self
+        if let p = points.first, max(bounds.width, bounds.height) < 0.02 / zoom { s.points = [p] }
+        return s
+    }
 }
 
 /// What a detector found in one frame.

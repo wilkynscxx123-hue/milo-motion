@@ -47,6 +47,12 @@ final class CutoutTests: XCTestCase {
         return Detection(labels: out!) { _ in mask }
     }
 
+    func testShortStrokesPaintWhenSeenUpClose() {
+        let s = Cutout.Stroke(keep: true, radius: 0.01, points: [.init(x: 0.5, y: 0.5), .init(x: 0.51, y: 0.5)])
+        XCTAssertTrue(s.settled(zoom: 1).isTap, "a wobble is still a tap")
+        XCTAssertFalse(s.settled(zoom: 4).isTap, "four times closer it is a stroke"); XCTAssertEqual(s.settled(zoom: 4).points.count, 2)
+    }
+
     @MainActor func testStopKeepsFramesAndResumeFinishes() async throws {
         let name = try await Demo.clip(frames: 60)
         var l = try await Media.layer(for: name, title: "c")

@@ -210,7 +210,11 @@ final class FlowTests: XCTestCase {
         app.descendants(matching: .any)["clip-Clip"].firstMatch.tap()
         app.buttons["tool-Edit"].tap(); app.buttons["Cutout"].tap()
         XCTAssertTrue(app.buttons["render"].waitForExistence(timeout: 5)); sleep(1)
-        shot("cutout before"); app.buttons["render"].tap(); sleep(6); shot("cutout after")
+        shot("cutout before")
+        app.descendants(matching: .any)["cutout image"].firstMatch.pinch(withScale: 2.5, velocity: 2); sleep(1); shot("cutout zoomed")
+        XCTAssertTrue(app.buttons["Reset view"].exists, "two fingers zoom in"); XCTAssertFalse(app.buttons["Undo stroke"].isEnabled, "and leave no paint behind")
+        app.buttons["Reset view"].firstMatch.tap(); sleep(1)
+        app.buttons["render"].tap(); sleep(6); shot("cutout after")
         if app.buttons["stop"].exists {
             XCUIDevice.shared.press(.home); sleep(2); app.activate()
             XCTAssertTrue(app.buttons["stop"].waitForExistence(timeout: 15), "the render carries on after coming back")

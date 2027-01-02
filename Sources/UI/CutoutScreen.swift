@@ -13,6 +13,12 @@ struct CutoutScreen: View {
     @State private var radius = 0.03
     @State private var stroke: [Cutout.Point] = []
     @GestureState private var painting = false
+    @State private var zoom: CGFloat = 1
+    @State private var pan = CGSize.zero
+    @State private var pinchFrom: (zoom: CGFloat, pan: CGSize)?
+    @State private var pinched = false       // two fingers are zooming, so the first one is not painting
+    @State private var marked = Date.distantPast
+    @GestureState private var pinching = false
     @State private var confirmClear = false
     @State private var playing = false
     @State private var player = AVPlayer()
@@ -98,10 +104,10 @@ struct CutoutScreen: View {
                 if let picture { Image(uiImage: picture).resizable() } else { ProgressView() }
                 if playing { PlayerSurface(player: player) {} }
                 Canvas { ctx, box in
-                    for k in (playing ? [] : strokes) + (stroke.isEmpty ? [] : [Cutout.Stroke(keep: keep, radius: radius, points: stroke)]) {
+                    for k in (playing ? [] : strokes) + (stroke.isEmpty ? [] : [Cutout.Stroke(keep: keep, radius: radius / zoom, points: stroke)]) {
                         let color = GraphicsContext.Shading.color((k.keep ? Color.good : .danger).opacity(0.6))
                         if k.isTap, let p = k.points.first {
-                            ctx.stroke(Path(ellipseIn: CGRect(x: p.x * box.width - 11, y: p.y * box.height - 11, width: 22, height: 22)), with: color, lineWidth: 4)
+                            ctx.stroke(Path(ellipseIn: CGRect(x: p.x * box.width, y: p.y * box.height, width: 0, height: 0).insetBy(dx: -11 / zoom, dy: -11 / zoom)), with: color, lineWidth: 4 / zoom)
                         } else {
                             var path = Path()
                             path.addLines(k.points.map { CGPoint(x: $0.x * box.width, y: $0.y * box.height) })
@@ -113,14 +119,37 @@ struct CutoutScreen: View {
             .frame(width: w, height: h)
             .contentShape(Rectangle())
             .gesture(DragGesture(minimumDistance: 0).marks($painting).onChanged { v in
-                guard !running, !playing else { return }
+                guard !running, !playing, !pinched else { return }
                 stroke.append(.init(x: min(max(v.location.x / w, 0), 1), y: min(max(v.location.y / h, 0), 1)))
             }.onEnded { _ in finishStroke() })
-            .whenOver(painting) { finishStroke() }
+            .whenOver(painting) { finishStroke(); if !pinching { pinched = false } }
+            .scaleEffect(zoom).offset(pan)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .contentShape(Rectangle()).clipped()
+            .simultaneousGesture(MagnifyGesture().marks($pinching).onChanged { v in
+                if pinchFrom == nil {
+                    pinchFrom = (zoom, pan)
+                    pinched = true
+                    stroke = []
+                    // The first finger may have left a mark before the second one landed.
+                    if Date().timeIntervalSince(marked) < 0.4 { undoStroke(); marked = .distantPast }
+                }
+                let from = pinchFrom ?? (zoom, pan)
+                let z: CGFloat = min(max(from.zoom * v.magnification, 1), 8), k: CGFloat = z / from.zoom
+                // What lies under the fingers stays under them, and the picture never leaves its frame.
+                let x = v.startLocation.x - geo.size.width / 2, y = v.startLocation.y - geo.size.height / 2
+                let roomX: CGFloat = max((w * z - geo.size.width) / 2, 0), roomY: CGFloat = max((h * z - geo.size.height) / 2, 0)
+                let toX: CGFloat = x - (x - from.pan.width) * k, toY: CGFloat = y - (y - from.pan.height) * k
+                zoom = z
+                pan = CGSize(width: min(max(toX, -roomX), roomX), height: min(max(toY, -roomY), roomY))
+            }.onEnded { _ in pinchFrom = nil })
+            .whenOver(pinching) { pinchFrom = nil; if !painting { pinched = false } }
         }
         .accessibilityLabel("Frame \(frame). Tap a subject to select it, or drag to paint.")
         .accessibilityIdentifier("cutout image")
+        .overlay(alignment: .topTrailing) {
+            if zoom > 1 { Button { zoom = 1; pan = .zero } label: { Label("Reset view", systemImage: "arrow.down.right.and.arrow.up.left") }.buttonStyle(Chip()).padding(Gap.one) }
+        }
     }
 
     private var status: some View {
@@ -128,7 +157,7 @@ struct CutoutScreen: View {
             let done = job.ready.filter(range.contains).count, all = range.count
             Text(message(done, all)).font(.note).multilineTextAlignment(.center).foregroundStyle(failed ? Color.danger : .paper)
             if !job.missed.isEmpty { Text("No subject found in \(job.missed.count) frames. Go to one and drag with Keep to paint it in.").font(.note).multilineTextAlignment(.center).foregroundStyle(Color.sand) }
-            Text("Tap a subject to \(keep ? "keep" : "drop") all of it. Drag to paint \(keep ? "parts back in" : "parts away").").font(.micro).foregroundStyle(Color.muted)
+            Text("Tap a subject to \(keep ? "keep" : "drop") all of it. Drag to paint \(keep ? "parts back in" : "parts away"). Pinch to zoom.").font(.micro).foregroundStyle(Color.muted)
         }.accessibilityIdentifier("cutout status")
     }
     private var failed: Bool { if case .failed = job.state { true } else { false } }
@@ -165,13 +194,7 @@ struct CutoutScreen: View {
             Button("Keep") { keep = true }.buttonStyle(Chip(on: keep)).fixedSize()
             Button("Remove") { keep = false }.buttonStyle(Chip(on: !keep)).fixedSize()
             Fader(value: $radius, range: 0.005...0.12, label: "Brush size")
-            IconButton(symbol: "arrow.uturn.backward", label: "Undo stroke") {
-                change { c in
-                    guard let i = c.marks.firstIndex(where: { $0.frame == frame }) else { return }
-                    c.marks[i].strokes.removeLast()
-                    if c.marks[i].strokes.isEmpty { c.marks.remove(at: i) }
-                }
-            }.disabled(strokes.isEmpty)
+            IconButton(symbol: "arrow.uturn.backward", label: "Undo stroke") { undoStroke() }.disabled(strokes.isEmpty)
             IconButton(symbol: "trash", label: "Remove cutout") { confirmClear = true }.disabled(layer.cutout == nil)
         }.disabled(running)
     }
@@ -194,13 +217,20 @@ struct CutoutScreen: View {
 
     private func finishStroke() {
         guard !stroke.isEmpty, !running else { stroke = []; return }
-        var s = Cutout.Stroke(keep: keep, radius: radius, points: stroke)
-        // A tap wobbles by a few points; store one so it reads as a tap.
-        if s.isTap { s.points = [s.points[0]] }
+        let s = Cutout.Stroke(keep: keep, radius: radius / zoom, points: stroke).settled(zoom: zoom)   // the brush stays as wide as it looks
         stroke = []
+        marked = Date()
         change { c in
             if let i = c.marks.firstIndex(where: { $0.frame == frame }) { c.marks[i].strokes.append(s) }
             else { c.marks = (c.marks + [.init(frame: frame, strokes: [s])]).sorted { $0.frame < $1.frame } }
+        }
+    }
+
+    private func undoStroke() {
+        change { c in
+            guard let i = c.marks.firstIndex(where: { $0.frame == frame }) else { return }
+            c.marks[i].strokes.removeLast()
+            if c.marks[i].strokes.isEmpty { c.marks.remove(at: i) }
         }
     }
 
