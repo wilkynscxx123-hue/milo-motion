@@ -259,7 +259,7 @@ private struct LabFoot: View {
     var leave: () -> Void
     var body: some View {
         HStack(spacing: 0) {
-            button("house", "Close project", leave)
+            button("house", "Close project") { leave() }
             button("square.and.arrow.up", "Export") { model.pause(); sheet(.export) }
             button("backward.end.fill", "Previous key") { model.layer?.keyTimes.isEmpty == false ? model.jumpKey(-1) : model.goToEdge(start: true) }
             button(model.playing ? "pause.fill" : "play.fill", model.playing ? "Pause" : "Play", 22) { model.toggle() }
