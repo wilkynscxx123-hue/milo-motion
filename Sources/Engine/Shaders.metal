@@ -498,7 +498,7 @@ float4 miloCells(sampler s, float4 r, float2 cell, float hex, float turn, float2
         float2 h = float2(cell.x, cell.x * 1.7320508), a = (fract(p / h) - 0.5) * h, b = (fract(p / h + 0.5) - 0.5) * h;
         f = dot(a, a) < dot(b, b) ? a : b; c = round((p - f) / h * 2.0);
     } else { c = floor(p / cell + 0.5); f = p - c * cell; }
-    float odd = fmod(abs(c.x + c.y), 2.0), n = seed > 0.0 ? h1(c + seed) * 2.0 - 1.0 : odd > 0.5 ? -1.0 : 1.0;
+    float odd = fmod(abs(hex > 0.5 ? c.x : c.x + c.y), 2.0), n = seed > 0.0 ? h1(c + seed) * 2.0 - 1.0 : odd > 0.5 ? -1.0 : 1.0;
     f = turned(f, turn * n) + shift * n; if (mirror > 0.5 && odd > 0.5) f.x = -f.x;
     float2 q = p - (p - c * cell) + f; if (hex > 0.5) q = (c * 0.5) * float2(cell.x, cell.x * 1.7320508) + f;
     q = r.xy + abs(fract((q - r.xy) / r.zw * 0.5) * 2.0 - 1.0) * 0.0 + (1.0 - abs(fract((q - r.xy) / r.zw * 0.5) * 2.0 - 1.0)) * r.zw;   // mirrored past the edge, so no gaps

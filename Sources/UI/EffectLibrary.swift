@@ -135,7 +135,7 @@ final class EffectSamples {
 
     /// Stronger than the defaults where a small picture would hide the effect. Only for these pictures.
     nonisolated private static let strength: [String: [String: Double]] = [
-        "Shake": ["Strength": 90, "Rotate": 5], "Mirror Tile": ["Scale": 50, "Offset X": 50, "Offset Y": 50],
+        "Shake": ["Strength": 200, "Rotate": 9], "Audio React": ["Listen to": 0, "Size": -60, "Turn": 25], "Mirror Tile": ["Scale": 50, "Offset X": 50, "Offset Y": 50],
         "Deep Glow": ["Amount": 170, "Radius": 130, "Threshold": 45], "Edge Glow": ["Intensity": 8, "Glow": 14, "Keep image": 25],
         "Vignette": ["Amount": 100, "Size": 75], "Color Adjust": ["Exposure": 0.45, "Contrast": 125, "Saturation": 160],
         "Hue Shift": ["Degrees": 120], "Duotone": ["Dark hue": 250, "Light hue": 14], "Gradient Fill": ["Angle": 45, "Amount": 55],
@@ -179,7 +179,7 @@ final class EffectSamples {
             let drawn = Renderer.shared.render(p, at: 0.6, size: frame.size, frames: .init(current: { _ in nil }), final: true).transformed(by: CGAffineTransform(translationX: frame.minX, y: frame.minY))
             return Renderer.shared.context.createCGImage(drawn.composited(over: word ? CIImage(color: CIColor(red: 0.17, green: 0.42, blue: 0.88)).cropped(to: frame) : EffectSpec.tint(photo, 0.35)).cropped(to: frame), from: frame)
         }
-        if let like = ["Time Quantization": "Repeat", "Echo Keyframes": "Directional Echo", "Motion Blur": "Directional Blur", "Copy Background": "Magnify", "2D Collider": "Transform", "Parenting Helper": "3D Copies"][spec.id], let other = EffectSpec.named(like) { return draw(other, photo, exact) }
+        if let like = ["Time Quantization": "Repeat", "Echo Keyframes": "Directional Echo", "Motion Blur": "Directional Blur", "Copy Background": "Magnify", "2D Collider": "Transform", "2D Sprite Controller": "Grid Repeat", "Parenting Helper": "3D Copies"][spec.id], let other = EffectSpec.named(like) { return draw(other, photo, exact) }
         let values = Dictionary(uniqueKeysWithValues: spec.params.map { ($0.key, $0.normal) }).merging(exact ?? strength[spec.id] ?? [:]) { $1 }
         // Blurs and shakes read past the edge, so they get endless edge pixels instead of a dark rim.
         var input = spec.category == "Blur" || spec.id == "Shake" || spec.id == "Beat Blur" ? photo.clampedToExtent() : photo
@@ -207,7 +207,7 @@ final class EffectSamples {
         func at(_ t: Double) -> CIImage { spec.apply(inputs, { values[$0] ?? 0 }, .init(time: t, u: u, frame: frame, full: true, heard: { _ in Hearing.sample })) }
         var out = spec.id == "Shake" ? EffectSpec.mix(at(0.6), at(0.72), 0.45) : at(0.6)
         // These pull in space from beyond the picture, so step closer until it is out of view. A shadow needs a step back.
-        if let k = ["Lens": 1.4, "Wave": 1.14, "Drop Shadow": 0.75, "Outline": 0.82, "Glow": 0.75, "Solid Matte": 0.8, "Repeat": 0.6, "3D Copies": 0.7, "Directional Echo": 0.6][spec.id] { out = out.transformed(by: CGAffineTransform(scaleX: k, y: k)) }
+        if let k = ["Lens": 1.4, "Wave": 1.14, "Drop Shadow": 0.75, "Outline": 0.82, "Glow": 0.75, "Solid Matte": 0.8, "Repeat": 0.6, "Linear Repeat": 0.5, "3D Copies": 0.7, "Directional Echo": 0.6][spec.id] { out = out.transformed(by: CGAffineTransform(scaleX: k, y: k)) }
         let checks = CIFilter(name: "CICheckerboardGenerator", parameters: ["inputCenter": CIVector(x: 0, y: 0), "inputColor0": CIColor(red: 0.2, green: 0.21, blue: 0.25), "inputColor1": CIColor(red: 0.32, green: 0.33, blue: 0.38), "inputWidth": 10, "inputSharpness": 1])!.outputImage!
         return Renderer.shared.context.createCGImage(out.composited(over: checks).cropped(to: frame), from: frame)
     }

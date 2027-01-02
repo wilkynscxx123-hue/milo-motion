@@ -388,6 +388,14 @@ final class RenderTests: XCTestCase {
         l.effects[0].enabled = false; XCTAssertEqual(Renderer.held(l, 0.3), 0.3)
     }
 
+    func testNeighbouringHexagonsDoNotMoveAlike() {
+        func tiled(_ mirror: Double) -> [Float] {
+            var p = Project(), l = star(); l.size = 900; l.addEffect(EffectSpec.named("Hexagon Tiling")!.make()); l.effects[0].params["Mirror"] = Animated(mirror); p.layers = [l]
+            return pixels(draw(p, 0, 360), 160, 90)
+        }
+        XCTAssertGreaterThan(gap(tiled(0), tiled(1)), 0.002, "every other hexagon is mirrored")
+    }
+
     func testSoundMovesThePicture() async throws {
         let url = URL.temporaryDirectory.appending(path: UUID().uuidString + ".caf"), format = try XCTUnwrap(AVAudioFormat(standardFormatWithSampleRate: 44100, channels: 1))
         defer { try? FileManager.default.removeItem(at: url) }
