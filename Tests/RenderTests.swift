@@ -304,12 +304,54 @@ final class RenderTests: XCTestCase {
         let photo = try XCTUnwrap(EffectSamples.photo("EffectSample")), green = try XCTUnwrap(EffectSamples.photo("EffectSampleGreen"))
         func bytes(_ c: CGImage) -> Data { c.dataProvider!.data! as Data }
         let plain = bytes(try XCTUnwrap(Renderer.shared.context.createCGImage(photo, from: photo.extent)))
+        // One picture of them all, to look through after a run.
+        let across = 10, cell = CGSize(width: 168, height: 122), rows = (EffectSpec.all.count + across - 1) / across, format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        let sheet = UIGraphicsImageRenderer(size: CGSize(width: cell.width * CGFloat(across), height: cell.height * CGFloat(rows)), format: format).pngData { _ in
+            for (n, spec) in EffectSpec.all.enumerated() {
+                let at = CGPoint(x: CGFloat(n % across) * cell.width, y: CGFloat(n / across) * cell.height)
+                if let cg = EffectSamples.draw(spec, EffectSamples.onGreen.contains(spec.id) ? green : photo) { UIImage(cgImage: cg).draw(in: CGRect(x: at.x + 4, y: at.y, width: 160, height: 100)) }
+                (spec.title as NSString).draw(at: CGPoint(x: at.x + 4, y: at.y + 102), withAttributes: [.font: UIFont.systemFont(ofSize: 11), .foregroundColor: UIColor.white])
+            }
+        }
+        let kept = XCTAttachment(data: sheet, uniformTypeIdentifier: "public.png"); kept.name = "every effect"; kept.lifetime = .keepAlways; add(kept)
         for spec in EffectSpec.all {
-            let image = try XCTUnwrap(EffectSamples.draw(spec, spec.id == "Green Screen" ? green : photo), spec.id)
+            let image = try XCTUnwrap(EffectSamples.draw(spec, EffectSamples.onGreen.contains(spec.id) ? green : photo), spec.id)
             XCTAssertEqual(CGSize(width: image.width, height: image.height), EffectSamples.size, spec.id)
             let b = bytes(image), n = min(b.count, plain.count)
             let change = stride(from: 0, to: n, by: 7).reduce(0) { $0 + abs(Int(b[$1]) - Int(plain[$1])) } * 7 / n
             XCTAssertGreaterThan(change, 1, "\(spec.id) looks the same as the plain photo")
+        }
+    }
+
+    /// Every kernel an effect asks for is in the app, and takes as many values as it is given. A wrong call draws nothing new or crashes, so this names it.
+    func testEveryNewEffectHasItsKernel() {
+        XCTAssertGreaterThan(EffectSpec.all.count, 250)
+        XCTAssertEqual(Set(EffectSpec.all.map(\.id)).count, EffectSpec.all.count)
+        XCTAssertTrue(EffectSpec.all.allSatisfy { EffectSpec.categories.contains($0.category) })
+        for spec in EffectSpec.all { XCTAssertEqual(Set(spec.params.map(\.key)).count, spec.params.count, spec.id) }
+        for words in ["Swirl", "Chroma Key", "Omino Glass", "Tiles", "Bump Map 2", "Spikes Lines"] { XCTAssertTrue(EffectSpec.all.contains { $0.found(by: words) }, words) }
+    }
+
+    func testBeatEffectsFollowTheMarkers() throws {
+        let zoom = try XCTUnwrap(EffectSpec.named("Beat Zoom")), area = CGRect(x: -50, y: -50, width: 100, height: 100), picture = CIImage(color: .red).cropped(to: area)
+        func width(_ t: Double, _ beats: [Double]) -> Double {
+            zoom.apply([picture], { k in zoom.params.first { $0.key == k }?.normal ?? 0 }, .init(time: t, u: 0.1, frame: area, beats: beats)).extent.width
+        }
+        XCTAssertEqual(width(0.5, [1, 2]), 100, accuracy: 0.01)                 // nothing before the first one
+        XCTAssertEqual(width(1, [1, 2]), 125, accuracy: 0.1)
+        XCTAssertLessThan(width(1.9, [1, 2]), 101)
+        XCTAssertEqual(width(0.5, []), 125, accuracy: 0.1)                      // 120 beats a minute without markers
+    }
+
+    /// A curve may swing past the range of a setting. That must never stop the app.
+    func testEffectsSurviveWildValues() {
+        let area = CGRect(x: -80, y: -45, width: 160, height: 90), photo = CIImage(color: .red).cropped(to: CGRect(x: -40, y: -30, width: 80, height: 60))
+        for spec in EffectSpec.all {
+            for wild in [-1e5, 0, 1e5] {
+                let out = spec.apply(Array(repeating: photo, count: spec.inputs), { _ in wild }, .init(time: 1, u: 0.1, frame: area))
+                XCTAssertFalse(out.extent.width.isNaN, spec.id)
+            }
         }
     }
 

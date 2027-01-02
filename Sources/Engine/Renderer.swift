@@ -193,7 +193,7 @@ final class Renderer {
 
     private func effects(_ layer: Layer, on source: CIImage, _ local: Double, _ pass: Pass) -> CIImage {
         guard !layer.effects.isEmpty else { return source }
-        let env = EffectSpec.Env(time: local, u: pass.u, frame: pass.frame)
+        let env = EffectSpec.Env(time: local, u: pass.u, frame: pass.frame, length: layer.duration, beats: pass.project.beats.sorted().map { $0 - layer.start })
         var done: [UUID: CIImage] = [Wire.source: source], open = Set<UUID>()
 
         func input(_ node: UUID, _ port: Int) -> CIImage? { layer.wires.first { $0.to == node && $0.port == port }.flatMap { result($0.from) } }

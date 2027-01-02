@@ -165,7 +165,7 @@ struct NodePanel: View {
                     }.stroke(Color.soft, lineWidth: 2).allowsHitTesting(false)
                 }
                 node(Wire.source, "Layer", l, inputs: 0)
-                ForEach(l.effects) { e in node(e.id, e.type, l, inputs: EffectSpec.named(e.type)?.inputs ?? 1, on: e.enabled) }
+                ForEach(l.effects) { e in node(e.id, EffectSpec.title(e.type), l, inputs: EffectSpec.named(e.type)?.inputs ?? 1, on: e.enabled) }
                 node(Wire.output, "Output", l, inputs: 1)
             }
             .scaleEffect(scale, anchor: .topLeading)

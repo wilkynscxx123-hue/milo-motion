@@ -2,8 +2,8 @@ import CoreImage
 import CoreImage.CIFilterBuiltins
 
 enum Kernels {
-    private static let library: Data? = Bundle.main.url(forResource: "default", withExtension: "metallib").flatMap { try? Data(contentsOf: $0) }
-    private static func make(_ name: String) -> CIKernel? { library.flatMap { try? CIKernel(functionName: name, fromMetalLibraryData: $0) } }
+    static let library: Data? = Bundle.main.url(forResource: "default", withExtension: "metallib").flatMap { try? Data(contentsOf: $0) }
+    static func make(_ name: String) -> CIKernel? { library.flatMap { try? CIKernel(functionName: name, fromMetalLibraryData: $0) } }
 
     static let tile = make("miloTile"), lens = make("miloLens"), wave = make("miloWave"), glitch = make("miloGlitch"), dissolve = make("miloDissolve")
     static let particles = make("miloParticles"), flow = make("miloFlow")
@@ -21,7 +21,8 @@ struct ParamSpec {
 
 struct EffectSpec: Identifiable {
     /// u is pixels per canvas unit. frame is the canvas in pixels, centred on the origin.
-    struct Env { var time: Double; var u: Double; var frame: CGRect }
+    /// length is how long the layer lasts, beats are the beat markers counted from its start.
+    struct Env { var time: Double; var u: Double; var frame: CGRect; var length = 5.0; var beats: [Double] = [] }
     typealias Values = (String) -> Double
 
     var id: String
@@ -36,23 +37,24 @@ struct EffectSpec: Identifiable {
 
     static func named(_ id: String) -> EffectSpec? { index[id] }
     private static let index = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
-    static let categories = ["Motion", "Light", "Color", "Blur", "Distort", "Generate", "Combine"]
+    static let categories = ["Motion", "Beat", "3D", "Light", "Color", "Blur", "Distort", "Glitch", "Matte", "Edge", "Generate", "Repeat", "Combine"]
 
     private static func one(_ id: String, _ category: String, _ params: [ParamSpec],
                             _ f: @escaping (CIImage, Values, Env) -> CIImage) -> EffectSpec {
         EffectSpec(id: id, category: category, params: params) { f($0[0], $1, $2) }
     }
-    private static func p(_ k: String, _ min: Double, _ max: Double, _ normal: Double) -> ParamSpec {
+    static func p(_ k: String, _ min: Double, _ max: Double, _ normal: Double) -> ParamSpec {
         ParamSpec(key: k, min: min, max: max, normal: normal)
     }
 
     /// A color as three values in percent, so each can have keys like any other value.
-    private static func c(_ name: String, _ r: Double, _ g: Double, _ b: Double) -> [ParamSpec] {
+    static func c(_ name: String, _ r: Double, _ g: Double, _ b: Double) -> [ParamSpec] {
         zip(["R", "G", "B"], [r, g, b]).map { ParamSpec(key: "\(name) \($0)", min: 0, max: 100, normal: $1, color: name) }
     }
-    private static func pick(_ k: String, _ choices: [String], _ normal: Double = 0) -> ParamSpec { ParamSpec(key: k, min: 0, max: Double(choices.count - 1), normal: normal, choices: choices) }
+    static func pick(_ k: String, _ choices: [String], _ normal: Double = 0) -> ParamSpec { ParamSpec(key: k, min: 0, max: Double(choices.count - 1), normal: normal, choices: choices) }
 
-    static let all: [EffectSpec] = [
+    static let all = basic + more
+    private static let basic: [EffectSpec] = [
         // Motion
         one("Shake", "Motion", [p("Strength", 0, 200, 40), p("Speed", 0, 20, 6), p("Rotate", 0, 30, 2), p("Zoom", 0, 50, 4)]) { i, v, e in
             let t = e.time * v("Speed"), a = v("Strength") * e.u

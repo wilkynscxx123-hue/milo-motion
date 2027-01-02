@@ -60,24 +60,25 @@ struct EffectControls: View {
     var model: EditorModel
     var effect: Effect
     @State private var folded = false
+    private var title: String { EffectSpec.title(effect.type) }
     var body: some View {
         VStack(spacing: Gap.half) {
             HStack {
                 Button { Motion.run { folded.toggle() } } label: {
                     HStack(spacing: Gap.one) {
                         Image(systemName: "chevron.down").font(.icon(11)).foregroundStyle(Color.muted).rotationEffect(.degrees(folded ? -90 : 0))
-                        Text(effect.type).font(.section).foregroundStyle(effect.enabled ? Color.paper : .muted).lineLimit(1)
+                        Text(title).font(.section).foregroundStyle(effect.enabled ? Color.paper : .muted).lineLimit(1)
                         Spacer(minLength: 0)
                     }.frame(minHeight: 40).contentShape(Rectangle())
-                }.buttonStyle(Press()).accessibilityLabel(effect.type).accessibilityValue(folded ? "Folded" : "Open").accessibilityIdentifier("fold-\(effect.type)")
+                }.buttonStyle(Press()).accessibilityLabel(title).accessibilityValue(folded ? "Folded" : "Open").accessibilityIdentifier("fold-\(effect.type)")
                 if model.layer?.chain != nil {
-                    IconButton(symbol: "arrow.up", label: "Move \(effect.type) earlier") { model.editLayer { $0.moveEffect(effect.id, by: -1) } }
-                    IconButton(symbol: "arrow.down", label: "Move \(effect.type) later") { model.editLayer { $0.moveEffect(effect.id, by: 1) } }
+                    IconButton(symbol: "arrow.up", label: "Move \(title) earlier") { model.editLayer { $0.moveEffect(effect.id, by: -1) } }
+                    IconButton(symbol: "arrow.down", label: "Move \(title) later") { model.editLayer { $0.moveEffect(effect.id, by: 1) } }
                 }
-                IconButton(symbol: effect.enabled ? "eye" : "eye.slash", label: "Toggle \(effect.type)") {
+                IconButton(symbol: effect.enabled ? "eye" : "eye.slash", label: "Toggle \(title)") {
                     model.editLayer { l in if let i = l.effects.firstIndex(where: { $0.id == effect.id }) { l.effects[i].enabled.toggle() } }
                 }
-                IconButton(symbol: "trash", label: "Remove \(effect.type)") { model.editLayer { $0.removeEffect(effect.id) }; model.node = nil }
+                IconButton(symbol: "trash", label: "Remove \(title)") { model.editLayer { $0.removeEffect(effect.id) }; model.node = nil }
             }
             if !folded, let spec = EffectSpec.named(effect.type) {
                 EffectRows(model: model, effect: effect, spec: spec)

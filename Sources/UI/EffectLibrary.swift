@@ -17,7 +17,7 @@ struct EffectLibrary: View {
         case "Favorites": pool = EffectSpec.all.filter { store.favorites.contains($0.id) }
         default: pool = EffectSpec.all.filter { $0.category == shelf }
         }
-        return pool.filter { search.isEmpty || $0.id.localizedCaseInsensitiveContains(search) || $0.category.localizedCaseInsensitiveContains(search) }
+        return pool.filter { search.isEmpty || $0.found(by: search) }
     }
 
     var body: some View {
@@ -43,11 +43,11 @@ struct EffectLibrary: View {
                     .clipShape(RoundedRectangle(cornerRadius: Round.control))
                     .overlay { RoundedRectangle(cornerRadius: Round.control).strokeBorder(Color.line, lineWidth: 1) }
                     .overlay(alignment: .topTrailing) { if liked { Image(systemName: "heart.fill").font(.icon(11)).foregroundStyle(Color.accent).padding(Gap.one) } }
-                Text(s.id).font(.tiny).foregroundStyle(Color.paper).lineLimit(1)
+                Text(s.title).font(.tiny).foregroundStyle(Color.paper).lineLimit(1)
             }.contentShape(Rectangle())
         }
         .buttonStyle(Press())
-        .accessibilityLabel(s.id).accessibilityIdentifier("effect-\(s.id)")
+        .accessibilityLabel(s.title).accessibilityIdentifier("effect-\(s.id)")
         .contextMenu { Button(liked ? "Remove from favorites" : "Add to favorites", systemImage: liked ? "heart.slash" : "heart") { if liked { store.favorites.removeAll { $0 == s.id } } else { store.favorites.append(s.id) } } }
     }
 }
@@ -107,16 +107,29 @@ final class EffectSamples {
         guard !started else { return }
         started = true
         Task.detached(priority: .userInitiated) {
-            guard let photo = Self.photo("EffectSample") else { return }
-            let green = Self.photo("EffectSampleGreen") ?? photo   // the same picture in front of a green screen
+            // Kept on disk for this build of the app, because a few hundred of them take a while to draw.
+            let build = Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? "0", folder = URL.cachesDirectory.appending(path: "Effects \(build)")
+            try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            var missing: [EffectSpec] = [], found: [String: UIImage] = [:]
             for spec in EffectSpec.all {
-                guard let cg = Self.draw(spec, spec.id == "Green Screen" ? green : photo) else { continue }
-                await MainActor.run { Self.shared.images[spec.id] = UIImage(cgImage: cg) }
+                if let image = UIImage(contentsOfFile: Self.file(spec, folder).path) { found[spec.id] = image } else { missing.append(spec) }
+            }
+            await MainActor.run { [found] in Self.shared.images.merge(found) { $1 } }
+            guard !missing.isEmpty, let photo = Self.photo("EffectSample") else { return }
+            let green = Self.photo("EffectSampleGreen") ?? photo
+            for spec in missing {
+                guard let cg = Self.draw(spec, Self.onGreen.contains(spec.id) ? green : photo) else { continue }
+                let image = UIImage(cgImage: cg)
+                try? image.jpegData(compressionQuality: 0.85)?.write(to: Self.file(spec, folder))
+                await MainActor.run { Self.shared.images[spec.id] = image }
             }
         }
     }
 
+    nonisolated private static func file(_ spec: EffectSpec, _ folder: URL) -> URL { folder.appending(path: spec.id.replacingOccurrences(of: "/", with: "-") + ".jpg") }
     nonisolated static let size = CGSize(width: 320, height: 200)
+    /// These show what they do on the same picture in front of a green screen.
+    nonisolated static let onGreen: Set = ["Green Screen", "Advanced Chroma Key", "Key Spill Cleaner"]
 
     /// Stronger than the defaults where a small picture would hide the effect. Only for these pictures.
     nonisolated private static let strength: [String: [String: Double]] = [
@@ -128,7 +141,13 @@ final class EffectSamples {
         "Lens": ["Curve": 70], "RGB Split": ["Distance": 40], "Glitch": ["Amount": 140, "Block": 60, "Split": 40],
         "Wave": ["Height": 60, "Length": 420], "Twirl": ["Angle": 200, "Radius": 480], "Pixelate": ["Size": 70], "Particles": ["Size": 26, "Spacing": 170],
         "Transform": ["Scale": 72, "Rotation": 12], "Oscillate": ["Distance": 260], "Swing": ["From": -14, "To": 14], "Pulse": ["Smallest": 60, "Largest": 75], "Spin": ["Turns a minute": 4],
-        "Wipe": ["Softness": 12], "Drop Shadow": ["Distance": 70, "Softness": 24, "Opacity": 100], "Outline": ["Width": 30], "Fill": ["Red": 30, "Green": 58, "Blue": 100, "Amount": 65], "Sharpen": ["Amount": 300, "Radius": 24], "Flicker": ["Speed": 5], "Mirror": ["Center X": 42],
+        "Wipe": ["Softness": 12], "Drop Shadow": ["Distance": 70, "Softness": 24, "Opacity": 100], "Outline": ["Width": 30], "Fill": ["Red": 30, "Green": 58, "Blue": 100, "Amount": 65], "Quick Shake": ["Every": 0.55], "Unsharp Mask": ["Amount": 400, "Radius": 40], "Denoise": ["Strength": 8], "Film Grain": ["Size": 9, "Amount": 60], "Static": ["Size": 14], "Scanlines": ["Spacing": 34],
+        "Halftone Dots": ["Size": 42], "Halftone Lines": ["Size": 40], "CMYK Halftone Dots": ["Size": 42], "Newsprint": ["Size": 30], "ASCII": ["Letter size": 62], "Code Disintegration": ["Letter size": 50], "Retro Dither": ["Pixel size": 14],
+        "VHS": ["Shake": 300, "Color split": 30], "VHS Distortion": ["Shake": 900, "Color split": 60], "Contour Lines": ["Line width": 8], "Find Edges": ["Width": 7], "Cartoon": ["Line width": 8], "Cartoon Glow": ["Line width": 8],
+        "Box Blur": ["Radius": 50], "Precise Box Blur": ["Width": 150], "Lens Blur": ["Radius": 45], "Inner Blur": ["Radius": 50], "Mask Blur": ["Radius": 60], "Light Sweep": ["Width": 320], "Simple Starfield": ["Star size": 9], "Starfield": ["Star size": 9],
+        "Sharpen": ["Amount": 300, "Radius": 24], "Flicker": ["Speed": 5], "Mirror": ["Center X": 42],
+        "Spot Color": ["Keep R": 14, "Keep G": 30, "Keep B": 26, "Tolerance": 20], "Replace Color": ["From R": 14, "From G": 30, "From B": 26, "To R": 95, "To G": 22, "To B": 40, "Tolerance": 24], "HSL": ["Colors": 4, "Hue": 150, "Saturation": 80],
+        "Difference Matte": ["Background R": 4, "Background G": 5, "Background B": 7, "Tolerance": 16],
     ]
 
     /// The colour filters under Looks, on the same photo.
@@ -149,13 +168,13 @@ final class EffectSamples {
         let frame = photo.extent, u = min(frame.width, frame.height) / 1080
         let values = Dictionary(uniqueKeysWithValues: spec.params.map { ($0.key, $0.normal) }).merging(exact ?? strength[spec.id] ?? [:]) { $1 }
         // Blurs and shakes read past the edge, so they get endless edge pixels instead of a dark rim.
-        let input = spec.category == "Blur" || spec.id == "Shake" ? photo.clampedToExtent() : photo
+        let input = spec.category == "Blur" || spec.id == "Shake" || spec.id == "Beat Blur" ? photo.clampedToExtent() : photo
         let ghost = photo.clampedToExtent().transformed(by: CGAffineTransform(translationX: 34, y: -8).scaledBy(x: 1.25, y: 1.25)).cropped(to: frame)
         let inputs = spec.inputs > 1 ? [input, ghost] : [input]
         func at(_ t: Double) -> CIImage { spec.apply(inputs, { values[$0] ?? 0 }, .init(time: t, u: u, frame: frame)) }
         var out = spec.id == "Shake" ? EffectSpec.mix(at(0.6), at(0.72), 0.45) : at(0.6)
         // These pull in space from beyond the picture, so step closer until it is out of view. A shadow needs a step back.
-        if let k = ["Lens": 1.4, "Wave": 1.14, "Drop Shadow": 0.75, "Outline": 0.82][spec.id] { out = out.transformed(by: CGAffineTransform(scaleX: k, y: k)) }
+        if let k = ["Lens": 1.4, "Wave": 1.14, "Drop Shadow": 0.75, "Outline": 0.82, "Glow": 0.75, "Solid Matte": 0.8, "Long Shadow": 0.6, "Radial Shadow": 0.6, "Raster Extrude": 0.7, "Repeat": 0.6, "3D Copies": 0.7, "Directional Echo": 0.6][spec.id] { out = out.transformed(by: CGAffineTransform(scaleX: k, y: k)) }
         let checks = CIFilter(name: "CICheckerboardGenerator", parameters: ["inputCenter": CIVector(x: 0, y: 0), "inputColor0": CIColor(red: 0.2, green: 0.21, blue: 0.25), "inputColor1": CIColor(red: 0.32, green: 0.33, blue: 0.38), "inputWidth": 10, "inputSharpness": 1])!.outputImage!
         return Renderer.shared.context.createCGImage(out.composited(over: checks).cropped(to: frame), from: frame)
     }
