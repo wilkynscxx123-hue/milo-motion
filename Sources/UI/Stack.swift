@@ -203,12 +203,6 @@ struct StackAdd: View {
     @State private var picks: [PhotosPickerItem] = []
     @State private var songs: [PhotosPickerItem] = []
     @State private var files = false
-    @State private var shelf = "Hearts"
-
-    private static let stickers: [(String, String)] = [
-        ("Hearts", "❤️🧡💛💚💙💜🖤🤍🤎💔❣️💕💞💓💗💖💘💝💟❤️‍🔥"), ("Stars", "⭐️🌟💫🎆🌠🔥💥⚡️☄️🌈☀️🌙🌚🌍🪐❄️💧🌊🫧🎇"),
-        ("Arrows and marks", "⬆️↗️➡️↘️⬇️↙️⬅️↖️🔄✅❌❗️❓‼️💯🔴🟡🟢🔵⚫️"), ("Faces", "😀😂🥹😍😎🥳😭😡🤯🥶🤔😴👀💀👻👽🤖😈👑🫶"), ("Music", "🎵🎶🎧🎤🎸🥁🎹🎬📸🎮🏆🎯🎉🎁🚀💎💸🧨🕹️📀"),
-    ]
 
     var body: some View {
         HStack(spacing: 0) {
@@ -283,17 +277,7 @@ struct StackAdd: View {
                 Button { files = true } label: { tile("From Files", "square.and.arrow.down", tall: true) }.accessibilityIdentifier("Music files")
                 PhotosPicker(selection: $songs, maxSelectionCount: 1, matching: .videos) { tile("Sound of a video", "waveform", tall: true) }
             }
-        case .stickers:
-            VStack(spacing: 0) {
-                ScrollView(.horizontal, showsIndicators: false) { Tabs(Self.stickers.map(\.0), $shelf).padding(.horizontal, Gap.two) }
-                ScrollView {
-                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 5), spacing: 0) {
-                        ForEach(Array((Self.stickers.first { $0.0 == shelf } ?? Self.stickers[0]).1.map(String.init).enumerated()), id: \.offset) { _, s in
-                            Button { model.addSticker(s) } label: { Text(s).font(.system(size: 34)).frame(maxWidth: .infinity).frame(height: 54).contentShape(Rectangle()) }.buttonStyle(Press()).accessibilityIdentifier("sticker-\(s)")
-                        }
-                    }.padding(.horizontal, Gap.one).id(shelf)
-                }
-            }
+        case .stickers: StickerShelf(model: model)
         case .object:
             grid {
                 Button { model.addNull() } label: { tile("Null", "scope", tall: true) }.accessibilityIdentifier("add-Null")
@@ -332,6 +316,31 @@ struct StackAdd: View {
     private func tile(_ title: String, _ symbol: String, tall: Bool = false) -> some View {
         VStack(spacing: tall ? Gap.one : Gap.half) { Image(systemName: symbol).font(.system(size: tall ? 21 : 16, weight: .regular)).frame(height: tall ? 24 : 18); Text(title).font(.badge).multilineTextAlignment(.center).lineLimit(2).minimumScaleFactor(0.8) }
             .foregroundStyle(Color.paper).padding(Gap.half).frame(maxWidth: .infinity, minHeight: tall ? 78 : 44, maxHeight: tall ? 78 : 62).background(Color.tile, in: RoundedRectangle(cornerRadius: 6)).contentShape(Rectangle())
+    }
+}
+
+/// Emoji by theme. Each one becomes a layer that can be moved and animated.
+struct StickerShelf: View {
+    var model: EditorModel
+    var flat = false   // inside something that scrolls already
+    @State private var shelf = "Hearts"
+    private static let all: [(String, String)] = [
+        ("Hearts", "❤️🧡💛💚💙💜🖤🤍🤎💔❣️💕💞💓💗💖💘💝💟❤️‍🔥"), ("Stars", "⭐️🌟💫🎆🌠🔥💥⚡️☄️🌈☀️🌙🌚🌍🪐❄️💧🌊🫧🎇"),
+        ("Arrows and marks", "⬆️↗️➡️↘️⬇️↙️⬅️↖️🔄✅❌❗️❓‼️💯🔴🟡🟢🔵⚫️"), ("Faces", "😀😂🥹😍😎🥳😭😡🤯🥶🤔😴👀💀👻👽🤖😈👑🫶"), ("Music", "🎵🎶🎧🎤🎸🥁🎹🎬📸🎮🏆🎯🎉🎁🚀💎💸🧨🕹️📀"),
+    ]
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView(.horizontal, showsIndicators: false) { Tabs(Self.all.map(\.0), $shelf).padding(.horizontal, Gap.two) }
+            if flat { grid } else { ScrollView { grid } }
+        }
+    }
+    private var grid: some View {
+        LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 0), count: 5), spacing: 0) {
+            ForEach(Array((Self.all.first { $0.0 == shelf } ?? Self.all[0]).1.map(String.init).enumerated()), id: \.offset) { _, s in
+                Button { model.addSticker(s) } label: { Text(s).font(.system(size: 34)).frame(maxWidth: .infinity).frame(height: 54).contentShape(Rectangle()) }.buttonStyle(Press()).accessibilityIdentifier("sticker-\(s)")
+            }
+        }.padding(.horizontal, Gap.one).id(shelf)
     }
 }
 

@@ -57,6 +57,7 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 8))
     }
     private func layout(_ name: String) {
+        if app.buttons["Close panel"].exists { app.buttons["Close panel"].tap(); sleep(1) }
         if app.buttons["Back to layers"].exists { app.buttons["Back to layers"].tap(); sleep(1) }   // Layer Stack shows the selected layer's bar instead
         app.buttons["Workspace"].tap()
         let b = app.buttons["layout-\(name)"]
@@ -74,10 +75,26 @@ final class FlowTests: XCTestCase {
             XCTAssertTrue(clip.exists, "\(name) lost a clip")
             if clip.isHittable, !clip.isSelected { clip.tap() }
             sleep(1); shot("layout \(name)")
-            if name == "Beat Edit" {
-                for _ in 0..<12 { app.buttons["Forward one frame"].tap() }
-                app.buttons["Overshoot"].tap(); sleep(1); shot("curve under the playhead")
-                XCTAssertTrue(app.buttons["Undo"].isEnabled); app.buttons["Undo"].tap(); app.buttons["Go to start"].tap()
+            switch name {
+            case "Quick Cut":
+                XCTAssertTrue(app.buttons["tool-Split"].exists, "the bar turns to the chosen clip")
+                tool("Speed"); shot("cut speed"); app.buttons["Close panel"].tap(); sleep(1)
+                app.buttons["Full view"].tap(); sleep(1); shot("cut full view"); XCTAssertFalse(app.buttons["Export"].exists); app.buttons["Leave full view"].tap(); sleep(1)
+                app.buttons["Mute clips"].tap(); sleep(1); XCTAssertTrue(app.buttons["Undo"].isEnabled); app.buttons["Undo"].tap(); app.buttons["Back to layers"].tap(); sleep(1); shot("cut nothing chosen")
+                tool("Stickers"); shot("cut stickers"); app.buttons["Close panel"].tap(); sleep(1); app.buttons["tool-Edit"].tap(); sleep(1); XCTAssertTrue(app.buttons["tool-Split"].exists, "Edit takes the clip under the playhead")
+            case "Beat Edit":
+                XCTAssertTrue(app.buttons["Keyframe"].exists)
+                app.descendants(matching: .any)["clip-Title"].firstMatch.tap(); sleep(1); app.buttons["Curves"].tap(); sleep(1); shot("beat curve")
+                app.buttons["Bounce"].tap(); sleep(1); app.buttons["Overshoot"].tap(); sleep(1); shot("beat bounce"); XCTAssertTrue(app.buttons["Overshoot"].isSelected)
+                XCTAssertTrue(app.buttons["Undo"].isEnabled); app.buttons["Undo"].tap(); app.buttons["Close panel"].tap(); sleep(1)
+                tool("Move"); shot("beat dials"); tool("Effects"); shot("beat effects"); app.buttons["Close panel"].tap(); sleep(1)
+                app.buttons["Grid"].tap(); app.buttons["Beat marker"].tap(); sleep(1); shot("beat grid and marker"); app.buttons["Undo"].tap(); app.buttons["Grid"].tap()
+            case "Node Lab":
+                app.buttons["node-Title"].tap(); sleep(1); shot("lab properties"); tool("Move"); shot("lab transform"); app.buttons["tool-Move"].tap(); sleep(1)
+                app.buttons["Node canvas"].tap(); sleep(1); shot("lab nodes"); app.buttons["Node canvas"].tap(); sleep(1)
+                app.buttons["open menu"].tap(); sleep(1); shot("lab add"); XCTAssertTrue(app.buttons["Close menu"].exists); app.buttons["Close menu"].tap(); sleep(1)
+                XCTAssertTrue(clip.exists, "without a chosen layer the rows are back")
+            default: break
             }
         }
     }
@@ -89,11 +106,11 @@ final class FlowTests: XCTestCase {
         let line = app.descendants(matching: .any)["timeline"].firstMatch
         line.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: 0.9)).press(forDuration: 0.05, thenDragTo: line.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.9)))
         XCTAssertTrue(app.buttons["Play"].waitForExistence(timeout: 3), "scrubbing must leave playback stopped")
-        app.buttons["Go to start"].tap()
-        for _ in 0..<15 { app.buttons["Forward one frame"].tap() }
+        moment("Go to start")
+        for _ in 0..<3 { moment("Forward one frame") }
         app.descendants(matching: .any)["clip-Clip"].firstMatch.tap()
         let clips = app.descendants(matching: .any).matching(identifier: "clip-Clip"), before = clips.count
-        app.buttons["Split at playhead"].tap(); sleep(1)
+        tool("Split")
         XCTAssertGreaterThan(clips.count, before); shot("split")
         app.buttons["Undo"].tap(); sleep(1)
         XCTAssertEqual(clips.count, before)
@@ -109,17 +126,25 @@ final class FlowTests: XCTestCase {
         scroll(60)
         XCTAssertGreaterThan(ring.frame.minX - put, 40, "the timeline still moves")
         app.buttons["Undo"].tap(); sleep(1)
-        // The key button, beat marker and fit moved into the transport bar.
         app.descendants(matching: .any)["clip-Title"].firstMatch.tap()
         app.buttons["Keyframe"].tap(); XCTAssertTrue(app.buttons["Undo"].isEnabled, "the diamond must add a key")
-        app.buttons["Undo"].tap(); app.buttons["Beat marker"].tap(); app.buttons["Undo"].tap()
-        app.buttons["Fit timeline"].tap(); sleep(1); shot("fit")
+        app.buttons["Undo"].tap(); moment("Beat marker"); app.buttons["Undo"].tap()
+        moment("Fit timeline"); sleep(1); shot("fit")
+        // The same bar as buttons, in the workspace that is mixed by hand.
+        layout("Hybrid")
+        for b in ["Forward one frame", "Back one frame", "Beat marker", "Undo", "Fit timeline", "Go to start"] { XCTAssertTrue(app.buttons[b].isHittable, b); app.buttons[b].tap() }
+    }
+    /// Quick Cut keeps these behind the clock.
+    private func moment(_ name: String) {
+        app.buttons["Timeline options"].tap()
+        let b = app.buttons[name].firstMatch
+        XCTAssertTrue(b.waitForExistence(timeout: 3), name); b.tap(); usleep(600_000)
     }
 
     func testPanels() {
         layout("Quick Cut")
         app.descendants(matching: .any)["clip-Title"].firstMatch.tap()
-        for t in ["Move", "Effects", "Looks", "Style", "Blend", "Link", "Edit", "Add"] {
+        for t in ["Move", "Effects", "Looks", "Style", "Color", "Border and shadow", "Blend", "Link", "Edit"] {
             tool(t); shot("panel \(t)")
         }
         let clips = app.descendants(matching: .any).matching(identifier: "clip-Clip")
@@ -157,13 +182,14 @@ final class FlowTests: XCTestCase {
         XCTAssertTrue(b.isHittable, name); b.tap(); sleep(1)
     }
     private func tool(_ t: String) {
-        let b = app.buttons["tool-\(t)"]
+        let b = app.buttons["tool-\(t)"], bar = app.descendants(matching: .any)["tool bar"].firstMatch
+        if !b.exists, app.buttons["Close panel"].exists { app.buttons["Close panel"].tap(); sleep(1) }   // a panel takes the bar's place
         guard b.waitForExistence(timeout: 2) else { XCTFail(t); return }
-        let bar = app.buttons["tool-Add"].frame, y = bar.midY / app.frame.height
-        let strip = app.coordinate(withNormalizedOffset: CGVector(dx: 0.8, dy: y)), other = app.coordinate(withNormalizedOffset: CGVector(dx: 0.55, dy: y))
-        for _ in 0..<8 where b.frame.maxX > app.frame.width { strip.press(forDuration: 0.05, thenDragTo: other) }
-        for _ in 0..<8 where t != "Add" && b.frame.minX < bar.maxX { other.press(forDuration: 0.05, thenDragTo: strip) }
-        b.tap(); sleep(1)
+        if bar.exists, bar.frame.height < 100 {
+            for _ in 0..<6 where b.frame.maxX > bar.frame.maxX { bar.swipeLeft(velocity: .slow) }
+            for _ in 0..<6 where b.frame.minX < bar.frame.minX { bar.swipeRight(velocity: .slow) }
+        } else if bar.exists { for _ in 0..<4 where b.frame.maxY > bar.frame.maxY { bar.swipeUp(velocity: .slow) } }
+        XCTAssertTrue(b.isHittable, t); b.tap(); sleep(1)
     }
     private func turn(_ o: UIDeviceOrientation) { XCUIDevice.shared.orientation = o; sleep(2) }
 
@@ -171,7 +197,7 @@ final class FlowTests: XCTestCase {
     func testSidewaysAndTyping() {
         layout("Beat Edit"); shot("upright beat edit")
         turn(.landscapeLeft); shot("sideways beat edit"); XCTAssertTrue(pictureShows())
-        XCTAssertTrue(app.buttons["Camera rig"].isHittable, "the quick bar must not vanish on its side")
+        XCTAssertTrue(app.buttons["Camera rig"].isHittable, "the tools must not vanish on its side")
         turn(.portrait); layout("Layer Stack"); turn(.landscapeLeft); shot("sideways layer stack")
         turn(.portrait); layout("Quick Cut")
         let title = app.descendants(matching: .any)["clip-Title"].firstMatch
@@ -191,7 +217,7 @@ final class FlowTests: XCTestCase {
         if app.buttons["Close panel"].exists { app.buttons["Close panel"].tap(); sleep(1) }
         let clip = app.descendants(matching: .any)["clip-Clip"].firstMatch
         clip.tap(); XCTAssertTrue(clip.isSelected)
-        turn(.landscapeLeft); app.buttons["tool-Edit"].tap(); app.buttons["Cutout"].tap()
+        turn(.landscapeLeft); tool("Edit"); app.buttons["Cutout"].tap()
         XCTAssertTrue(app.buttons["render"].waitForExistence(timeout: 5)); sleep(1); shot("sideways cutout")
         XCTAssertTrue(app.buttons["render"].isHittable, "Render must be in reach on its side"); app.buttons["Done"].tap()
         closeProject(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(4); shot("sideways home")
@@ -247,7 +273,7 @@ final class FlowTests: XCTestCase {
     func testCutoutScreen() {
         layout("Quick Cut")
         app.descendants(matching: .any)["clip-Clip"].firstMatch.tap()
-        app.buttons["tool-Edit"].tap(); app.buttons["Cutout"].tap()
+        sleep(1); tool("Edit"); app.buttons["Cutout"].tap()
         XCTAssertTrue(app.buttons["render"].waitForExistence(timeout: 5)); sleep(1)
         shot("cutout before")
         app.descendants(matching: .any)["cutout image"].firstMatch.pinch(withScale: 2.5, velocity: 2); sleep(1); shot("cutout zoomed")

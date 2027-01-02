@@ -32,9 +32,9 @@ enum Panel: String, CaseIterable, Identifiable {
 
 /// What the Add panel offers.
 enum Source: String, CaseIterable {
-    case media = "Media", audio = "Audio", shape = "Shapes", text = "Text", object = "Objects"
+    case media = "Media", audio = "Audio", text = "Text", sticker = "Stickers", shape = "Shapes", object = "Objects"
     var symbol: String {
-        switch self { case .media: "photo.on.rectangle"; case .audio: "waveform"; case .shape: "square.on.circle"; case .text: "textformat"; case .object: "scope" }
+        switch self { case .media: "photo.on.rectangle"; case .audio: "waveform"; case .shape: "square.on.circle"; case .text: "textformat"; case .sticker: "face.smiling"; case .object: "scope" }
     }
 }
 
@@ -52,13 +52,14 @@ final class Clipboard {
 @MainActor @Observable
 final class EditorModel {
     private(set) var project: Project
-    var selection: UUID? { didSet { if selection != oldValue { node = nil; param = .prop(Prop.allCases.first { layer?[$0].keys.isEmpty == false } ?? .x); viewing = false; if selection == nil { panel = .add } else if oldValue == nil || !panel.fits(layer) { panel = .tools } } } }
+    var selection: UUID? { didSet { if selection != oldValue { node = nil; param = .prop(Prop.allCases.first { layer?[$0].keys.isEmpty == false } ?? .x); viewing = false; if selection == nil { panel = .add; curving = false } else if oldValue == nil || !panel.fits(layer) { panel = .tools } } } }
     var panel = Panel.add
     var source = Source.media
     var param = ParamRef.prop(.x)
     var node: UUID?
     var message: String?
     var cutting = false   // the cutout screen is open
+    var curving = false   // Beat Edit draws the curve over the picture
     var viewing = false   // two fingers and drags move the view, also while a layer is selected
     @ObservationIgnored private var silenced: [UUID: Animated] = [:]   // the loudness a muted clip had
     @ObservationIgnored var fresh: UUID?   // a title that still says what every new title says
@@ -382,6 +383,15 @@ final class EditorModel {
         let back = silenced[l.id] ?? Animated(100), off = muted
         if !off { silenced[l.id] = l[.volume] }
         editLayer { $0[.volume] = off ? back : Animated(0) }
+    }
+    private var clips: [Layer] { project.layers.filter { $0.kind == .video } }
+    var clipsMuted: Bool { let all = clips; return !all.isEmpty && all.allSatisfy { $0[.volume].keys.isEmpty && $0[.volume].value == 0 } }
+    /// The sound of every clip off, or back to what it was. Music stays.
+    func muteClips() {
+        let all = clips.filter { !$0.locked }, off = clipsMuted
+        guard !all.isEmpty else { message = "There is no video clip with sound yet."; return }
+        if !off { for l in all where !(l[.volume].keys.isEmpty && l[.volume].value == 0) { silenced[l.id] = l[.volume] } }
+        edit { p in for l in all { p[l.id]?[.volume] = off ? silenced[l.id] ?? Animated(100) : Animated(0) } }
     }
     /// Cuts away everything before or after the playhead.
     func trim(start: Bool) {

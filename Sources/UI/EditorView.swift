@@ -10,7 +10,10 @@ struct EditorView: View {
     var close: () -> Void
     @State private var sheet: Sheet?
     @State private var dock = Dock.inspector
-    @State private var open = false          // tool panel over the timeline in tool-bar workspaces
+    @State private var open = false          // a panel lies over the timeline. In Layer Stack and Node Lab it is the menu with things to add
+    @State private var full = false          // nothing but the picture and its controls
+    @State private var grid = false
+    @State private var canvas = false        // Node Lab shows its effects as nodes
     @State private var fit = 0
     @State private var whole = CGSize.zero   // the space without a keyboard, so typing never turns the layout
     @Namespace private var tool
@@ -22,49 +25,46 @@ struct EditorView: View {
     private var work: Workspace { model.project.layout }
     private var docks: [Dock] { (work.inspector ? [.inspector] : []) + (work.graph ? [.graph] : []) + (work.nodes ? [.nodes] : []) }
 
-    /// Layer Stack has its own bars, rows and tools, in Stack.swift. `open` there means that the plus was tapped.
-    private var stack: Bool { work.mode == .layers && docks == [.inspector] }
+    /// Four workspaces have bars, rows and tools of their own, in Stack, Cut, Beat and Lab.swift. Everything that is mixed by hand is put together here.
+    private enum Face { case mixed, stack, cut, beat, lab }
+    private var face: Face {
+        switch work.mode {
+        case .quick: .cut
+        case .layers: docks == [.inspector] ? .stack : .mixed
+        case .beat: .beat
+        case .nodes: .lab
+        case .hybrid: .mixed
+        }
+    }
+    private var stack: Bool { face == .stack }
     private var adding: Bool { stack && open && model.layer == nil }
     private func leave() {
         #if DEBUG
         NSLog("DEMO close tapped")
         #endif
+        Desk.shared.white = false
         model.close(); close()
     }
 
     var body: some View {
         GeometryReader { geo in
-            // With nothing selected the panel only offers a row of things to add, so the timeline gets the rest.
-            let panel = docks == [.inspector] && model.layer == nil ? max(geo.size.height * 0.18, 136) : geo.size.height * 0.26
-            // Wide pictures leave bars in portrait. A strip of the timeline takes that room, so keyframes stay in reach while a tool is open.
-            let strip: CGFloat = 78, bars: CGFloat = work.quickBar ? 216 : 166, tall: CGFloat = geo.size.width * model.project.canvas.height / model.project.canvas.width
-            let spare: CGFloat = geo.size.height * 0.66 - bars - tall
-            let lower = docks.isEmpty ? geo.size.height * 0.34 + (spare >= strip ? min(spare, 120) : 0) : geo.size.height * 0.48
-            let using = open && !work.inspector, peek = !docks.isEmpty || spare >= strip ? strip : 0
             let same = whole.width == geo.size.width, wide = geo.size.width > (same ? whole.height : geo.size.height), typing = same && whole.height - geo.size.height > 120
             VStack(spacing: 0) {
-                Group { if stack { StackTop(model: model, sheet: { sheet = $0 }) { leave() } } else { top } }.arrive(1)
+                if !full { header.arrive(1) }
                 // The picture stays the same view when the device turns: a fresh one could miss the frame it should show.
                 (wide ? AnyLayout(HStackLayout(spacing: 0)) : AnyLayout(VStackLayout(spacing: 0))) {
                     VStack(spacing: 0) {
-                        picture.overlay { if stack { StackOverlay(model: model) } }
-                        Group { if stack { if wide || !typing { StackControls(model: model) { fit += 1 } } } else { transport } }.arrive(2)
-                        if wide { timeline.arrive(3) }
+                        picture.overlay { if stack { StackOverlay(model: model) } else if face == .beat { BeatOverlay(model: model, grid: grid) } }
+                        if wide || !typing || face == .mixed { controls.arrive(2) }
+                        if wide, !full { timeline.arrive(3) }
                     }
-                    if stack { stackBelow(geo.size, wide: wide, typing: typing) } else if wide {
-                        VStack(spacing: 0) {
-                            if work.quickBar { quickBar.arrive(3) }
-                            side.arrive(3)
-                            if !work.inspector, !typing { tools(fixed: docks.isEmpty).arrive(4) }
-                        }.frame(width: min(max(geo.size.width * 0.4, 320), 460))
-                    } else {
-                        VStack(spacing: 0) {
-                            if work.quickBar, !typing { quickBar.arrive(3) }
-                            // Together always as tall, so the picture never jumps.
-                            if !typing, !using || peek > 0 { timeline.frame(height: using ? peek : docks.isEmpty ? lower : lower - panel).arrive(3) }
-                            if using { self.panel().frame(height: typing ? 150 : lower - peek) }
-                            else if !docks.isEmpty { dockView.frame(height: typing ? 170 : panel).arrive(4) }
-                            if !work.inspector, !typing { tools().arrive(4) }
+                    if !full {
+                        switch face {
+                        case .mixed: mixedBelow(geo.size, wide: wide, typing: typing)
+                        case .stack: stackBelow(geo.size, wide: wide, typing: typing)
+                        case .cut: cutBelow(geo.size, wide: wide, typing: typing)
+                        case .beat: beatBelow(geo.size, wide: wide, typing: typing)
+                        case .lab: labBelow(geo.size, wide: wide, typing: typing)
                         }
                     }
                 }
@@ -81,17 +81,41 @@ struct EditorView: View {
                 case .export: ExportSheet(project: model.project) { Task { await model.saveFrame() } }
                 case .project: ProjectSheet(model: model)
                 }
-            }.presentationDetents([.medium, .large]).preferredColorScheme(.dark)
+            }.presentationDetents([.medium, .large]).preferredColorScheme(Desk.shared.scheme)
         }
         .fullScreenCover(isPresented: $model.cutting) { CutoutScreen(model: model) }
-        .onChange(of: work.mode) { open = false; if stack { model.selection = nil } }   // Layer Stack begins with all its rows
-        .onChange(of: model.selection) { if stack { open = false } }
+        .onChange(of: work.mode) { open = false; full = false; canvas = false; model.curving = false; if face != .mixed { model.selection = nil } }   // each one begins with all its rows
+        .onChange(of: face == .beat, initial: true) { Desk.shared.white = $1 }
+        .onChange(of: model.selection) { _, now in
+            // A new title or shape opens its own settings. Anything else that was added or chosen shows the bar with its tools.
+            if stack || (face == .cut || face == .beat) && (now == nil || model.panel == .tools || model.panel == .add) { open = false; model.curving = false }
+        }
         .onAppear { drive.editing = model.project.id }
-        .onDisappear { drive.editing = nil }
+        .onDisappear { drive.editing = nil; Desk.shared.white = false }
         .onChange(of: phase) { _, p in if p != .active { model.pause(); model.saveNow() } }
     }
 
     private var picture: some View { Preview(model: model, poster: Thumbs.shared.image(model.project.id)).matchedGeometryEffect(id: from, in: stage) }
+
+    @ViewBuilder private var header: some View {
+        switch face {
+        case .mixed: top
+        case .stack: StackTop(model: model, sheet: { sheet = $0 }) { leave() }
+        case .cut: CutTop(model: model, sheet: { sheet = $0 }) { leave() }
+        case .beat: BeatTop(model: model, sheet: { sheet = $0 }) { leave() }
+        case .lab: EmptyView()
+        }
+    }
+
+    @ViewBuilder private var controls: some View {
+        switch face {
+        case .mixed: transport
+        case .stack: StackControls(model: model) { fit += 1 }
+        case .cut: CutControls(model: model, full: $full) { fit += 1 }
+        case .beat: BeatControls(model: model, full: $full, grid: $grid) { fit += 1 }
+        case .lab: LabBar(model: model, nodes: $canvas, sheet: { sheet = $0 }) { fit += 1 }
+        }
+    }
 
     private var top: some View {
         HStack(spacing: 0) {
@@ -128,7 +152,8 @@ struct EditorView: View {
     }
 
     private var timeline: some View {
-        EditorTimeline(model: model, style: work.timeline, slim: stack, fit: fit, room: stack && model.layer == nil ? 72 : 0, reveal: { open = !stack }) { model.selection = nil; open = false }
+        let looks: [Face: EditorTimeline.Look] = [.stack: .stack, .cut: .cut, .beat: .beat, .lab: .lab]
+        return EditorTimeline(model: model, style: work.timeline, look: looks[face] ?? .rows, fit: fit, room: stack && model.layer == nil ? 72 : 0, reveal: { open = !stack && (face != .lab || model.layer == nil) }) { model.selection = nil; open = false }
             .overlay(alignment: .bottomTrailing) { if stack, !open, model.layer == nil { plus } }
     }
 
@@ -137,6 +162,72 @@ struct EditorView: View {
             Image(systemName: "plus").font(.system(size: 24, weight: .medium)).foregroundStyle(Color.plus).frame(width: 52, height: 52)
                 .background(Color.black, in: Circle()).overlay { Circle().strokeBorder(Color.plus, lineWidth: 2) }.shadow(color: .black.opacity(0.4), radius: 6, y: 3).contentShape(Circle())
         }.buttonStyle(Press()).padding(10).accessibilityLabel("Add").accessibilityIdentifier("open menu")
+    }
+
+    /// Panels that were mixed by hand, and the bar with names.
+    @ViewBuilder private func mixedBelow(_ size: CGSize, wide: Bool, typing: Bool) -> some View {
+        // With nothing selected the panel only offers a row of things to add, so the timeline gets the rest.
+        let panel = docks == [.inspector] && model.layer == nil ? max(size.height * 0.18, 136) : size.height * 0.26
+        // Wide pictures leave bars in portrait. A strip of the timeline takes that room, so keyframes stay in reach while a tool is open.
+        let strip: CGFloat = 78, bars: CGFloat = work.quickBar ? 216 : 166, tall: CGFloat = size.width * model.project.canvas.height / model.project.canvas.width
+        let spare: CGFloat = size.height * 0.66 - bars - tall
+        let lower = docks.isEmpty ? size.height * 0.34 + (spare >= strip ? min(spare, 120) : 0) : size.height * 0.48
+        let using = open && !work.inspector, peek = !docks.isEmpty || spare >= strip ? strip : 0
+        if wide {
+            VStack(spacing: 0) {
+                if work.quickBar { quickBar.arrive(3) }
+                side.arrive(3)
+                if !work.inspector, !typing { tools(fixed: docks.isEmpty).arrive(4) }
+            }.frame(width: min(max(size.width * 0.4, 320), 460))
+        } else {
+            VStack(spacing: 0) {
+                if work.quickBar, !typing { quickBar.arrive(3) }
+                // Together always as tall, so the picture never jumps.
+                if !typing, !using || peek > 0 { timeline.frame(height: using ? peek : docks.isEmpty ? lower : lower - panel).arrive(3) }
+                if using { self.panel().frame(height: typing ? 150 : lower - peek) }
+                else if !docks.isEmpty { dockView.frame(height: typing ? 170 : panel).arrive(4) }
+                if !work.inspector, !typing { tools().arrive(4) }
+            }
+        }
+    }
+
+    /// The film keeps its row while a panel is open, and the bar gives way to it.
+    @ViewBuilder private func cutBelow(_ size: CGSize, wide: Bool, typing: Bool) -> some View {
+        let bar = CutBar(model: model, sheet: { sheet = $0 }, show: { model.panel = $0; open = true }, add: { model.source = $0; model.panel = .add; open = true })
+        if wide {
+            VStack(spacing: 0) { cutPanel(fixed: true); if !typing { bar } }.frame(width: min(max(size.width * 0.4, 320), 460))
+        } else {
+            VStack(spacing: 0) {
+                if !typing { timeline.frame(height: open ? 92 : nil).arrive(3) }
+                if open { cutPanel() } else if !typing { bar.arrive(4) }
+            }.frame(height: typing ? (open ? 210 : 0) : max(size.height * 0.43, 300)).clipped()
+        }
+    }
+
+    private func cutPanel(fixed: Bool = false) -> some View {
+        VStack(spacing: 0) {
+            ZStack {
+                if model.panel == .add { SourceTabs(model: model).padding(.leading, Gap.two).padding(.trailing, 52) }
+                else { Text(CutBar.names[model.panel] ?? model.panel.rawValue).font(.section) }
+                if !fixed { HStack { Spacer(); IconButton(symbol: "checkmark", label: "Close panel", width: 52) { open = false } } }
+            }.frame(height: 44).background(Color.panel).hairline(.top)
+            PanelView(model: model, tabs: false)
+        }
+    }
+
+    @ViewBuilder private func beatBelow(_ size: CGSize, wide: Bool, typing: Bool) -> some View {
+        let all = max(size.height * 0.48, 330)
+        if wide { BeatTools(model: model, open: $open).frame(width: min(max(size.width * 0.4, 320), 440)) } else {
+            VStack(spacing: 0) {
+                if !typing { timeline.frame(height: max(all * 0.4, 130)).arrive(3) }
+                BeatTools(model: model, open: $open).arrive(4)
+            }.frame(height: typing ? (open ? 200 : 0) : all).clipped()
+        }
+    }
+
+    @ViewBuilder private func labBelow(_ size: CGSize, wide: Bool, typing: Bool) -> some View {
+        let all = LabBelow(model: model, nodes: $canvas, adding: $open, wide: wide, typing: typing, sheet: { sheet = $0 }, leave: { leave() }) { timeline }
+        if wide { all.frame(width: min(max(size.width * 0.42, 320), 460)) } else { all.frame(height: typing ? 200 : max(size.height * 0.53, 380)).clipped() }
     }
 
     /// Everything below the controls. Its height never changes, so neither does the picture.

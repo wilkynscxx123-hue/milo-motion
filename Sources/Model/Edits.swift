@@ -131,7 +131,13 @@ extension Project {
     }
 
     /// Packs layers into rows without overlaps, bottom row first.
-    func lanes() -> [[UUID]] {
+    func lanes() -> [[UUID]] { Self.pack(layers) }
+    /// Clips first, then writing, then everything else, and sound last, each in rows of its own.
+    func families() -> [[UUID]] {
+        let kinds: [[LayerKind]] = [[.video, .image], [.text], [.shape, .group, .null, .adjustment], [.audio]]
+        return kinds.flatMap { k in Self.pack(layers.filter { k.contains($0.kind) }) }
+    }
+    private static func pack(_ layers: [Layer]) -> [[UUID]] {
         var lanes: [(ids: [UUID], layers: [Layer])] = []
         for l in layers {
             if let i = lanes.lastIndex(where: { $0.layers.contains { $0.start < l.end - 1e-6 && l.start < $0.end - 1e-6 } }) {

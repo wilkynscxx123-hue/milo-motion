@@ -16,6 +16,8 @@ struct Ease: Codable, Equatable, Hashable {
     static let presets: [(String, Ease)] = [
         ("Linear", .linear), ("Smooth", .smooth), ("Snap", .snap), ("Ramp in", .rampIn),
         ("Velocity", .velocity), ("Overshoot", .overshoot), ("Hold", .step),
+        ("Ease in", Ease(x1: 0.42, y1: 0, x2: 1, y2: 1)), ("Ease out", Ease(x1: 0, y1: 0, x2: 0.58, y2: 1)), ("Sharp in", Ease(x1: 0.7, y1: 0, x2: 0.84, y2: 0)), ("Sharp out", Ease(x1: 0.16, y1: 1, x2: 0.3, y2: 1)), ("Sharp both", Ease(x1: 0.87, y1: 0, x2: 0.13, y2: 1)),
+        ("Pull back", Ease(x1: 0.36, y1: 0, x2: 0.66, y2: -0.33)), ("Swing out", Ease(x1: 0.34, y1: 1.33, x2: 0.64, y2: 1)), ("Swing both", Ease(x1: 0.68, y1: -0.33, x2: 0.32, y2: 1.33)), ("Spring out", Ease(x1: 0.1, y1: 1.33, x2: 0.2, y2: 1.1)),
     ]
 
     func callAsFunction(_ t: Double) -> Double {

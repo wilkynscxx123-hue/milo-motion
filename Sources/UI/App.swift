@@ -41,7 +41,7 @@ struct MiloMotionApp: App {
             }
             .onOpenURL { if $0.isFileURL { incoming = $0 } }
             .motion(Motion.settle, value: drive.welcome)
-            .font(.text).preferredColorScheme(.dark).tint(.accent)
+            .font(.text).preferredColorScheme(Desk.shared.scheme).tint(.accent)
         }
         .onChange(of: phase) { _, p in if p == .background { drive.finishInBackground() } }
     }
@@ -59,7 +59,7 @@ struct NewProjectSheet: View {
                 Section("Workspace") {
                     ForEach(Workspace.Mode.allCases, id: \.self) { m in
                         Button { project.layout = .preset(m) } label: {
-                            HStack { VStack(alignment: .leading, spacing: Gap.hair) { Text(Workspace.preset(m).name).foregroundStyle(Color.paper); Text(Workspace.hint(m)).font(.micro).foregroundStyle(Color.muted) }; Spacer(); if project.layout.mode == m { Image(systemName: "checkmark").foregroundStyle(Color.accent) } }.contentShape(Rectangle())
+                            HStack(spacing: 14) { LayoutPicture(mode: m); VStack(alignment: .leading, spacing: Gap.hair) { Text(Workspace.preset(m).name).foregroundStyle(Color.paper); Text(Workspace.hint(m)).font(.micro).foregroundStyle(Color.muted) }; Spacer(); if project.layout.mode == m { Image(systemName: "checkmark").foregroundStyle(Color.accent) } }.contentShape(Rectangle())
                         }
                     }
                 }

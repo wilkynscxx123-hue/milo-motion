@@ -68,15 +68,18 @@ final class ThemeTests: XCTestCase {
 
     /// Reading text needs 4.5 to 1.
     func testTextIsReadableOnEverySurface() {
+        for style in [UIUserInterfaceStyle.dark, .light] { readable(style) }
+    }
+    private func readable(_ style: UIUserInterfaceStyle) {
         func light(_ c: Color) -> Double {
-            let v = c.rgba, f = { (x: Double) in x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
+            let v = c.rgba(style), f = { (x: Double) in x <= 0.04045 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4) }
             return 0.2126 * f(v.r) + 0.7152 * f(v.g) + 0.0722 * f(v.b)
         }
         func contrast(_ a: Color, _ b: Color) -> Double { let x = light(a), y = light(b); return (max(x, y) + 0.05) / (min(x, y) + 0.05) }
         for (name, text) in [("paper", Color.paper), ("accent", .accent), ("soft", .soft), ("muted", .muted), ("danger", .danger), ("sand", .sand), ("good", .good)] {
-            for (on, surface) in [("ink", Color.ink), ("panel", .panel), ("raised", .raised)] { XCTAssertGreaterThan(contrast(text, surface), 4.5, "\(name) on \(on)") }
+            for (on, surface) in [("ink", Color.ink), ("panel", .panel), ("raised", .raised)] { XCTAssertGreaterThan(contrast(text, surface), 4.5, "\(name) on \(on) \(style.rawValue)") }
         }
         XCTAssertGreaterThan(contrast(.ink, .accent), 4.5)
-        for k in [LayerKind.video, .text, .shape, .audio, .adjustment, .null, .group] { XCTAssertGreaterThan(contrast(.ink, k.tint), 4.5, "\(k)") }
+        for k in [LayerKind.video, .image, .text, .shape, .audio, .adjustment, .null, .group] { XCTAssertGreaterThan(contrast(.coal, k.tint), 4.5, "\(k)"); XCTAssertGreaterThan(contrast(.coal, k.bright), 4.5, "\(k)"); XCTAssertGreaterThan(contrast(.white, k.deep), 4.5, "\(k)") }
     }
 }

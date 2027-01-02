@@ -5,18 +5,10 @@ struct GraphPanel: View {
     var model: EditorModel
     @State private var naming = false
     @State private var name = ""
-    @GestureState private var bending = false
 
     private var animated: Animated? { model.layer?[model.param] }
-    private var index: Int? {
-        guard let k = animated?.keys, k.count > 1 else { return nil }
-        return min(k.lastIndex { $0.time <= model.local + model.tolerance } ?? 0, k.count - 2)
-    }
-    private var options: [(String, ParamRef)] {
-        guard let l = model.layer else { return [] }
-        let props = Prop.allCases.filter { !l[$0].keys.isEmpty }.map { ($0.rawValue, ParamRef.prop($0)) }
-        return props + l.effects.flatMap { e in e.params.keys.sorted().filter { !e.params[$0]!.keys.isEmpty }.map { ("\(e.type) · \($0)", .effect(e.id, $0)) } }
-    }
+    private var index: Int? { model.span }
+    private var options: [(String, ParamRef)] { model.moving }
 
     var body: some View {
         VStack(spacing: Gap.one) {
@@ -33,7 +25,7 @@ struct GraphPanel: View {
             }
             if let index, let ease = animated?.keys[index].ease {
                 HStack(spacing: Gap.one) {
-                    curve(ease, index).frame(maxWidth: .infinity)
+                    CurveBox(model: model).frame(maxWidth: .infinity)
                     ScrollViewReader { list in ScrollView {
                         VStack(alignment: .leading, spacing: Gap.one) {
                             ForEach(Ease.presets, id: \.0) { p in Button(p.0) { set(p.1, index) }.buttonStyle(Chip(on: ease == p.1)).id(p.0) }
@@ -60,7 +52,33 @@ struct GraphPanel: View {
         }
     }
 
-    private func set(_ e: Ease, _ i: Int) { model.editLayer("ease\(i)") { l in if l[model.param]?.keys.indices.contains(i) == true { l[model.param]?.keys[i].ease = e } } }
+    private func set(_ e: Ease, _ i: Int) { model.setEase(e, i) }
+}
+
+extension EditorModel {
+    /// The last key before the playhead that has another one after it.
+    var span: Int? {
+        guard let k = layer?[param]?.keys, k.count > 1 else { return nil }
+        return min(k.lastIndex { $0.time <= local + tolerance } ?? 0, k.count - 2)
+    }
+    /// Every value of the selected layer that has keys.
+    var moving: [(String, ParamRef)] {
+        guard let l = layer else { return [] }
+        let props = Prop.allCases.filter { !l[$0].keys.isEmpty }.map { ($0.rawValue, ParamRef.prop($0)) }
+        return props + l.effects.flatMap { e in e.params.keys.sorted().filter { !e.params[$0]!.keys.isEmpty }.map { ("\(EffectSpec.title(e.type)) · \($0)", .effect(e.id, $0)) } }
+    }
+    func setEase(_ e: Ease, _ i: Int) { let p = param; editLayer("ease\(i)") { l in if l[p]?.keys.indices.contains(i) == true { l[p]?.keys[i].ease = e } } }
+}
+
+/// The curve between two keys with its two handles.
+struct CurveBox: View {
+    var model: EditorModel
+    var clear = false   // over the picture: no ground of its own, a dashed grid instead
+    @GestureState private var bending = false
+
+    private var animated: Animated? { model.layer?[model.param] }
+    private func set(_ e: Ease, _ i: Int) { model.setEase(e, i) }
+    var body: some View { if let i = model.span, let e = animated?.keys[i].ease { curve(e, i) } }
 
     private func curve(_ e: Ease, _ i: Int) -> some View {
         GeometryReader { geo in
@@ -70,13 +88,18 @@ struct GraphPanel: View {
             let held = { (x: Double, y: Double) in at(x, min(max(y, -0.33), 1.33)) }   // a handle pulled further stays within reach
             let point = { (p: CGPoint) in (x: min(max(p.x / w, 0), 1), y: min(max((0.8 - p.y / h) / 0.6, -0.33), 1.33)) }
             ZStack {
-                RoundedRectangle(cornerRadius: Round.control).fill(Color.ink).strokeBorder(Color.line, lineWidth: 1)
-                Path { p in for y in [0.0, 1.0] { p.move(to: at(0, y)); p.addLine(to: at(1, y)) } }.stroke(Color.lineStrong)
+                if clear {
+                    Path { p in for q in [0.25, 0.5, 0.75] { p.move(to: at(q, 0)); p.addLine(to: at(q, 1)); p.move(to: at(0, q)); p.addLine(to: at(1, q)) } }.stroke(Color.white.opacity(0.45), style: StrokeStyle(lineWidth: 1, dash: [3, 3]))
+                    Path { p in p.addLines([at(0, 0), at(0, 1), at(1, 1), at(1, 0)]); p.closeSubpath() }.stroke(Color.white.opacity(0.9), lineWidth: 1)
+                } else {
+                    RoundedRectangle(cornerRadius: Round.control).fill(Color.ink).strokeBorder(Color.line, lineWidth: 1)
+                    Path { p in for y in [0.0, 1.0] { p.move(to: at(0, y)); p.addLine(to: at(1, y)) } }.stroke(Color.lineStrong)
+                }
                 if e.hold {
                     Path { p in p.move(to: at(0, 0)); p.addLine(to: at(1, 0)); p.addLine(to: at(1, 1)) }.stroke(Color.accent, lineWidth: 3)
                     marker(e, i, at)
                 } else {
-                    Path { p in p.move(to: at(0, 0)); p.addLine(to: held(e.x1, e.y1)); p.move(to: at(1, 1)); p.addLine(to: held(e.x2, e.y2)) }.stroke(Color.soft.opacity(0.6), lineWidth: 1)
+                    Path { p in p.move(to: at(0, 0)); p.addLine(to: held(e.x1, e.y1)); p.move(to: at(1, 1)); p.addLine(to: held(e.x2, e.y2)) }.stroke(clear ? Color.white : .soft.opacity(0.6), lineWidth: clear ? 1.5 : 1)
                     Path { p in p.move(to: at(0, 0)); p.addCurve(to: at(1, 1), control1: at(e.x1, e.y1), control2: at(e.x2, e.y2)) }.stroke(Color.accent, lineWidth: 2.5).clipShape(RoundedRectangle(cornerRadius: Round.control))
                     marker(e, i, at)
                     knob("Start handle", held(e.x1, e.y1)) { let q = point($0); var n = e; n.x1 = q.x; n.y1 = q.y; set(n, i) }
@@ -98,7 +121,7 @@ struct GraphPanel: View {
     }
 
     private func knob(_ label: String, _ p: CGPoint, _ move: @escaping (CGPoint) -> Void) -> some View {
-        Circle().fill(Color.paper).frame(width: 14, height: 14).overlay { Circle().strokeBorder(Color.accent, lineWidth: 2.5) }.frame(width: 44, height: 44).contentShape(Circle()).position(p)
+        Circle().fill(clear ? Color.white : .paper).frame(width: 14, height: 14).overlay { if !clear { Circle().strokeBorder(Color.accent, lineWidth: 2.5) } }.frame(width: 44, height: 44).contentShape(Circle()).position(p)
             .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("curve")).marks($bending).onChanged { move($0.location) })
             .accessibilityLabel(label)
     }

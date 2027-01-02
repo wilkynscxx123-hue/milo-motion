@@ -1,10 +1,11 @@
 import SwiftUI
 
-/// One timeline with three densities. All of them read and write the same layers.
+/// One timeline with a look for every workspace. All of them read and write the same layers.
 struct EditorTimeline: View {
+    enum Look { case rows, stack, cut, beat, lab }
     var model: EditorModel
     var style: Workspace.Timeline
-    var slim = false   // thin rows with an eye and a small picture, and the time on the playhead
+    var look = Look.rows
     var fit = 0   // goes up when the transport bar asks to see everything
     var room: CGFloat = 0   // below the last row, for a button that floats there
     var reveal: () -> Void = {}  // shows the panel a clip's own menu asks for
@@ -17,13 +18,15 @@ struct EditorTimeline: View {
     @GestureState private var scrubbing = false
     @GestureState private var pinching = false
 
-    private var head: CGFloat { slim || style == .tracks ? 0 : 44 }   // what the rows keep free on the left. Slim rows let clips run under their pill.
-    private var rowHeight: CGFloat { slim ? 28 : 48 }
+    private var slim: Bool { look == .stack || look == .beat }   // thin rows, one for each layer
+    private var head: CGFloat { look != .rows || style == .tracks ? 0 : 44 }   // what the rows keep free on the left. Slim rows let clips run under their pill.
+    private var rowHeight: CGFloat { switch look { case .stack: 28; case .beat: 40; case .lab: 27; default: 48 } }
 
     private var rows: [[Layer]] {
         let p = model.project
+        if look == .cut { return (lanes ?? p.families()).map { $0.compactMap { p[$0] } }.filter { !$0.isEmpty } }
         // Rows change as soon as two clips overlap, and a clip that changes rows loses the finger that moves it.
-        if style == .tracks { return (lanes ?? p.lanes()).reversed().map { $0.compactMap { p[$0] } } }
+        if style == .tracks, look == .rows { return (lanes ?? p.lanes()).reversed().map { $0.compactMap { p[$0] } } }
         func list(_ g: UUID?) -> [Layer] { p.layers.reversed().filter { $0.group == g }.flatMap { [$0] + ($0.kind == .group ? list($0.id) : []) } }
         return list(nil).map { [$0] }
     }
@@ -33,11 +36,28 @@ struct EditorTimeline: View {
             let centre = head + (geo.size.width - head) / 2
             ZStack(alignment: .topLeading) {
                 VStack(spacing: 0) {
-                    if slim { fineRuler(centre).frame(height: 42) } else { ruler(centre).frame(height: 24) }
+                    switch look {
+                    case .stack: fineRuler(centre).frame(height: 42)
+                    case .beat: needleRuler(centre).frame(height: 44)
+                    case .cut: dotRuler(centre).frame(height: 24)
+                    case .lab: Color.clear.frame(height: 2)
+                    case .rows: ruler(centre).frame(height: 24)
+                    }
                     ScrollViewReader { list in
                         ScrollView(.vertical, showsIndicators: false) {
-                            VStack(spacing: slim ? 0 : Gap.half) {
-                                ForEach(rows, id: \.first?.id) { row in if slim, let l = row.first { slimRow(l, centre, geo.size.width) } else { rowView(row, centre, geo.size.width) } }
+                            let all = rows
+                            VStack(spacing: slim ? 0 : look == .lab ? Gap.hair : Gap.half) {
+                                ForEach(all, id: \.first?.id) { row in
+                                    if let l = row.first {
+                                        switch look {
+                                        case .stack, .beat: slimRow(l, centre, geo.size.width)
+                                        case .lab: barRow(l, centre, geo.size.width)
+                                        case .cut: cutRow(row, main: l.id == all.first?.first?.id, centre, geo.size.width)
+                                        case .rows: rowView(row, centre, geo.size.width)
+                                        }
+                                    }
+                                }
+                                if look == .cut { invites(centre, geo.size.width) }
                             }.padding(.vertical, Gap.half).padding(.bottom, room)
                         }
                         // The selected layer stays in view, also when the panel below grows over it.
@@ -47,14 +67,21 @@ struct EditorTimeline: View {
                     }
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 }
-                Rectangle().fill(Color.accent).frame(width: 1.5).offset(x: centre - 0.75).allowsHitTesting(false)
-                if slim {
+                switch look {
+                case .cut, .lab: Capsule().fill(Color.paper).frame(width: 2).offset(x: centre - 1).allowsHitTesting(false)
+                case .beat:
+                    Rectangle().fill(Color.paper).frame(width: 1.5, height: 13).offset(x: centre - 0.75).allowsHitTesting(false)
+                    Rectangle().fill(Color.paper).frame(width: 1.5).offset(x: centre - 0.75).padding(.top, 40).allowsHitTesting(false)
+                    Text(clock(model.time, model.project.fps)).font(.clock).foregroundStyle(Color.paper).lineLimit(1).fixedSize().frame(width: 120).offset(x: centre - 60, y: 19).allowsHitTesting(false).accessibilityIdentifier("time")
+                default: Rectangle().fill(Color.accent).frame(width: 1.5).offset(x: centre - 0.75).allowsHitTesting(false)
+                }
+                if look == .stack {
                     Path { p in p.move(to: CGPoint(x: centre - 2.5, y: 5)); p.addLine(to: CGPoint(x: centre + 2.5, y: 5)); p.addLine(to: CGPoint(x: centre, y: 0)); p.closeSubpath() }.fill(Color.accent).allowsHitTesting(false)
                     now.offset(x: centre - 35, y: 18).allowsHitTesting(false)
-                } else {
+                } else if look == .rows {
                     Path { p in p.move(to: CGPoint(x: centre - 5, y: 0)); p.addLine(to: CGPoint(x: centre + 5, y: 0)); p.addLine(to: CGPoint(x: centre, y: 9)); p.closeSubpath() }.fill(Color.accent).allowsHitTesting(false)
                 }
-                if model.project.layers.isEmpty {
+                if model.project.layers.isEmpty, look != .cut {
                     Text(room > 0 ? "Tap the plus to add a clip, text or shape" : "Add a clip, text or shape below to start").font(.note).foregroundStyle(Color.soft).padding(.horizontal, Gap.two).padding(.vertical, Gap.one).background(Color.ink)
                         .frame(maxWidth: .infinity, maxHeight: .infinity).padding(.top, Gap.three).allowsHitTesting(false).arrive(4)
                 }
@@ -73,7 +100,7 @@ struct EditorTimeline: View {
         }
         .background(Color.ink)
         .clipped()
-        .overlay(alignment: .top) { if !slim { Color.line.frame(height: 1).allowsHitTesting(false) } }
+        .overlay(alignment: .top) { if look == .rows || look == .cut { Color.line.frame(height: 1).allowsHitTesting(false) } }
         .accessibilityIdentifier("timeline")
     }
 
@@ -141,9 +168,9 @@ struct EditorTimeline: View {
         let x = centre + (l.start - model.time) * zoom, long = l.duration * zoom, lo = min(max(-x, 0), long)
         return ZStack(alignment: .leading) {
             Color.clear
-            ClipView(model: model, layer: l, zoom: zoom, height: 23, window: lo...max(min(width - x, long), lo), slim: true, lanes: $lanes).offset(x: x - cap)
-            pill(l, on)
-            if !on { Grip(model: model, id: l.id, pitch: rowHeight).frame(maxWidth: .infinity, alignment: .trailing) }
+            ClipView(model: model, layer: l, zoom: zoom, height: look == .beat ? 34 : 23, window: lo...max(min(width - x, long), lo), look: look, lanes: $lanes).offset(x: x - cap)
+            if look == .stack { pill(l, on) }
+            if !on, look == .stack { Grip(model: model, id: l.id, pitch: rowHeight).frame(maxWidth: .infinity, alignment: .trailing) }
         }
         .frame(width: width, height: rowHeight)
         .clipped()
@@ -169,6 +196,81 @@ struct EditorTimeline: View {
             Button("Duplicate", systemImage: "plus.square.on.square") { model.selection = l.id; model.duplicate() }
             Button("Delete", systemImage: "trash", role: .destructive) { model.selection = l.id; model.delete() }
         }
+    }
+
+    // MARK: Quick Cut
+
+    /// Times with a dot between them.
+    private func dotRuler(_ centre: CGFloat) -> some View {
+        Canvas { ctx, size in
+            let step = [0.5, 1, 2, 5, 10, 30, 60].first { $0 * zoom > 84 } ?? 120
+            var n = max(Int((model.time - centre / zoom) / (step / 2)), 0)
+            while true {
+                let t = Double(n) * step / 2, x = centre + (t - model.time) * zoom
+                if x > size.width + 20 { break }
+                if n % 2 == 0 {
+                    let s = Int(t), name = step < 1 && t != Double(s) ? "\(Int((t - Double(s)) * Double(model.project.fps)))f" : String(format: "%02d:%02d", s / 60, s % 60)
+                    ctx.draw(Text(name).font(.badge).foregroundStyle(Color.muted), at: CGPoint(x: x, y: 12))
+                } else { ctx.fill(Path(ellipseIn: CGRect(x: x - 1, y: 11, width: 2, height: 2)), with: .color(.faint)) }
+                n += 1
+            }
+            for b in model.project.beats { ctx.fill(Path(ellipseIn: CGRect(x: centre + (b - model.time) * zoom - 2, y: 19, width: 4, height: 4)), with: .color(.sand)) }
+        }.accessibilityHidden(true)
+    }
+
+    /// The film is tall, with its two buttons before the start and a plus that stays in reach. Everything else lies below it in lower rows.
+    private func cutRow(_ row: [Layer], main: Bool, _ centre: CGFloat, _ width: CGFloat) -> some View {
+        let clips = row.first.map { $0.kind == .video || $0.kind == .image } ?? false, film = main && clips, high: CGFloat = film ? 56 : clips ? 40 : 30
+        return ZStack(alignment: .topLeading) {
+            Color.clear
+            if film { CutTiles(model: model).offset(x: centre - model.time * zoom - 112) }
+            ForEach(row) { l in
+                let x = centre + (l.start - model.time) * zoom, long = l.duration * zoom, lo = min(max(-x, 0), long)
+                ClipView(model: model, layer: l, zoom: zoom, height: high, window: lo...max(min(width - x, long), lo), look: .cut, lanes: $lanes).offset(x: x)
+            }
+            if film { CutPlus(model: model).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .trailing).padding(.trailing, 10) }
+        }
+        .frame(width: width, height: high, alignment: .topLeading)
+        .clipped()
+    }
+
+    /// Empty rows that say what would go there.
+    @ViewBuilder private func invites(_ centre: CGFloat, _ width: CGFloat) -> some View {
+        let x = centre - model.time * zoom, kinds = Set(model.project.layers.map(\.kind)), long = max(model.project.duration * zoom, width * 0.45)
+        let asked: [(String, String, Source, Bool)] = [("Add clips", "photo.on.rectangle", .media, kinds.contains(.video) || kinds.contains(.image)), ("Add audio", "music.note", .audio, kinds.contains(.audio)), ("Add text", "textformat", .text, kinds.contains(.text))]
+        ForEach(asked.filter { !$0.3 }, id: \.0) { a in
+            Button { model.source = a.2; model.panel = .add; reveal() } label: {
+                HStack(spacing: 6) { Image(systemName: a.1).font(.icon(12)); Text(a.0).font(.badge) }.foregroundStyle(Color.soft).padding(.leading, max(-x, 0) + 10)
+                    .frame(width: long, height: 32, alignment: .leading).background(Color.raised, in: RoundedRectangle(cornerRadius: 5)).contentShape(Rectangle())
+            }.buttonStyle(Press()).offset(x: x).frame(width: width, alignment: .leading).clipped().accessibilityIdentifier(a.0)
+        }
+    }
+
+    // MARK: Beat Edit
+
+    /// One line of marks with the needle in the middle. Beats stand out as short colored bars.
+    private func needleRuler(_ centre: CGFloat) -> some View {
+        Canvas { ctx, size in
+            let whole = [0.1, 0.2, 0.5, 1, 2, 5, 10, 30, 60].first { $0 * zoom > 64 } ?? 120, fine = whole / 10
+            var n = max(Int((model.time - centre / zoom) / fine), 0)
+            while true {
+                let x = centre + (Double(n) * fine - model.time) * zoom
+                if x > size.width { break }
+                ctx.fill(Path(CGRect(x: x - 0.5, y: 2, width: 1, height: n % 10 == 0 ? 11 : 5)), with: .color(n % 10 == 0 ? .muted : .faint))
+                n += 1
+            }
+            for b in model.project.beats { ctx.fill(Path(roundedRect: CGRect(x: centre + (b - model.time) * zoom - 1.5, y: 2, width: 3, height: 8), cornerRadius: 1), with: .color(.accent)) }
+        }.accessibilityHidden(true)
+    }
+
+    // MARK: Node Lab
+
+    private func barRow(_ l: Layer, _ centre: CGFloat, _ width: CGFloat) -> some View {
+        let x = centre + (l.start - model.time) * zoom, long = l.duration * zoom, lo = min(max(-x, 0), long)
+        return ZStack(alignment: .leading) {
+            Color.raised.opacity(0.5)
+            ClipView(model: model, layer: l, zoom: zoom, height: rowHeight, window: lo...max(min(width - x, long), lo), look: .lab, lanes: $lanes).offset(x: x)
+        }.frame(width: width, height: rowHeight).clipped()
     }
 
     // MARK: Rows with a header
@@ -251,15 +353,17 @@ private struct ClipView: View {
     var zoom: Double
     var height: CGFloat
     var window: ClosedRange<CGFloat>
-    var slim = false
+    var look = EditorTimeline.Look.rows
     @Binding var lanes: [[UUID]]?
     @State private var origin: Layer?
     @GestureState private var moving = false
 
     private var selected: Bool { model.selection == layer.id }
+    private var slim: Bool { look == .stack || look == .beat }
+    private var pictured: Bool { layer.isVisual && layer.media.map { Reel.shared.strips[$0] != nil } ?? false }
 
     var body: some View {
-        if slim {
+        if look == .cut { film } else if look == .lab { bar } else if slim {
             HStack(spacing: 2) {
                 if selected, !layer.locked { side(true) }
                 slimClip
@@ -269,16 +373,17 @@ private struct ClipView: View {
     }
 
     private var slimClip: some View {
-        let width = max(layer.duration * zoom, 4), pictured = layer.isVisual && layer.media.map { Reel.shared.strips[$0] != nil } ?? false
-        return touch(RoundedRectangle(cornerRadius: 3).fill(layer.kind.bright)
-            .overlay(alignment: .leading) { if pictured || layer.kind == .audio { ClipArt(layer: layer, zoom: zoom, window: window) } else { stripes } }
+        let width = max(layer.duration * zoom, 4), round: CGFloat = look == .beat ? 7 : 3
+        return touch(RoundedRectangle(cornerRadius: round).fill(layer.kind.bright)
+            .overlay(alignment: .leading) { if pictured || layer.kind == .audio { ClipArt(layer: layer, zoom: zoom, window: window) } else if look == .stack { stripes } }
             .overlay(alignment: .leading) {
-                Text(width < 30 ? "" : layer.name).font(.label).lineLimit(1).foregroundStyle(pictured || layer.kind == .audio ? Color.paper : .ink).padding(.horizontal, 3)
-                    .background(Color.ink.opacity(pictured ? 0.55 : 0), in: RoundedRectangle(cornerRadius: 2)).padding(.leading, window.lowerBound > 0 ? min(window.lowerBound + 66, max(width - 30, Gap.half)) : Gap.half).frame(maxWidth: width, alignment: .leading)
+                Text(width < 30 ? "" : layer.name).font(.label).lineLimit(1).foregroundStyle(pictured || layer.kind == .audio ? Color.white : .coal).padding(.horizontal, 3)
+                    .background(Color.coal.opacity(pictured ? 0.55 : 0), in: RoundedRectangle(cornerRadius: 2)).padding(.leading, window.lowerBound > 0 ? min(window.lowerBound + 66, max(width - 30, Gap.half)) : Gap.half).frame(maxWidth: width, alignment: .leading)
             }
             .overlay(alignment: .leading) { keys }
             .frame(width: width, height: height)
-            .clipShape(RoundedRectangle(cornerRadius: 3))
+            .clipShape(RoundedRectangle(cornerRadius: round))
+            .overlay { if look == .beat, selected { RoundedRectangle(cornerRadius: round).strokeBorder(Color.paper, lineWidth: 2) } }
             .opacity(layer.hidden ? 0.4 : 1)
             .contentShape(Rectangle()))
     }
@@ -296,8 +401,49 @@ private struct ClipView: View {
             .contentShape(Rectangle()).highPriorityGesture(trimming(leading)).accessibilityLabel(leading ? "Trim start" : "Trim end")
     }
 
+    /// Quick Cut: a bare strip of film, or a solid bar with its name. The chosen one says how long it is.
+    private var film: some View {
+        let width = max(layer.duration * zoom, 6), plain = !pictured && layer.kind != .audio, round: CGFloat = pictured ? 6 : 5
+        let name = pictured ? (selected ? String(format: "%.1fs", layer.duration) : "") : layer.name
+        return touch(RoundedRectangle(cornerRadius: round).fill(pictured ? Color.raised : layer.kind == .audio ? layer.kind.deep : layer.kind.bright)
+            .overlay(alignment: .leading) { ClipArt(layer: layer, zoom: zoom, window: window) }
+            .overlay(alignment: pictured ? .topLeading : .leading) {
+                if !name.isEmpty, width > 30 {
+                    HStack(spacing: 4) { if !pictured { Image(systemName: layer.kind.symbol).font(.system(size: 10, weight: .semibold)) }; Text(name).font(.badge).lineLimit(1) }
+                        .foregroundStyle(plain ? Color.coal : .white).padding(.horizontal, pictured ? 4 : 0).padding(.vertical, pictured ? 2 : 0)
+                        .background(Color.coal.opacity(pictured ? 0.6 : 0), in: RoundedRectangle(cornerRadius: 3))
+                        .padding(.top, pictured ? 4 : 0).padding(.leading, min(window.lowerBound, max(width - 40, 0)) + (selected ? 18 : 7)).frame(maxWidth: width, alignment: .leading)
+                }
+            }
+            .clipShape(RoundedRectangle(cornerRadius: round))
+            .opacity(layer.hidden ? 0.45 : 1)
+            .overlay { if selected { RoundedRectangle(cornerRadius: round).strokeBorder(Color.paper, lineWidth: 2) } }
+            .overlay(alignment: .leading) { if selected, !layer.locked { handle(true) } }
+            .overlay(alignment: .trailing) { if selected, !layer.locked { handle(false) } }
+            .overlay(alignment: .bottomLeading) { keys }
+            .frame(width: width, height: height)
+            .contentShape(Rectangle()))
+    }
+
+    /// Node Lab: a full bar with its name in the middle of what can be seen.
+    private var bar: some View {
+        let width = max(layer.duration * zoom, 6), seen = max(window.upperBound - window.lowerBound, 0)
+        return touch(Rectangle().fill(layer.kind.deep)
+            .overlay(alignment: .leading) {
+                HStack(spacing: 6) { Image(systemName: layer.kind.symbol).font(.system(size: 11, weight: .medium)); Text(layer.name).font(.label).lineLimit(1) }
+                    .foregroundStyle(Color.white).padding(.horizontal, 6).frame(width: seen).offset(x: window.lowerBound).opacity(seen > 44 ? 1 : 0)
+            }
+            .overlay(alignment: .leading) { keys }
+            .opacity(layer.hidden ? 0.45 : 1)
+            .overlay { if selected { Rectangle().strokeBorder(Color.accent, lineWidth: 2) } }
+            .overlay(alignment: .leading) { if selected, !layer.locked { handle(true) } }
+            .overlay(alignment: .trailing) { if selected, !layer.locked { handle(false) } }
+            .frame(width: width, height: height)
+            .contentShape(Rectangle()))
+    }
+
     private var tall: some View {
-        let width = max(layer.duration * zoom, 6), pictured = layer.isVisual && layer.media.map { Reel.shared.strips[$0] != nil } ?? false
+        let width = max(layer.duration * zoom, 6)
         return touch(RoundedRectangle(cornerRadius: Round.clip).fill(Color.raised)
             .overlay { RoundedRectangle(cornerRadius: Round.clip).fill(layer.kind.tint.opacity(selected ? 0.55 : 0.34)) }
             .overlay(alignment: .leading) { ClipArt(layer: layer, zoom: zoom, window: window) }
@@ -346,14 +492,14 @@ private struct ClipView: View {
     private var keyTimes: [Double] { layer.keyTimes.filter { $0 >= 0 && $0 <= layer.duration } }
     /// The keyframe under a finger. They sit in the lower half; the upper half always means the clip.
     private func key(at p: CGPoint) -> Double? {
-        guard slim || p.y > height * 0.55, let t = keyTimes.min(by: { abs($0 * zoom - p.x) < abs($1 * zoom - p.x) }), abs(t * zoom - p.x) < (slim ? 9 : 16) else { return nil }
+        guard slim || look == .lab || p.y > height * 0.55, let t = keyTimes.min(by: { abs($0 * zoom - p.x) < abs($1 * zoom - p.x) }), abs(t * zoom - p.x) < (slim || look == .lab ? 9 : 16) else { return nil }
         return t
     }
     private var keys: some View {
-        ZStack(alignment: slim ? .leading : .bottomLeading) {
+        ZStack(alignment: slim || look == .lab ? .leading : .bottomLeading) {
             ForEach(keyTimes, id: \.self) { t in
                 let here = abs(model.time - layer.start - t) < model.tolerance
-                if slim {   // tall diamonds in the middle of the row
+                if slim || look == .lab {   // tall diamonds in the middle of the row
                     let d = Path { p in p.addLines([CGPoint(x: 6, y: 0), CGPoint(x: 12, y: 9), CGPoint(x: 6, y: 18), CGPoint(x: 0, y: 9)]); p.closeSubpath() }
                     d.fill(here ? Color.accent : .white).overlay { d.stroke(Color.black, lineWidth: 1) }.frame(width: 12, height: 18).offset(x: t * zoom - 6)
                 } else { Rectangle().fill(here ? Color.accent : .paper).overlay { Rectangle().strokeBorder(Color.ink, lineWidth: 1.5) }
@@ -378,7 +524,7 @@ private struct ClipView: View {
 
     private func drag(_ change: @escaping (inout Project, Layer, Double) -> Void) -> some Gesture {
         DragGesture(minimumDistance: 3, coordinateSpace: .global).marks($moving).onChanged { v in
-            if origin == nil { origin = layer; lanes = model.project.lanes() }
+            if origin == nil { origin = layer; lanes = look == .cut ? model.project.families() : model.project.lanes() }
             guard let from = origin else { return }
             model.edit("drag\(layer.id)") { change(&$0, from, v.translation.width / zoom) }
         }.onEnded { _ in drop() }

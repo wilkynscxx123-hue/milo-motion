@@ -18,16 +18,24 @@ struct ParamRow: View {
     var range: ClosedRange<Double>
     @State private var typing = false
     @State private var text = ""
+    @Environment(\.dials) private var dials
 
     var body: some View {
         let value = model.value(ref), animated = model.layer?[ref]
         let onKey = animated?.keyIndex(at: model.local, tolerance: model.tolerance) != nil
         HStack(spacing: Gap.one) {
-            Button { model.toggleKey(ref) } label: {
+            if dials {
+                let on = model.param == ref
+                Button { model.param = ref } label: {
+                    Text(title).font(.badge).lineLimit(2).multilineTextAlignment(.center).minimumScaleFactor(0.8).foregroundStyle(on ? Color.ink : .paper).padding(.horizontal, Gap.half).frame(width: 74, height: 34)
+                        .background(on ? Color.accent : .raised, in: RoundedRectangle(cornerRadius: 9))
+                        .overlay(alignment: .topTrailing) { if animated?.keys.isEmpty == false { Image(systemName: onKey ? "diamond.fill" : "diamond").font(.system(size: 8, weight: .bold)).foregroundStyle(on ? Color.ink : .accent).padding(3) } }
+                }.accessibilityLabel("Choose \(title)").accessibilityAddTraits(on ? .isSelected : [])
+            } else { Button { model.toggleKey(ref) } label: {
                 Image(systemName: onKey ? "diamond.fill" : animated?.keys.isEmpty == false ? "diamond.lefthalf.filled" : "diamond").frame(width: 32, height: 36).contentShape(Rectangle())
             }.foregroundStyle(animated?.keys.isEmpty == false ? Color.accent : .faint).accessibilityLabel("\(onKey ? "Remove" : "Add") key for \(title)")
             Button { model.param = ref } label: { Text(title).font(.label).lineLimit(1).minimumScaleFactor(0.8).frame(width: 82, alignment: .leading) }
-                .foregroundStyle(model.param == ref ? Color.accent : .paper)
+                .foregroundStyle(model.param == ref ? Color.accent : .paper) }
             Fader(value: Binding(get: { min(max(value, range.lowerBound), range.upperBound) }, set: { model.set(ref, $0) }), range: range, label: title)
             Button { text = String(format: "%g", (value * 100).rounded() / 100); typing = true } label: {
                 Text(short(value)).font(.label).frame(width: 52, height: 32).surface(radius: Round.control)
@@ -52,7 +60,7 @@ struct EffectMenu: View {
     @State private var open = false
     var body: some View {
         Button { open = true } label: { Label("Add effect", systemImage: "plus") }.buttonStyle(Chip(on: true))
-            .sheet(isPresented: $open) { EffectLibrary(model: model).preferredColorScheme(.dark).tint(.accent) }
+            .sheet(isPresented: $open) { EffectLibrary(model: model).preferredColorScheme(Desk.shared.scheme).tint(.accent) }
     }
 }
 
@@ -189,6 +197,7 @@ struct SourceTabs: View {
 struct PanelView: View {
     @Bindable var model: EditorModel
     var tabs = true   // off where the bar above already shows them
+    var bare = false  // inside something that scrolls already
     @State private var picks: [PhotosPickerItem] = []
     @State private var files = false
     @State private var naming = false
@@ -201,7 +210,24 @@ struct PanelView: View {
     @FocusState private var writing: Bool
 
     var body: some View {
-        ScrollView {
+        Group { if bare { inside } else { ScrollView { inside }.accessibilityIdentifier("panel") } }
+        .background(Color.panel)
+        .onChange(of: picks) { _, new in
+            guard !new.isEmpty else { return }
+            picks = []
+            Task { await model.importPicks(new) }
+        }
+        .pickFiles($files, [.audio, .movie, .image], several: true) { urls in
+            Task { for u in urls { await model.importFile(u, title: u.deletingPathExtension().lastPathComponent) } }
+        }
+        .alert("Save look", isPresented: $naming) {
+            TextField("Name", text: $name)
+            Button("Save") { if let l = model.layer { Presets.shared.looks.append(Look(name: name.isEmpty ? "Look \(Presets.shared.looks.count + 1)" : name, props: l.props.filter { !$0.value.keys.isEmpty }, effects: l.effects, wires: l.wires)) } }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+
+    private var inside: some View {
             VStack(alignment: .leading, spacing: Gap.one) {
                 switch model.panel {
                 case .tools: tools
@@ -219,22 +245,6 @@ struct PanelView: View {
                 case .shadow: switched("Outline", "Border"); switched("Drop Shadow", "Shadow")
                 }
             }.padding(Gap.two).frame(maxWidth: .infinity, alignment: .leading).arrive().id(model.panel).buttonStyle(Press())
-        }
-        .background(Color.panel)
-        .accessibilityIdentifier("panel")
-        .onChange(of: picks) { _, new in
-            guard !new.isEmpty else { return }
-            picks = []
-            Task { await model.importPicks(new) }
-        }
-        .pickFiles($files, [.audio, .movie, .image], several: true) { urls in
-            Task { for u in urls { await model.importFile(u, title: u.deletingPathExtension().lastPathComponent) } }
-        }
-        .alert("Save look", isPresented: $naming) {
-            TextField("Name", text: $name)
-            Button("Save") { if let l = model.layer { Presets.shared.looks.append(Look(name: name.isEmpty ? "Look \(Presets.shared.looks.count + 1)" : name, props: l.props.filter { !$0.value.keys.isEmpty }, effects: l.effects, wires: l.wires)) } }
-            Button("Cancel", role: .cancel) {}
-        }
     }
 
     private func row(_ p: Prop) -> some View { ParamRow(model: model, ref: .prop(p), title: p.rawValue, range: p.range) }
@@ -273,6 +283,7 @@ struct PanelView: View {
                     tile("Caption", "captions.bubble") { model.addText("Caption", size: 84, y: model.project.canvas.height * 0.34) }
                     tile("Glow title", "sun.max") { model.addText("GLOW", size: 260, look: ["Gradient Fill", "Deep Glow"]) }
                 }
+            case .sticker: StickerShelf(model: model, flat: true)
             case .object:
                 LazyVGrid(columns: Self.tiles, spacing: Gap.one) {
                     tile("Null", "scope") { model.addNull() }
@@ -483,7 +494,7 @@ struct PanelView: View {
                     ScrollView(.horizontal, showsIndicators: false) {
                         LazyHStack { ForEach(Typeface.own + Typeface.phone) { f in Button { model.use(font: f.font) } label: { Text(f.name).font(.custom(f.font, size: 15)) }.buttonStyle(Chip(on: l.font == f.font)) } }
                     }
-                }.frame(height: 40).sheet(isPresented: $choosing) { FontLibrary(model: model).preferredColorScheme(.dark) }
+                }.frame(height: 40).sheet(isPresented: $choosing) { FontLibrary(model: model).preferredColorScheme(Desk.shared.scheme) }
             } else {
                 Flow { ForEach(ShapeKind.allCases, id: \.self) { s in Button(s.rawValue.capitalized) { model.editLayer { $0.shape = s; $0.box?.lines = nil } }.buttonStyle(Chip(on: l.shape == s && l.box?.lines == nil)) } }
             }

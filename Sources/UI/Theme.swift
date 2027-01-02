@@ -12,24 +12,33 @@ enum Round { static let clip: CGFloat = 4, control: CGFloat = 8, card: CGFloat =
 extension Color {
     init(hex: UInt32, _ opacity: Double = 1) { self.init(.sRGB, red: Double(hex >> 16 & 255) / 255, green: Double(hex >> 8 & 255) / 255, blue: Double(hex & 255) / 255, opacity: opacity) }
 
+    /// Beat Edit is a white screen and everything else a dark one. The names stay the same on both.
+    private static func both(_ dark: UInt32, _ white: UInt32, _ opacity: Double = 1) -> Color {
+        let d = UIColor(Color(hex: dark, opacity)), w = UIColor(Color(hex: white, opacity))
+        return Color(uiColor: UIColor { $0.userInterfaceStyle == .light ? w : d })
+    }
+
     /// Buttons that lie on a raised sheet.
-    static let tile = Color(hex: 0x24314B)
+    static let tile = both(0x24314B, 0xE7ECF5)
+    /// Writing on the bright colors of clips, the same on every screen.
+    static let coal = Color(hex: 0x0A0F1A)
     // Surfaces, darkest first. Deep blue, darkest around the picture so it hardly tints how the picture looks.
-    static let ink = Color(hex: 0x0A0F1A), panel = Color(hex: 0x101827), raised = Color(hex: 0x182236), pressed = Color(hex: 0x25324C)
-    static let line = Color(hex: 0xDCE7FA, 0.1), lineStrong = Color(hex: 0xDCE7FA, 0.22)
+    static let ink = both(0x0A0F1A, 0xFFFFFF), panel = both(0x101827, 0xFFFFFF), raised = both(0x182236, 0xF1F4F9), pressed = both(0x25324C, 0xDFE6F1)
+    static let line = both(0xDCE7FA, 0x14284D, 0.1), lineStrong = both(0xDCE7FA, 0x14284D, 0.22)
     // Text: cool white, then quieter
-    static let paper = Color(hex: 0xEEF3FB), soft = Color(hex: 0xB2BED2), muted = Color(hex: 0x8C9AB3), /* never for reading */ faint = Color(hex: 0x6E7C96)
+    static let paper = both(0xEEF3FB, 0x10151F), soft = both(0xB2BED2, 0x3A465A), muted = both(0x8C9AB3, 0x57637A), /* never for reading */ faint = both(0x6E7C96, 0x94A0B5)
     /// The one accent: the main action, the active choice, the playhead. Text on it is ink.
-    static let accent = Color(hex: 0x4C95FF)
+    static let accent = both(0x4C95FF, 0x1C66DB)
     /// The plus that opens the menu in Layer Stack, and nothing else.
     static let plus = Color(hex: 0x2FD67B)
     // Meaning, never decoration
-    static let danger = Color(hex: 0xF0837A), sand = Color(hex: 0xD9A441), good = Color(hex: 0x8DB28C)
+    static let danger = both(0xF0837A, 0xB3261E), sand = both(0xD9A441, 0x855B00), good = both(0x8DB28C, 0x3B6A3A)
 
     init(_ c: RGBA) { self.init(red: c.r, green: c.g, blue: c.b, opacity: c.a) }
-    var rgba: RGBA {
+    var rgba: RGBA { rgba(.dark) }
+    func rgba(_ style: UIUserInterfaceStyle) -> RGBA {
         var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        UIColor(self).getRed(&r, green: &g, blue: &b, alpha: &a)
+        UIColor(self).resolvedColor(with: UITraitCollection(userInterfaceStyle: style)).getRed(&r, green: &g, blue: &b, alpha: &a)
         return RGBA(r: r, g: g, b: b, a: a)
     }
 }
@@ -67,6 +76,30 @@ extension LayerKind {
         case .null: Color(hex: 0x9AA8C0)
         }
     }
+}
+
+extension LayerKind {
+    /// Full-width bars in Node Lab: dark enough for white writing.
+    var deep: Color {
+        switch self {
+        case .video: Color(hex: 0x2B6A22); case .image: Color(hex: 0x14607A); case .text: Color(hex: 0x27459B); case .shape: Color(hex: 0x875619)
+        case .audio: Color(hex: 0x1B6A4C); case .adjustment: Color(hex: 0x7A2338); case .null: Color(hex: 0x565D68); case .group: Color(hex: 0x6B7078)
+        }
+    }
+}
+
+/// Which of the two looks the whole window has. The status bar and system menus follow it.
+@MainActor @Observable
+final class Desk {
+    static let shared = Desk()
+    var white = false
+    var scheme: ColorScheme { white ? .light : .dark }
+}
+
+private struct DialsKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues {
+    /// Values as dials with a fixed needle, the way Beat Edit shows them.
+    var dials: Bool { get { self[DialsKey.self] } set { self[DialsKey.self] = newValue } }
 }
 
 extension UIFont {
@@ -210,16 +243,19 @@ struct Fader: View {
     var step: Double?
     @GestureState private var grab: Grab? = nil
     @Environment(\.isEnabled) private var enabled
+    @Environment(\.dials) private var dials
     private struct Grab { var from: Double; var sideways: Bool }
 
     var body: some View {
         GeometryReader { geo in
             let w = max(geo.size.width, 1), x = place(value) * w, zero = range.contains(0) ? place(0) * w : 0
             ZStack(alignment: .leading) {
-                Color.pressed.frame(height: 4).clipShape(Capsule())
-                Color.accent.opacity(enabled ? 1 : 0.35).frame(width: abs(x - zero), height: 4).offset(x: min(x, zero))
-                if zero > 0, zero < w { Color.muted.frame(width: 1, height: 12).offset(x: zero - 0.5) }
-                RoundedRectangle(cornerRadius: 2).fill(enabled ? Color.paper : .faint).frame(width: 5, height: 20).scaleEffect(y: grab == nil ? 1 : 1.3).offset(x: x - 2.5).motion(Motion.press, value: grab == nil)
+                if dials { dial(w, moved: x - zero) } else {
+                    Color.pressed.frame(height: 4).clipShape(Capsule())
+                    Color.accent.opacity(enabled ? 1 : 0.35).frame(width: abs(x - zero), height: 4).offset(x: min(x, zero))
+                    if zero > 0, zero < w { Color.muted.frame(width: 1, height: 12).offset(x: zero - 0.5) }
+                    RoundedRectangle(cornerRadius: 2).fill(enabled ? Color.paper : .faint).frame(width: 5, height: 20).scaleEffect(y: grab == nil ? 1 : 1.3).offset(x: x - 2.5).motion(Motion.press, value: grab == nil)
+                }
             }
             .frame(width: w, height: geo.size.height).contentShape(Rectangle())
             .simultaneousGesture(DragGesture(minimumDistance: 4).updating($grab) { v, g, _ in
@@ -232,6 +268,19 @@ struct Fader: View {
         .frame(height: 40)
         .whenOver(grab != nil) {}
         .accessibilityRepresentation { Slider(value: $value, in: range).accessibilityLabel(label) }
+    }
+    /// The marks run under a needle that stays in the middle, and end where the range ends.
+    private func dial(_ w: Double, moved: Double) -> some View {
+        let all = w, gone = place(value) * all
+        return Canvas { ctx, size in
+            for n in 0...40 {
+                let x = size.width / 2 + Double(n) / 40 * all - gone, far = abs(x - size.width / 2) / (size.width / 2)
+                guard far < 1 else { continue }
+                let high = n % 10 == 0 ? 16.0 : 11
+                ctx.fill(Path(CGRect(x: x - 0.5, y: (size.height - high) / 2, width: 1, height: high)), with: .color(.muted.opacity(1 - far * 0.85)))
+            }
+            ctx.fill(Path(CGRect(x: size.width / 2 - 1, y: size.height / 2 - 11, width: 2, height: 22)), with: .color(abs(moved) > 0.5 ? .accent : .paper))
+        }.frame(width: w, height: 34).background(Color.raised, in: RoundedRectangle(cornerRadius: 9)).overlay { RoundedRectangle(cornerRadius: 9).strokeBorder(Color.line) }
     }
     private func place(_ v: Double) -> Double { (min(max(v, range.lowerBound), range.upperBound) - range.lowerBound) / max(range.upperBound - range.lowerBound, 1e-9) }
     /// `part` is the drag as a share of the slider's length.

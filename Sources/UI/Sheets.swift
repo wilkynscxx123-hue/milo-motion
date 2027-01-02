@@ -12,7 +12,7 @@ struct LayoutSheet: View {
             List { Group {
                 Section {
                     ForEach(Workspace.Mode.allCases, id: \.self) { m in
-                        choice(Workspace.preset(m).name, Workspace.hint(m), work.mode == m && work.name == Workspace.preset(m).name) { model.setLayout(.preset(m)) }
+                        choice(Workspace.preset(m).name, Workspace.hint(m), work.mode == m && work.name == Workspace.preset(m).name, m) { model.setLayout(.preset(m)) }
                     }
                 } footer: { Text("Switching only rearranges the screen. Layers, keys, effects and wires stay as they are.") }
                 if !Presets.shared.workspaces.isEmpty {
@@ -45,15 +45,50 @@ struct LayoutSheet: View {
         }
     }
 
-    private func choice(_ title: String, _ hint: String, _ on: Bool, _ tap: @escaping () -> Void) -> some View {
+    private func choice(_ title: String, _ hint: String, _ on: Bool, _ mode: Workspace.Mode? = nil, _ tap: @escaping () -> Void) -> some View {
         Button(action: tap) {
-            HStack { VStack(alignment: .leading, spacing: Gap.hair) { Text(title).foregroundStyle(Color.paper); Text(hint).font(.micro).foregroundStyle(Color.muted) }; Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(Color.accent) } }.contentShape(Rectangle())
+            HStack(spacing: 14) { if let mode { LayoutPicture(mode: mode) }; VStack(alignment: .leading, spacing: Gap.hair) { Text(title).foregroundStyle(Color.paper); Text(hint).font(.micro).foregroundStyle(Color.muted) }; Spacer(); if on { Image(systemName: "checkmark").foregroundStyle(Color.accent) } }.contentShape(Rectangle())
         }.accessibilityIdentifier("layout-\(title)")
     }
 
     /// Changing one panel turns the current preset into a hybrid.
     private func bind<T>(_ key: WritableKeyPath<Workspace, T>) -> Binding<T> {
         Binding(get: { work[keyPath: key] }, set: { v in var w = work; w[keyPath: key] = v; w.mode = .hybrid; w.name = "Custom mix"; model.setLayout(w) })
+    }
+}
+
+/// A workspace in miniature: its ground, its rows and its tools.
+struct LayoutPicture: View {
+    var mode: Workspace.Mode
+    var body: some View {
+        Canvas { ctx, size in
+            let w = size.width, h = size.height, white = mode == .beat
+            func box(_ x: Double, _ y: Double, _ bw: Double, _ bh: Double, _ c: Color, _ r: Double = 1) { ctx.fill(Path(roundedRect: CGRect(x: x * w, y: y * h, width: bw * w, height: bh * h), cornerRadius: r), with: .color(c)) }
+            box(0, 0, 1, 1, white ? .white : Color(hex: 0x0A0F1A), 0)
+            box(0, mode == .nodes ? 0 : 0.08, 1, 0.36, Color(hex: 0x3A4A66), 0)
+            let film = Color(hex: 0x6F9FD8), gold = Color(hex: 0xE6AE4C), green = Color(hex: 0x42B48C), line = white ? Color(hex: 0x10151F) : .white
+            switch mode {
+            case .quick:
+                box(0.3, 0.52, 0.7, 0.13, film); box(0.3, 0.67, 0.4, 0.06, gold); box(0.5, 0.75, 0.3, 0.06, green)
+                for n in 0..<5 { box(0.08 + Double(n) * 0.18, 0.89, 0.1, 0.055, .white.opacity(0.75)) }
+                box(0.49, 0.48, 0.025, 0.36, line, 0)
+            case .layers:
+                for (n, c) in [gold, film, green, film, gold].enumerated() { let y = 0.53 + Double(n) * 0.085; box(0.04, y, 0.2, 0.06, .white.opacity(0.3), 3); box(0.28 + Double(n % 3) * 0.08, y, 0.6 - Double(n % 2) * 0.2, 0.06, c) }
+                ctx.fill(Path(ellipseIn: CGRect(x: w * 0.76, y: h * 0.86, width: w * 0.17, height: w * 0.17)), with: .color(.plus))
+            case .beat:
+                box(0.15, 0.52, 0.85, 0.07, Color(hex: 0x10151F), 2); box(0.3, 0.61, 0.5, 0.07, film, 2); box(0.5, 0.455, 0.02, 0.25, line, 0)
+                for n in 0..<8 { box(0.07 + Double(n % 4) * 0.225, 0.75 + Double(n / 4) * 0.12, 0.185, 0.095, Color(hex: 0xDFE6F1), 3) }
+            case .nodes:
+                box(0, 0.36, 1, 0.05, Color(hex: 0x2C78E4), 0)
+                for (n, c) in [Color(hex: 0x14607A), Color(hex: 0x2B6A22), Color(hex: 0x875619), Color(hex: 0xE5484D)].enumerated() { box(0.05 + Double(n) * 0.2, 0.44, 0.17, 0.09, c, 1) }
+                for (n, c) in [Color(hex: 0x27459B), Color(hex: 0x2B6A22), Color(hex: 0x7A2338), Color(hex: 0x875619)].enumerated() { box(0, 0.56 + Double(n) * 0.065, 1, 0.055, c, 0) }
+                box(0, 0.84, 1, 0.07, Color(hex: 0x566B1F), 0)
+            case .hybrid:
+                box(0.1, 0.52, 0.8, 0.09, film); box(0.3, 0.63, 0.5, 0.06, gold)
+                ctx.stroke(Path { p in p.move(to: CGPoint(x: w * 0.1, y: h * 0.86)); p.addCurve(to: CGPoint(x: w * 0.9, y: h * 0.74), control1: CGPoint(x: w * 0.5, y: h * 0.86), control2: CGPoint(x: w * 0.5, y: h * 0.74)) }, with: .color(.white), lineWidth: 1.5)
+                for n in 0..<5 { box(0.06 + Double(n) * 0.185, 0.91, 0.14, 0.055, .white.opacity(0.4), 2) }
+            }
+        }.frame(width: 54, height: 104).clipShape(RoundedRectangle(cornerRadius: 7)).overlay { RoundedRectangle(cornerRadius: 7).strokeBorder(Color.lineStrong) }.accessibilityHidden(true)
     }
 }
 
