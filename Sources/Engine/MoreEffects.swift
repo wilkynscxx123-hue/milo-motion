@@ -1034,7 +1034,7 @@ extension EffectSpec {
         s.add("Audio React", [pick("Listen to", ["Everything", "Low", "Middle", "High"], 1)], hearing,
               [p("Quiet below", 0, 90, 25), p("Size", -100, 300, 35), p("Turn", -180, 180, 0), p("X", -1500, 1500, 0), p("Y", -1500, 1500, 0), p("Brightness", -100, 300, 0), p("Opacity when quiet", 0, 100, 100)]) { i, v, e in
             let all = heard(v, e), part = [0..<32, 0..<9, 9..<22, 22..<32][Int(min(max(v("Listen to"), 0), 3).rounded())], floor = min(max(v("Quiet below") / 100, 0), 0.95)
-            let loud = all[part].reduce(0, +) / Double(part.count), now = min(max((loud - floor) / (1 - floor), 0), 2), k = max(1 + v("Size") / 100 * now, 0.001)
+            let loud = (all[part].reduce(0, +) / Double(part.count) + (all[part].max() ?? 0)) / 2, now = min(max((loud - floor) / (1 - floor), 0), 2), k = max(1 + v("Size") / 100 * now, 0.001)
             let m = CGAffineTransform(translationX: v("X") * e.u * now, y: -v("Y") * e.u * now).rotated(by: -rad(v("Turn")) * now).scaledBy(x: k, y: k)
             var out = now > 0.0001 ? i.transformed(by: m) : i
             if abs(v("Brightness")) > 0.1 { out = out.applyingFilter("CIExposureAdjust", parameters: [kCIInputEVKey: min(max(v("Brightness") / 100 * now, -8), 8)]) }
