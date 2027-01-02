@@ -61,9 +61,15 @@ extension Gesture {
     func marks(_ on: GestureState<Bool>) -> GestureStateGesture<Self, Bool> { updating(on) { _, now, _ in now = true } }
 }
 
+/// Whether a drag is under way. However long a finger rests, its drag is one step for Undo.
+enum Finger {
+    static var drag = 0   // counts them, so two drags never become one step
+    static var down = false { didSet { if down, !oldValue { drag += 1 } } }
+}
+
 extension View {
     /// Runs when a marked gesture is over, also one that was taken away.
-    func whenOver(_ on: Bool, _ done: @escaping () -> Void) -> some View { onChange(of: on) { _, now in if !now { done() } } }
+    func whenOver(_ on: Bool, _ done: @escaping () -> Void) -> some View { onChange(of: on) { _, now in Finger.down = now; if !now { done() } } }
     func motion<V: Equatable>(_ a: Animation, value: V) -> some View { modifier(Moves(animation: a, value: value)) }
     func arrive(_ index: Int = 0) -> some View { modifier(Arrive(index: index)) }
     func pressable(_ down: Bool) -> some View { modifier(Pressable(down: down)) }

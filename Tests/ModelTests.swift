@@ -130,6 +130,19 @@ final class ModelTests: XCTestCase {
         m.close()
     }
 
+    @MainActor func testOneDragIsOneUndoStepHoweverLongTheFingerRests() async throws {
+        var p = Project(); let l = video(); p.layers = [l]
+        let m = EditorModel(p, library: Library(folder: try temp(), spare: try temp()))
+        func move(_ to: Double) { m.edit("drag") { $0.move(l.id, to: to) } }
+        move(1); Finger.down = true; move(2)   // the first change can come before the drag is known
+        try await Task.sleep(for: .seconds(1.1)); move(3); Finger.down = false
+        XCTAssertEqual(m.undoStack.count, 1)
+        try await Task.sleep(for: .seconds(1.1)); Finger.down = true; move(4); Finger.down = false
+        XCTAssertEqual(m.undoStack.count, 2, "the next drag is a step of its own")
+        m.undo(); XCTAssertEqual(m.project[l.id]?.start, 3); m.undo(); XCTAssertEqual(m.project[l.id]?.start, 0)
+        m.close()
+    }
+
     /// A clip that is still being added when the project closes finishes later, in an editor nobody sees.
     @MainActor func testClosedEditorNeverUndoesNewerWork() throws {
         let lib = Library(folder: try temp(), spare: try temp())

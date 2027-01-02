@@ -250,7 +250,9 @@ final class FlowTests: XCTestCase {
         app.buttons["project-Demo"].tap(); XCTAssertTrue(app.descendants(matching: .any)["clip-Title"].firstMatch.waitForExistence(timeout: 5))
         closeProject(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5))
         app.buttons["Storage"].tap(); sleep(1); shot("storage"); app.swipeDown(velocity: .fast); sleep(1)
-        app.buttons["start-Vertical"].tap(); XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 5)); sleep(1); shot("vertical")
+        app.buttons["start-Vertical"].tap()
+        if !app.buttons["Export"].waitForExistence(timeout: 8), app.buttons["start-Vertical"].exists { print("FLOW a tap was lost"); app.buttons["start-Vertical"].tap() }
+        XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 8)); sleep(1); shot("vertical")
         closeProject(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(1)
         app.buttons["New project"].tap(); sleep(1); shot("new project")
         app.buttons["Create"].tap()

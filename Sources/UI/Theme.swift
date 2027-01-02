@@ -210,6 +210,7 @@ struct Fader: View {
             })
         }
         .frame(height: 40)
+        .whenOver(grab != nil) {}
         .accessibilityRepresentation { Slider(value: $value, in: range).accessibilityLabel(label) }
     }
     private func place(_ v: Double) -> Double { (min(max(v, range.lowerBound), range.upperBound) - range.lowerBound) / max(range.upperBound - range.lowerBound, 1e-9) }

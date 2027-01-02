@@ -5,6 +5,7 @@ struct GraphPanel: View {
     var model: EditorModel
     @State private var naming = false
     @State private var name = ""
+    @GestureState private var bending = false
 
     private var animated: Animated? { model.layer?[model.param] }
     private var index: Int? {
@@ -81,7 +82,7 @@ struct GraphPanel: View {
                     knob("Start handle", held(e.x1, e.y1)) { let q = point($0); var n = e; n.x1 = q.x; n.y1 = q.y; set(n, i) }
                     knob("End handle", held(e.x2, e.y2)) { let q = point($0); var n = e; n.x2 = q.x; n.y2 = q.y; set(n, i) }
                 }
-            }.coordinateSpace(name: "curve")
+            }.coordinateSpace(name: "curve").whenOver(bending) {}
         }
     }
 
@@ -98,7 +99,7 @@ struct GraphPanel: View {
 
     private func knob(_ label: String, _ p: CGPoint, _ move: @escaping (CGPoint) -> Void) -> some View {
         Circle().fill(Color.paper).frame(width: 14, height: 14).overlay { Circle().strokeBorder(Color.accent, lineWidth: 2.5) }.frame(width: 44, height: 44).contentShape(Circle()).position(p)
-            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("curve")).onChanged { move($0.location) })
+            .gesture(DragGesture(minimumDistance: 0, coordinateSpace: .named("curve")).marks($bending).onChanged { move($0.location) })
             .accessibilityLabel(label)
     }
 }

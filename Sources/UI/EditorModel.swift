@@ -62,7 +62,7 @@ final class EditorModel {
     @ObservationIgnored private let library: Library
     @ObservationIgnored private var timeline: Timeline?
     @ObservationIgnored private var built: [Timing] = []
-    @ObservationIgnored private var lastTag: (String, Date)?
+    @ObservationIgnored private var lastTag: (tag: String, at: Date, drag: Int)?
     @ObservationIgnored private var saving: Task<Void, Never>?
     @ObservationIgnored private var building: Task<Void, Never>?
     @ObservationIgnored private var seeking = false
@@ -120,11 +120,11 @@ final class EditorModel {
         var next = project
         change(&next)
         guard next != project else { return }
-        if let tag, let last = lastTag, last.0 == tag, Date().timeIntervalSince(last.1) < 1 { } else {
+        if let tag, let last = lastTag, last.tag == tag, Date().timeIntervalSince(last.at) < 1 || Finger.down && last.drag == Finger.drag { } else {
             undoStack.append(project)
             if undoStack.count > 100 { undoStack.removeFirst() }
         }
-        lastTag = tag.map { ($0, Date()) }
+        lastTag = tag.map { ($0, Date(), Finger.drag) }
         redoStack = []
         apply(next)
     }
