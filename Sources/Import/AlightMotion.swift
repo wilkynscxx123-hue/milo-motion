@@ -441,6 +441,17 @@ struct AlightMotion {
         func far(_ a: Animated) -> Animated { a.scaled(unit / size) }
         func way(_ a: Animated) -> Animated { a.scaled(1, -l[.rotation].at(middle)) }
         let wide = width(scene) * unit
+        /// A color as the three values an effect keeps it in.
+        func tone(_ name: String, _ key: String, _ normal: [Double]) -> [String: Animated] {
+            Dictionary(uniqueKeysWithValues: zip(["R", "G", "B"], color(key, normal)).map { ("\(name) \($0)", $1.scaled(100)) })
+        }
+        /// A point counted from the middle, in percent of the canvas.
+        func spot(_ key: String, _ x: String = "Center X", _ y: String = "Center Y", _ at: (Double, Double) = (0, 0)) -> [String: Animated] {
+            let p = pair(key, at.0, at.1)
+            return [x: p[0].scaled(100 / width(scene), 50), y: p[1].scaled(100 / height(scene), 50)]
+        }
+        func like(_ type: String, _ parts: [String: Animated]...) { add(type, parts.reduce(into: [:]) { $0.merge($1) { $1 } }); near(type) }
+        func flag(_ key: String, _ normal: Bool = false) -> Animated { Animated(on(key, normal) ? 1 : 0) }
 
         switch name {
         case "lumakey": add("Luma Key", ["Level": v("threshold", 0.4).scaled(100), "Softness": v("softness", 0.15).scaled(100)])
@@ -449,8 +460,7 @@ struct AlightMotion {
             let at = pair("center", 0.5, 0.5), a = v("angle", 90), turn = a.at(0) * .pi / 180
             let side = (at[0].at(0) - 0.5) * sin(turn) + (at[1].at(0) - 0.5) * cos(turn) < 0
             add("Mirror", ["Angle": a, "Center X": at[0].scaled(100), "Center Y": at[1].scaled(100), "Side": Animated(side ? 1 : 0)]); near("Mirror")
-        case "textprogress":
-            add("Wipe", ["Start": v("start", 0).scaled(100), "End": v("progress", 1).scaled(100), "Angle": Animated(0), "Softness": Animated(0)]); near("Wipe")
+        case "textprogress": add("Text Progress", ["Start": v("start", 0).scaled(100), "End": v(maki ? "progress" : "end", 1).scaled(100), "Cursor": v("cursor", 0)])
         case "dissolve-digital-damage":
             add("Digital Dissolve", ["Amount": v("completion", 0.5).scaled(100), "Block": v("blockSize", 48), "Strength": v("glitchStrength", 0.72).scaled(130),
                                      "Split": v("chromaSplit", 0.7).scaled(30), "Rate": v("speed", 1).scaled(12), "Seed": v("seed", 19)]); near("Digital Dissolve")
@@ -460,43 +470,196 @@ struct AlightMotion {
             if v("zoom", 1).still != 1 { add("Transform", ["Scale": v("zoom", 1).scaled(100)]) }
             near("Tilt")
         case "edge-rays-ultra-motion": add("Deep Glow", ["Amount": v("intensity", 1).scaled(40), "Radius": v("reach", 0.2).scaled(300), "Threshold": v("threshold", 0.6).scaled(100)]); near("Deep Glow")
-        case "gaussianblur", "boxblur", "fastboxblur", "innerblur", "lensblur", "maskblur":
+        case "gaussianblur", "maskblur":
             add("Gaussian Blur", ["Radius": v("strength", 0.15).scaled(80 * unit)])
-            if name != "gaussianblur" { near("Gaussian Blur") }
-        case "dblur", "streaks":
-            add("Directional Blur", ["Length": v("strength", 0.15).scaled(162), "Angle": v("angle", 0)])
-            if name != "dblur" { near("Directional Blur") }
-        case "zoomblur", "chromaticzoomblur", "streaks-zoom":
-            add("Zoom Blur", ["Amount": v("strength", 0.15).scaled(100)])
-            if name != "zoomblur" { near("Zoom Blur") }
-        case "rgbsep": add("RGB Split", ["Distance": v("strength", 0.15).scaled(wide / 8), "Angle": v("angle", 0)])
-        case "exposure":
-            add("Color Adjust", ["Exposure": v("exposure", 0), "Brightness": v("offset", 0).scaled(100)])
-            if v("gamma", 1).still != 1 { b.notes.drop("Gamma in “exposure”") }
-        case "brightcont": add("Color Adjust", ["Brightness": v("brightness", 0).scaled(50), "Contrast": v("contrast", 0).scaled(100, 100)]); near("Color Adjust")
-        case "satvib": add("Color Adjust", ["Saturation": v("saturation", 0).scaled(100, 100)]); near("Color Adjust")
-        case "hueshift": add("Hue Shift", ["Degrees": v("hue", 0)])
+            if name == "maskblur" { near("Gaussian Blur") }
+        case "boxblur", "fastboxblur": like("Box Blur", ["Radius": v("strength", 0.15).scaled(80 * unit)])
+        case "innerblur": like("Inner Blur", ["Radius": v("strength", 0.15).scaled(80 * unit)])
+        case "lensblur": like("Lens Blur", ["Radius": v("strength", 0.15).scaled(80 * unit)])
+        case "dblur": add("Directional Blur", ["Length": v("strength", 0.15).scaled(162), "Angle": v("angle", 0)])
+        case "zoomblur": add("Zoom Blur", ["Amount": v("strength", 0.15).scaled(100)])
+        case "chromaticzoomblur": like("Chromatic Zoom Blur", ["Amount": v("strength", 0.15).scaled(200)], spot("centerPoint"))
+        case "spinblur": like("Spin Blur", ["Angle": v("angle", 5).scaled(2)], spot("centerPoint"))
+        case "vortexblur", "chromaticvortexblur": like("Vortex Blur", ["Angle": v("strength", 0.1).scaled(300), "Zoom": Animated(0)], spot("centerPoint"))
+        case "warpblur": like("Warp Blur", ["Length": v("intensity", 0.25).scaled(360), "Scale": v("scale", 1).scaled(260), "Speed": Animated(0)])
+        case "streakstrips": like("Streak Strips", ["Strip size": v("amount", 10).scaled(2.6)])
+        case "streaks": like("Linear Streaks", ["Length": v("strength", 0.15).scaled(wide), "Angle": v("angle", 0)])
+        case "streaks-zoom": like("Zoom Streaks", ["Length": v("strength", 0.15).scaled(300)], spot("centerPoint"))
+        case "streaks-spin": like("Spin Streaks", ["Turn": v("angle", 5).scaled(2)], spot("centerPoint"))
+        case "rays": like("Rays", ["Length": v("strength", 0.15).scaled(300), "Strength": v("intensity", 1).scaled(400), "Threshold": v("threshold", 0.6).scaled(70)], spot("centerPoint"))
+ add("RGB Split", ["Distance": v("strength", 0.15).scaled(wide / 8), "Angle": v("angle", 0)])
+        case "exposure": add("Exposure / Gamma", ["Exposure": v("exposure", 0), "Offset": v("offset", 0).scaled(100), "Gamma": v("gamma", 1).scaled(100)])
+        case "brightcont": like("Brightness / Contrast", ["Brightness": v("brightness", 0).scaled(100), "Contrast": v("contrast", 0).scaled(100)])
+        case "satvib": like("Saturation / Vibrance", ["Saturation": v("saturation", 0).scaled(100), "Vibrance": Animated(0)])
+        case "coloradj": like("Color Adjust", ["Brightness": v("brightness", 0).scaled(50), "Contrast": v("contrast", 0).scaled(100, 100), "Saturation": v("saturation", 0).scaled(100, 100)])
+        case "colorbalance":
+            func part(_ name: String, _ end: String) -> [String: Animated] { ["\(name) red": v("cr" + end, 0).scaled(100), "\(name) green": v("mg" + end, 0).scaled(100), "\(name) blue": v("yb" + end, 0).scaled(100)] }
+            like("Color Balance", part("Shadows", "Low"), part("Midtones", "Mid"), part("Highlights", "High"))
+        case "colortemperature": like("Color Temperature", ["Temperature": v("temperature", 6.5).scaled(-25, 162.5)])
+        case "colorize", "colortint":
+            let t = color("tint", [210, 0.6, 0])
+            like("Colorize", ["Hue": t[0], "Saturation": t[1].scaled(100), "Lightness": t[2].scaled(100), "Amount": Animated(name == "colorize" ? 100 : 50)])
+        case "colorhot": like("Hot Color")
+        case "highlightshadow": like("Highlights and Shadows", ["Highlights": v("highlights", 1).scaled(-100, 100), "Shadows": v("shadows", 1).scaled(100, -100)])
+        case "gradientmap":
+            let a = color("color1", [0.93, 0.33, 0.2, 1]), z = color("color2", [1, 0.93, 0.53, 1])
+            let mid = Dictionary(uniqueKeysWithValues: ["R", "G", "B"].enumerated().map { i, n in ("Middle \(n)", Animated.join([a[i], z[i]]) { ($0[0] + $0[1]) * 50 }) })
+            add("Gradient Map", tone("Dark", "color1", [0.93, 0.33, 0.2, 1]).merging(mid) { $1 }.merging(tone("Light", "color2", [1, 0.93, 0.53, 1])) { $1 })
+        case "palettemap":
+            like("Palette Map", tone("Color 1", "color1", [0, 0, 0, 1]), tone("Color 2", "color2", [0.33, 0.33, 1, 1]), tone("Color 3", "color3", [0.33, 1, 0.33, 1]), tone("Color 4", "color5", [1, 0.33, 0.33, 1]), tone("Color 5", "color8", [1, 1, 1, 1]))
+        case "posterize": like("Posterize", ["Levels": v("stepCount", 10)])
+        case "threshold":
+            let flipped = on("invert", false), black = Animated(0), white = Animated(100)
+            func grey(_ n: String, _ a: Animated) -> [String: Animated] { ["\(n) R": a, "\(n) G": a, "\(n) B": a] }
+            like("Threshold", ["Level": v("threshold", 0.4).scaled(100), "Softness": v("feather", 0).scaled(100)], grey("Dark", flipped ? white : black), grey("Light", flipped ? black : white))
+        case "spotcolor": like("Spot Color", ["Tolerance": v("threshold", 0.25).scaled(60), "Softness": v("feather", 0.25).scaled(60), "Rest": v("saturation", 0).scaled(100)], tone("Keep", "color", [1, 0, 0, 1]))
+        case "replacecolor": like("Replace Color", ["Tolerance": v("threshold", 0.25).scaled(60), "Softness": v("feather", 0.25).scaled(60)], tone("From", "oldcolor", [1, 0, 0, 1]), tone("To", "newcolor", [0, 0, 1, 1]))
+        case "channelmap": add("Channel Remap (RGB)", ["Red from": v("red", 0), "Green from": v("green", 1), "Blue from": v("blue", 2)])
+        case "channelmaphsv": add("Channel Remap (HSV)", ["Hue from": v("hue", 0), "Saturation from": v("sat", 1), "Value from": v("val", 2)])
+        case "rgb-mixer":
+            func row(_ n: String, _ key: String, _ normal: [Double]) -> [String: Animated] { Dictionary(uniqueKeysWithValues: zip(["red", "green", "blue"], color(key, normal)).map { ("\(n) \($0)", $1.scaled(100)) }) }
+            like("Channel Mixer", row("Red out", "rmix", [1, 0, 0, 1]), row("Green out", "gmix", [0, 1, 0, 1]), row("Blue out", "bmix", [0, 0, 1, 1]))
+        case "spectralmap": like("Spectral Map", ["Shift": v("phase", 0).scaled(360), "Spread": v("repeat", 1).scaled(100)])
+        case "irridescence": like("Iridescence")
+        case "fourcolorgradient":
+            like("Four-color Gradient", tone("Top left", "color1", [1, 0, 0, 1]), tone("Top right", "color2", [0, 1, 0, 1]), tone("Bottom right", "color3", [0, 0, 1, 1]), tone("Bottom left", "color4", [1, 0, 1, 1]), ["Opacity": v("alpha", 1).scaled(100)])
+ add("Hue Shift", ["Degrees": v("hue", 0)])
         case "invert": add("Invert")
         case "solidcolor":
             let c = color("color", [1, 1, 1, 1])
             add("Fill", ["Red": c[0].scaled(100), "Green": c[1].scaled(100), "Blue": c[2].scaled(100), "Amount": v("alpha", 1).scaled(100)])
         case "gradientoverlay":
-            let keep = l.color
-            b.gradient(color("color1", [0.93, 0.33, 0.2, 1]).map { $0.at(0) }, color("color2", [1, 0.93, 0.53, 1]).map { $0.at(0) }, v("angle", 0), v("alpha", 0.75).scaled(100), &l)
-            if l.effects.last?.type == "Gradient Fill" { l.color = keep }
+            add("Gradient Overlay", tone("Color A", "color1", [0.93, 0.33, 0.2, 1]).merging(tone("Color B", "color2", [1, 0.93, 0.53, 1])) { $1 }.merging([
+                "Angle": v("angle", 0), "Size": v("scale", 1).scaled(100), "Shape": v("gradType", 0), "Opacity": v("alpha", 0.75).scaled(100)]) { $1 }); near("Gradient Overlay")
+        case "chromakey-adv":
+            like("Advanced Chroma Key", ["Key hue": Animated(Tint(color("c1color", [0, 1, 0, 1]).map { $0.at(0) }).hue), "Tolerance": v("c1threshold", 0.1).scaled(150, 20), "Softness": v("c1feather", 0.05).scaled(100, 5)])
+        case "spill-cleanup": like("Key Spill Cleaner")
+        case "lumastamper":
+            like("Luma Stamper", ["Level": v("clipLow", 0).scaled(100), "Softness": Animated.join([v("clipLow", 0), v("clipHigh", 0)]) { max(1 - $0[0] - $0[1], 0.01) * 100 }, "Keep": flag("invert"), "Paint with": Animated(1)], tone("Color", "color", [1, 0.33, 0.4, 1]))
+        case "feather": like("Feather", ["Radius": v("strength", 0.15).scaled(160 * unit)])
+        case "mattechoke": like("Matte Choker", ["Choke": v("choke", 5).scaled(unit), "Softness": v("feather", 0).scaled(unit)])
+        case "mattefringe": like("Matte Fringe", ["Width": v("thickness", 5).scaled(unit)])
+        case "solidmatte": like("Solid Matte", tone("Color", "color", [0.18, 0.12, 0.96, 1]), ["Opacity": v("alpha", 1).scaled(100), "Space around": Animated(0)])
+        case "fillbehind":
+            like("Fill Behind", ["Blur": v("strength", 0.3).scaled(160), "Zoom": v("bgScale", 1).scaled(100), "Picture size": v("fgScale", 1).scaled(100), "Brightness": v("brightness", 0).scaled(100), "Saturation": v("saturation", 0).scaled(100, 100), "Tint amount": v("tintStrength", 0).scaled(100)], tone("Tint", "tintColor", [1, 0.33, 0.4, 1]))
+        case "radialwipe":
+            like("Radial Wipe", ["Start": v("progress", 45), "End": Animated(100), "Turn": v("offset", 0), "Softness": v("feather", 0).scaled(100)], spot("centerPoint"))
+        case "dissolve", "checkerdissolve":
+            // These say how much is left, Milo says how far along it is.
+            like(name == "dissolve" ? "Dissolve" : "Block Dissolve", ["Progress": v("amount", 0.75).scaled(-100, 100), "Seed": v("seed", 0)], name == "dissolve" ? ["Size": Animated(20)] : ["Block": v("size", 10).scaled(unit)])
         case "chromakey":
             add("Green Screen", ["Key hue": Animated(Tint(color("keyColor", [0, 1, 0, 1]).map { $0.at(0) }).hue), "Tolerance": v("threshold", 0.1).scaled(150, 20), "Softness": v("feather", 0.05).scaled(100, 5)])
             near("Green Screen")
-        case "edgeglow", "findedges-edgeglow", "findedges": add("Edge Glow"); near("Edge Glow")
-        case "glow", "inner-glow", "outerglow": add("Deep Glow", ["Amount": v("alpha", 0.75).scaled(107), "Radius": v("radius", 100).scaled(0.6 * unit), "Threshold": Animated(0)]); near("Deep Glow")
-        case "lightglow", "darkglow", "softglow", "deepglow":
-            add("Deep Glow", ["Amount": v("intensity", 1).scaled(80), "Radius": v("strength", 0.25).scaled(240), "Threshold": v("threshold", 0.5).scaled(100)]); near("Deep Glow")
+        case "edgeglow", "findedges-edgeglow": like("Edge Glow")
+        case "findedges": like("Find Edges")
+        case "cartoon": like("Cartoon")
+        case "glow", "outerglow": like("Glow", ["Strength": v("alpha", 0.75).scaled(130), "Radius": v("radius", 100).scaled(0.45 * unit)], tone("Color", "color", [1, 1, 0.67, 1]))
+        case "inner-glow": like("Inner Glow", ["Strength": v("alpha", 0.9).scaled(100), "Radius": v("radius", 50).scaled(0.5 * unit)], tone("Color", "color", [1, 1, 0.67, 1]))
+        case "lightglow": like("Light Glow", ["Strength": v("intensity", 1).scaled(140), "Radius": v("strength", 0.25).scaled(240), "Threshold": v("threshold", 0.7).scaled(60)])
+        case "darkglow": like("Dark Glow", ["Radius": v("strength", 0.25).scaled(200)])
+        case "softglow": like("Soft Glow", ["Radius": v("strength", 0.1).scaled(350), "Strength": v("brightness", 1).scaled(65)])
+        case "deepglow": like("Deep Glow", ["Amount": v("intensity", 1).scaled(80), "Radius": v("strength", 0.25).scaled(240), "Threshold": v("threshold", 0.5).scaled(100)])
+        case "glowscan": like("Glow Scan", tone("Color", "fillColor", [0, 0.53, 1, 1]))
+        case "electricedges": like("Electric Edges", ["Spread": v("disort", 0.5).scaled(52), "Line": v("thickness", 0.8).scaled(4), "Speed": Animated(3)], tone("Color", "color1", [1, 0.47, 1, 1]))
+        case "energybeam", "lightning":
+            let bolt = name == "lightning", near = bolt ? 400.0 : 200.0
+            like(bolt ? "Lightning" : "Energy Beam", spot("start", "Start X", "Start Y", (-near, -near)), spot("end", "End X", "End Y", (near, near)), tone("Color", "color1", bolt ? [0, 0, 1, 1] : [1, 0.47, 1, 1]), ["Evolution": v("evolution", 0), "Speed": Animated(bolt ? 0 : 4)])
+        case "lensflare": like("Lens Flare", spot("position", "Center X", "Center Y", (250, -250)), ["Size": v("radius", 1).scaled(100), "Strength": v("brightness", 3).scaled(100 / 3)], tone("Color", "color", [0.18, 0.12, 0.96, 1]))
+        case "radialrays":
+            like("Radial Rays", spot("position"), ["Count": v("pointCount", 5), "Width": v("rayWidth", 0.5).scaled(100), "Spin": Animated(0), "Inner radius": v("innerRadius", 0).scaled(wide / 2), "Opacity": v("alpha", 1).scaled(100)], tone("Color", "color", [0.18, 0.12, 0.96, 1]))
+        case "longshadow": like("Long Shadow", ["Length": v("size", 0.15).scaled(wide), "Angle": v("angle", 45), "Fade": v("fade", 0).scaled(100), "Opacity": v("alpha", 1).scaled(100)], tone("Color", "color", [0, 0, 0, 1]))
+        case "radialshadow": like("Radial Shadow", spot("light", "Center X", "Center Y", (0, -100)), ["Length": v("size", 0.25).scaled(300), "Fade": v("fade", 0).scaled(100), "Opacity": v("alpha", 1).scaled(100)], tone("Color", "color", [0, 0, 0, 1]))
+        case "bumpmap": like("Bump Map", ["Strength": v("height", 0.1).scaled(1200), "Shine": v("shine", 0.8).scaled(70)])
+        case "glass": like("Smooth Bevel", ["Width": v("radius", 50).scaled(0.6 * unit), "Shine": v("shine", 0.8).scaled(70)])
+        case "ominoglass": like("Glass", ["Pattern": Animated(2), "Amount": v("refraction", 5).scaled(26), "Size": v("featureSize", 100).scaled(unit)])
+        case "ominodiff": like("Retro Dither", ["Colors": Animated(1)])
+        case "bendwarp": like("Bend", ["Angle": v("amount", 0)])
+        case "circularripple": like("Circular Ripple", ["Length": Animated(wide / max(v("frequency", 20).at(0), 1)), "Height": v("strength", 0.025).scaled(wide), "Speed": Animated(0), "Reach": v("radius", 0.3).scaled(wide)], spot("centerPoint"))
+        case "fractalwarp": like("Fractal Warp", ["Amount": v("mag", 0.2).scaled(150), "Scale": v("scale", 1).scaled(320), "Speed": Animated(0)])
+        case "turbulentdisplace", "gradientdisplace":
+            like("Turbulent Displace", ["Amount": v("intensity", 0.25).scaled(520), "Size": v("scale", 1).scaled(240), "Speed": Animated(0), "Evolution": v("evolution", 0), "Way": Animated(0)])
+        case "pinchbulge": like("Pinch/Bulge", ["Strength": v("strength", -0.9).scaled(-66), "Radius": v("radius", 0.3).scaled(wide)], spot("centerPoint"))
+        case "pinchbulgeinside": like("Inner Pinch/Bulge", ["Strength": v("strength", 0.5).scaled(-66), "Radius": v("radius", 0.3).scaled(wide)], spot("centerPoint"))
+        case "fisheye": like("Lens", ["Curve": v("strength", -0.9).scaled(-60)])
+        case "mirror": like("Mirror")
+        case "polar": like("Polar Coordinates")
+        case "squeeze": like("Squeeze", ["Amount": v("strength", 0).scaled(100)])
+        case "stretch": add("Stretch Axis", ["Stretch": v("scale", 1).scaled(100), "Angle": v("angle", 0)])
+        case "stretchsegment":
+            let at = v("offset", 0).scaled(unit / max(wide, 1) * 100, 50)
+            like("Stretch Segment", ["Start": at, "End": at, "Stretch": v("stretch", 10).scaled(unit), "Angle": v("angle", 0)])
+        case "offset":
+            let at = pair("offset", 0, 0)
+            like("Offset", ["X": at[0].scaled(100 / width(scene)), "Y": at[1].scaled(100 / height(scene))])
+        case "checker": like("Checker", ["Size": v("amount", 10).scaled(4), "Angle": v("angle", 0), "Background": Animated(0)], tone("Color", "color", [0.18, 0.12, 0.96, 1]))
+        case "stripes": like("Stripes", ["Size": v("amount", 10).scaled(4), "Width": v("width", 0.5).scaled(100), "Angle": v("angle", 45).scaled(1, 90), "Speed": Animated(0), "Background": Animated(0)], tone("Color", "color", [0.18, 0.12, 0.96, 1]))
+        case "grid": like("Grid", ["Size": v("spacing", 0.1).scaled(wide), "Width": Animated.join([v("width", 0.005), v("spacing", 0.1)]) { $0[0] / max($0[1], 0.001) * 100 }, "Background": Animated(0)], tone("Color", "color", [0.18, 0.12, 0.96, 1]))
+        case "dots": like("Dots", ["Width": v("radius", 0.2).scaled(200)], tone("Color", "color", [1, 1, 1, 1]), tone("Background color", "color2", [0, 0, 0, 1]))
+        case "ribbon": like("Ribbon", ["Width": v("width", 0.2).scaled(200), "Angle": v("angle", 0), "Speed": Animated(0), "Background": Animated(0)], tone("Color", "color", [0.18, 0.12, 0.96, 1]))
+        case "blocknoise": like("Block Noise", ["Size": v("size", 20).scaled(unit), "Opacity": v("amount", 0.25).scaled(100)])
+        case "noise": like("Film Grain", ["Amount": v("amount", 0.25).scaled(100), "Color": Animated(on("mono", true) ? 0 : 1)])
+        case "clouds", "turbulence", "ridges":
+            like(name == "ridges" ? "Fractal Ridges" : name == "clouds" ? "Clouds" : "Turbulence", ["Size": v("scale", 1).scaled(300), "Speed": Animated(0), "Evolution": v("evolution", 0), "Opacity": v("alpha", 1).scaled(100)],
+                 tone("Background color", "color1", [0, 0, 0, 1]), tone("Color", "color2", [1, 1, 1, 1]))
+        case "voronoi": like("Voronoi Cells", ["Evolution": v("phase", 0), "Speed": Animated(0)], tone("Color", "color", [1, 1, 1, 1]), tone("Background color", "color2", [0, 0, 0, 1]))
+        case "volumetricclouds": like("Volumetric Clouds", tone("Light", "lightColor", [1, 1, 1, 1]), tone("Shadow", "shadowColor", [0, 0, 0, 1]))
+        case "starfield": like("Starfield")
+        case "simplestars": like("Simple Starfield", tone("Color", "color", [1, 1, 1, 1]))
+        case "grunge": like("Grunge")
+        case "contour": like("Contour Lines", ["Line width": v("width", 5).scaled(unit), "Keep image": Animated(0)], tone("Color A", "color", [0.18, 0.12, 0.96, 1]))
+        case "contourgrad": like("Contour Gradient", tone("Color A", "color1", [0.98, 0.91, 0.4, 1]), tone("Color B", "color2", [0.95, 0.4, 0.32, 1]))
+        case "contourstrips": like("Contour Strips", ["Count": v("amount", 10)], tone("Color A", "color1", [1, 0.6, 0.2, 1]), tone("Color B", "color2", [0.67, 0.2, 0.6, 1]))
+        case "halftonedots", "halftonelines":
+            like(name == "halftonedots" ? "Halftone Dots" : "Halftone Lines", ["Size": Animated(wide / max(v("amount", 100).at(0), 4)), "Angle": v("angle", 45)], tone("Ink", "color1", [0.07, 0.2, 0.33, 1]), tone("Paper", "color2", [1, 0.93, 0.87, 1]))
+        case "halftonedotscmyk": like("CMYK Halftone Dots", ["Size": Animated(wide / max(v("amount", 100).at(0), 4)), "Angle": v("angle", 45)])
+        case "roughenedges": like("Roughen Edges", ["Amount": v("strength", 0.2).scaled(300), "Evolution": v("evolution", 0)])
+        case "smoothedges": like("Smooth Edges", ["Radius": v("strength", 0.02).scaled(wide / 2)])
+        case "kaleidoscope": like("Kaleidoscope", ["Slices": v("rcount", 6), "Turn": v("offsetAngle", 0)], spot("centerPoint"))
+        case "hextile", "hexarray": like("Hexagon Tiling", ["Size": v("size", 30).scaled(8)])
+        case "hexrotate": like("Hexagon Tile Rotate", ["Turn": v("rotate", 45), "Size": v("size", 10).scaled(20)])
+        case "hexshift": like("Hexagon Tile Shift", ["Distance": v("strength", 0.1).scaled(wide), "Size": v("size", 10).scaled(20)])
+        case "tilerotate": like("Tile Rotate", ["Turn": v("rotation", 45), "Size": v("amount", 10).scaled(20)])
+        case "tileshift": like("Tile Shift", ["Distance": v("strength", 0.1).scaled(wide), "Size": v("amount", 10).scaled(20), "Angle": v("angle", 0)])
+        case "repeat", "repeat.line":
+            let at = pair(name == "repeat" ? "offset" : "position", name == "repeat" ? 0 : 500, 0), n = name == "repeat" ? v("count", 10).at(0) : max(v("count", 5).at(0) - 1, 1)
+            if name == "repeat" { like("Repeat", ["Count": v("count", 10), "X": at[0].scaled(unit), "Y": at[1].scaled(unit), "Turn": v("angle", 0), "Scale": v("scale", 1).scaled(100), "Fade": Animated(0)]) }
+            else {
+                // The last copy lies at the position, so each step is its share of the way.
+                let step = Animated.join(at) { hypot($0[0], $0[1]) * unit / n }
+                like("Linear Repeat", ["Count": v("count", 5), "From": Animated(1), "Distance": step, "Angle": Animated.join(at) { atan2($0[1], $0[0]) * 180 / .pi }])
+            }
+        case "repeat.radial": like("Radial Repeat", ["Count": v("count", 8), "Radius": v("radius", 300).scaled(unit), "Start angle": v("startAngle", 0), "Scale": v("baseScale", 1).scaled(100)])
+        case "repeat.grid":
+            let at = pair("position", 500, 500), n = max(v("count", 5).at(0), 1)
+            like("Grid Repeat", ["Columns": v("count", 5), "Rows": v("count", 5), "Gap X": at[0].scaled(unit / max(n - 1, 1)), "Gap Y": at[1].scaled(unit / max(n - 1, 1)), "Scale": Animated(100)])
+        case "repeat.scatter": like("Scatter Repeat", ["Count": v("count", 20), "Width": v("radius", 300).scaled(2 * unit), "Height": v("radius", 300).scaled(2 * unit), "Scale": Animated(100), "Scale variation": Animated(0), "Turn variation": Animated(0), "Seed": v("scatterSeed", 0)])
+        case "repeat.path": like("Repeat Along Path", ["Count": v("count", 25), "Shift": v("pathPhase", 0), "Scale": Animated(100)])
+        case "cube", "box", "cylinder", "ellipsoid", "heart", "hexprism", "hollowbox", "octahedron", "plus", "pyramid", "ring", "starpoly", "starprism", "torus", "triprism", "spherize":
+            let solid = ["cube": "Cube", "box": "3D Box", "cylinder": "Cylinder", "ellipsoid": "Ellipsoid", "heart": "Heart Prism", "hexprism": "Hexagonal Prism", "hollowbox": "Hollow Box", "octahedron": "Octahedron", "plus": "Three-axis Cross",
+                         "pyramid": "Pyramid", "ring": "Ring", "starpoly": "Star Polyhedron", "starprism": "Star Prism", "torus": "Torus", "triprism": "Pyramid", "spherize": "Spherize"][name] ?? "Cube"
+            let turn = color("rotate", [0, 0, 0]), lean = color("orient", [0, 0, 0, 1]).map { $0.at(0) }, more = Self.angles(lean)
+            like(solid, ["Turn X": turn[0].scaled(1, more.0), "Turn Y": turn[1].scaled(1, more.1), "Turn Z": turn[2].scaled(1, more.2)])
+        case "extrude": like("Raster Extrude", ["Depth": v("depth", 0.1).scaled(wide / 2)], tone("Side color", "interiorColor", [0.2, 0.4, 0.67, 1]))
+        case "curl", "pagecurl":
+            like(name == "curl" ? "Curl" : "Page Curl", ["Progress": name == "curl" ? v("offset", 0.5).scaled(100) : v("progress", 0.4).scaled(100), "Angle": v("angle", name == "curl" ? 0 : 38)], name == "curl" ? [:] : tone("Paper", "backColor", [0.53, 0.53, 0.53, 1]))
+        case "tunnel": like("Tunnel", ["Speed": Animated(0), "Twist": v("twirl", 0).scaled(10), "Darkness": v("fog", 1).scaled(80)])
+        case "360-reorient-sphere": like("360 Reorient Sphere")
+        case "vrplayer", "vrcombined": like("360 Viewer")
+        case "blink": add("Blink", ["Speed": v("freq", 2), "Hidden opacity": Animated(0)])
+        case "pulseopacity": add("Pulse Opacity", ["Lowest": v("strength", 1).scaled(-100, 100), "Speed": v("freq", 2), "Phase": v("phase", 0)])
+        case "perlindisplace": like("Auto-Shake", ["Strength": far(v("mag", 25)), "Speed": v("freq", 2), "Roughness": Animated(0)])
+        case "randomdisplace": like("Random Displacement", ["Distance": far(v("mag", 50)), "Seed": v("seed", 0)])
+        case "timequant": add("Time Quantization", ["Steps a second": v("stepsPerSecond", 5)])
+        case "counter": like("Count Up/Down", ["From": v("offset", 0), "A second": v("scale", 1)])
+        case "timecode": like("Timecode", ["Frames": flag("frames", true)])
+        case "textspacing": add("Text Spacing", ["Letters": v("letterspacing", 0).scaled(100), "Lines": v("linespacing", 1).scaled(100)])
+        case "textrand": like("Text Randomizer", ["Amount": v("amount", 0).scaled(100), "Rate": Animated(12), "Seed": v("seed", 0)])
         case "vignette": add("Vignette", ["Amount": v("strength", 0.8).scaled(100), "Size": v("scale", 0.95).scaled(85)]); near("Vignette")
         case "pixelate", "mosaic":
             add("Pixelate", ["Size": v("size", 20).scaled(unit)])
             if name == "mosaic" { near("Pixelate") }
         case "sharpen", "unsharpmask": add("Sharpen", name == "sharpen" ? ["Amount": v("strength", 1).scaled(80)] : ["Amount": v("amount", 0.5).scaled(150)]); near("Sharpen")
-        case "jitter": add("Shake", ["Strength": far(v("mag", 25)), "Speed": v("freq", 30), "Rotate": Animated(0), "Zoom": Animated(0)]); near("Shake")
+        case "jitter": like("Random Jitter", ["Distance": far(v("mag", 25)), "Rate": v("freq", 30)])
         case "shake": add("Shake", ["Strength": far(v("mag", 50)), "Speed": property(e, "freq") == nil ? v("speed", 1).scaled(2) : v("freq", 2), "Rotate": Animated(0), "Zoom": Animated(0)]); near("Shake")
         case "oscillate":
             add("Oscillate", ["Distance": far(v("mag", 25)), "Angle": way(v("angle", 45)), "Speed": v("freq", 2), "Phase": v("phase", 0)])
@@ -505,7 +668,6 @@ struct AlightMotion {
         case "spin": add("Spin", ["Turns a minute": v("rpm", 60)])
         case "pulsate": add("Pulse", ["Smallest": v("minsize", 0.9).scaled(100), "Largest": v("maxsize", 1.1).scaled(100), "Speed": v("freq", 2), "Phase": v("phase", 0)])
         case "flicker": add("Flicker", ["Amount": v("mag", 0.75).scaled(100), "Speed": v("freq", 7)]); near("Flicker")
-        case "blink": add("Flicker", ["Amount": Animated(100), "Speed": v("freq", 2)]); near("Flicker")
         case "fade":
             let a = v("inTime", 0.5).at(0).clamped(0, length), z = v("outTime", 0.5).at(0).clamped(0, length - a)
             var keys: [Key] = []
@@ -517,12 +679,8 @@ struct AlightMotion {
         case "transform":
             let at = pair(property(e, "pos") == nil ? "offset" : "pos", 0, 0)
             add("Transform", ["X": at[0].scaled(unit), "Y": at[1].scaled(unit), "Scale": v("scale", 1).scaled(100), "Rotation": v("angle", 0), "Opacity": v("alpha", 1).scaled(100)])
-        case "stretch":
-            let tall = abs(sin(v("angle", 0).at(0) * .pi / 180)) > 0.707
-            add("Transform", [tall ? "Height" : "Width": v("scale", 1).scaled(100)]); near("Transform")
         case "swirl": add("Twirl", ["Angle": v("strength", 0.1).scaled(360), "Radius": v("radius", 0.3).scaled(wide)]); near("Twirl")
         case "wavewarp": add("Wave", ["Height": v("m1", 20).scaled(unit)]); near("Wave")
-        case "pinchbulge", "fisheye": add("Lens", ["Curve": v("strength", -0.9).scaled(-60)]); near("Lens")
         case "wipe":
             let k = full == "wipe" ? 1.0 : 100
             add("Wipe", ["Start": v("start", 0).scaled(k), "End": v("end", k == 1 ? 100 : 1).scaled(k), "Angle": v("angle", 0), "Softness": v("feather", 0).scaled(k)])
@@ -539,6 +697,15 @@ struct AlightMotion {
         default: b.notes.drop("Effect “\(title)”"); return
         }
         if maki, !["lumakey", "mirror", "textprogress"].contains(name) { b.notes.near("“\(title)” is set up from the settings both apps share") }
+    }
+}
+
+extension AlightMotion {
+    /// A turn kept as four numbers, as degrees around x, y and z.
+    fileprivate static func angles(_ q: [Double]) -> (Double, Double, Double) {
+        guard q.count == 4, hypot(hypot(q[0], q[1]), hypot(q[2], q[3])) > 0.5 else { return (0, 0, 0) }
+        let (x, y, z, w) = (q[0], q[1], q[2], q[3]), k = 180 / Double.pi
+        return (atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y)) * k, asin(min(max(2 * (w * y - z * x), -1), 1)) * k, atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z)) * k)
     }
 }
 

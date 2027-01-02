@@ -344,6 +344,33 @@ final class RenderTests: XCTestCase {
         XCTAssertEqual(width(0.5, []), 125, accuracy: 0.1)                      // 120 beats a minute without markers
     }
 
+    func testTextEffectsChangeTheWords() {
+        func said(_ text: String, _ type: String, _ set: [String: Double], _ t: Double) -> (Layer, TextLook) {
+            var l = Layer(name: "t", kind: .text); l.text = text
+            var e = EffectSpec.named(type)!.make()
+            for (k, v) in set { e.params[k] = Animated(v) }
+            l.addEffect(e)
+            return Renderer.written(l, t, frame: 1 / 30)
+        }
+        XCTAssertEqual(said("$0 sold", "Count Up/Down", ["From": 1000, "A second": 500], 2).0.text, "$2,000 sold")
+        XCTAssertEqual(said("Hi", "Count Up/Down", ["From": 10, "A second": -4, "Decimals": 1], 2.5).0.text, "0.0")
+        XCTAssertEqual(said("x", "Timecode", ["Start at": 3600], 61.5).0.text, "01:01:01:15")
+        let half = said("ABCD", "Text Progress", ["End": 50, "Cursor": 1], 0)
+        XCTAssertEqual(half.0.text, "AB|D"); XCTAssertEqual(half.1.alpha, [1, 1, 1, 0])
+        XCTAssertEqual(said("ABCD", "Text Progress", ["End": 100, "Cursor": 1], 0).0.text, "ABCD|")
+        let mixed = said("Ab 1", "Text Randomizer", ["Amount": 100], 0.3).0.text
+        XCTAssertEqual(mixed.count, 4); XCTAssertEqual(Array(mixed)[2], " "); XCTAssertTrue(Array(mixed)[3].isNumber)
+        XCTAssertEqual(said("ABC", "Text Transform", ["Progress": 100], 0).1.alpha, [1, 1, 1])
+        XCTAssertEqual(said("ABC", "Text Transform", ["Progress": 0], 0).1.alpha, [0, 0, 0])
+        XCTAssertEqual(said("", "Text Wave", [:], 1).1.rise, [])
+    }
+
+    func testTimeStandsStillBetweenSteps() {
+        var l = Layer(name: "s", kind: .shape); l.addEffect(EffectSpec.named("Time Quantization")!.make())
+        XCTAssertEqual(Renderer.held(l, 0.3), 0.25, accuracy: 1e-9); XCTAssertEqual(Renderer.held(l, 0.5), 0.5, accuracy: 1e-9)
+        l.effects[0].enabled = false; XCTAssertEqual(Renderer.held(l, 0.3), 0.3)
+    }
+
     /// A curve may swing past the range of a setting. That must never stop the app.
     func testEffectsSurviveWildValues() {
         let area = CGRect(x: -80, y: -45, width: 160, height: 90), photo = CIImage(color: .red).cropped(to: CGRect(x: -40, y: -30, width: 80, height: 60))

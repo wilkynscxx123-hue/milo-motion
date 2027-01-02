@@ -39,16 +39,22 @@ final class Renderer {
     private func compose(_ group: UUID?, over base: CIImage, _ time: Double, _ pass: Pass, in area: CGRect) -> CIImage {
         var out = base
         for layer in pass.project.layers where layer.group == group && layer.isVisual && !layer.hidden {
-            let local = time - layer.start
-            guard local >= -1e-6, local < layer.duration - 1e-6 else { continue }
+            let real = time - layer.start
+            guard real >= -1e-6, real < layer.duration - 1e-6 else { continue }
+            let local = Self.held(layer, real), now = layer.start + local
             if layer.kind == .adjustment {
                 let changed = effects(layer, on: out, local, pass).cropped(to: area)
                 out = EffectSpec.mix(out, changed, layer[.opacity].at(local) / 100)
                 continue
             }
-            guard var image = content(layer, local, time, pass) else { continue }
+            guard var image = content(layer, layer.kind == .text || layer.kind == .shape ? local : real, time, pass) else { continue }
             image = effects(layer, on: image, local, pass)
-            image = place(image, layer, time, pass)
+            let flat = image
+            image = place(flat, layer, now, pass)
+            if let v = Self.setting("Echo Keyframes", layer, local) {   // where it was a moment ago, behind it
+                let n = Int(min(max(v("Count"), 1), 16).rounded())
+                for k in 1...n { image = image.composited(over: EffectSpec.fade(place(flat, layer, max(now - Double(k) * max(v("Delay"), 0.001), layer.start), pass), 1 - v("Fade") / 100 * Double(k) / Double(n))) }
+            }
             image = EffectSpec.fade(image, layer[.opacity].at(local) / 100)
             out = (layer.blend.masks ? keep(out, by: image, layer.blend).composited(over: base) : blend(image, over: out, layer.blend)).cropped(to: area)
         }
@@ -131,37 +137,50 @@ final class Renderer {
     }
 
     /// The words as they are drawn, and the space they take. The editor's selection box uses the same measure.
-    static func text(_ layer: Layer, _ k: Double, room: Double) -> (NSAttributedString, CGSize) {
+    static func text(_ layer: Layer, _ k: Double, room: Double, look change: TextLook = TextLook()) -> (NSAttributedString, CGSize) {
         let style = NSMutableParagraphStyle(), c = layer.color, how = layer.lettering ?? Lettering()
         style.alignment = switch how.align { case .left: .left; case .center: .center; case .right: .right }
         if how.leading != 100 { style.lineHeightMultiple = max(how.leading, 10) / 100 }
         let font = UIFont(name: layer.font, size: layer.size * k) ?? .systemFont(ofSize: layer.size * k, weight: .bold)
         var look: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a), .paragraphStyle: style]
         if how.spacing != 0 { look[.kern] = how.spacing / 100 * layer.size * k }   // even a zero would switch off the font's own kerning
-        let s = NSAttributedString(string: layer.text.isEmpty ? " " : layer.text, attributes: look)
+        if change.weight > 0 { look[.strokeWidth] = -change.weight; look[.strokeColor] = look[.foregroundColor] }   // below zero fills the letter as well
+        let s = NSMutableAttributedString(string: layer.text.isEmpty ? " " : layer.text, attributes: look)
+        if !layer.text.isEmpty, !change.rise.isEmpty || !change.alpha.isEmpty {
+            for (n, i) in layer.text.indices.enumerated() {
+                let at = NSRange(i..<layer.text.index(after: i), in: layer.text)
+                if n < change.rise.count { s.addAttribute(.baselineOffset, value: change.rise[n] * layer.size * k, range: at) }
+                if n < change.alpha.count, change.alpha[n] < 1 {
+                    let faint = UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a * max(change.alpha[n], 0))
+                    s.addAttributes([.foregroundColor: faint, .strokeColor: faint], range: at)
+                }
+            }
+        }
         return (s, s.boundingRect(with: CGSize(width: room * 0.94, height: 1e5), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil).size)
     }
 
     /// Text and shapes are redrawn at the size they appear, so they stay sharp when scaled up or exported at 4K.
-    private func drawn(_ layer: Layer, _ local: Double, _ pass: Pass) -> CIImage? {
+    private func drawn(_ given: Layer, _ local: Double, _ pass: Pass) -> CIImage? {
+        let (layer, look) = given.kind == .text && !given.effects.isEmpty ? Self.written(given, local, frame: pass.project.frame) : (given, TextLook())
+        let part = given.kind == .shape ? Self.setting("Drawing Progress", given, local).map { (from: $0("Start") / 100, to: $0("End") / 100, width: max($0("Line width"), 0.5)) } : nil
         let grown = layer[.scale].at(local) / 100 * max(abs(layer[.width].at(local)), abs(layer[.height].at(local))) / 100
         var zoom = min(max(grown, 1).rounded(.up), 4)
         if layer.kind == .shape { zoom = min(zoom, 7900 / max(layer.outline.width, layer.outline.height, 1) / pass.u) }   // big shapes stay drawable
         var k = pass.u * zoom
         let c = layer.color
-        let key = "\(layer.kind)|\(layer.text)|\(layer.font)|\(layer.kind == .text && UIFont(name: layer.font, size: 12) == nil)|\(layer.size)|\(layer.lettering.map { "\($0)" } ?? "")|\(layer.shape)|\(layer.box.map { "\($0)" } ?? "")|\(c)|\(k)|\(zoom)|\(pass.size.width)"
+        let key = "\(layer.kind)|\(layer.text)|\(layer.font)|\(layer.kind == .text && UIFont(name: layer.font, size: 12) == nil)|\(layer.size)|\(layer.lettering.map { "\($0)" } ?? "")|\(layer.shape)|\(layer.box.map { "\($0)" } ?? "")|\(c)|\(k)|\(zoom)|\(pass.size.width)|\(look)|\(part.map { "\($0)" } ?? "")"
         if let hit = cache.object(forKey: key as NSString) { return hit }
 
         let color = UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a)
         var size: CGSize, draw: () -> Void
         if layer.kind == .text {
-            var (s, box) = Self.text(layer, k, room: pass.size.width * zoom)
+            var (s, box) = Self.text(layer, k, room: pass.size.width * zoom, look: look)
             // Long or tall text enlarged for a 4K video would pass the limit and vanish. A little softer is better.
             let most = max(box.width, box.height) + layer.size * k * 0.5 + 2
             if most > 7900 {
                 zoom *= 7900 / most
                 k = pass.u * zoom
-                (s, box) = Self.text(layer, k, room: pass.size.width * zoom)
+                (s, box) = Self.text(layer, k, room: pass.size.width * zoom, look: look)
             }
             let pad = layer.size * k * 0.25
             size = CGSize(width: box.width.rounded(.up) + pad * 2, height: box.height.rounded(.up) + pad * 2)
@@ -170,6 +189,12 @@ final class Renderer {
             size = CGSize(width: layer.outline.width * k, height: layer.outline.height * k)
             let path = layer.shape.path(in: CGRect(origin: .zero, size: size), layer.box)
             draw = { color.setFill(); path.fill() }
+            if let part {
+                let width = part.width * k, line = Self.line(path, from: part.from, to: part.to, width: width)
+                size = CGSize(width: size.width + width, height: size.height + width)
+                line.apply(CGAffineTransform(translationX: width / 2, y: width / 2))
+                draw = { color.setStroke(); line.stroke() }
+            }
         }
         return picture(key, size, scale: 1 / zoom, draw)
     }
@@ -238,9 +263,10 @@ final class Renderer {
         }
         let flat = tilt(image, layer[.tiltX].at(local), layer[.tiltY].at(local), pass)
         let centre = Self.matrix(layer, time, pass.project)
-        guard layer.motionBlur else { return flat.transformed(by: pixels(centre)) }
+        let strength = Self.setting("Motion Blur", layer, local).map { min(max($0("Strength"), 0), 1000) / 100 } ?? (layer.motionBlur ? 1 : 0)
+        guard strength > 0.01 else { return flat.transformed(by: pixels(centre)) }
 
-        let count = pass.final ? 16 : 8, shutter = pass.project.frame * 0.5
+        let count = pass.final ? 16 : 8, shutter = pass.project.frame * 0.5 * strength
         let steps = (0..<count).map { Self.matrix(layer, time + (Double($0) / Double(count - 1) - 0.5) * shutter, pass.project) }
         guard steps.contains(where: { $0 != steps[0] }) else { return flat.transformed(by: pixels(centre)) }
         let part = EffectSpec.fade(flat, 1 / Double(count))

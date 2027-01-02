@@ -14,7 +14,7 @@ extension EffectSpec {
         }
     }
 
-    static let more: [EffectSpec] = motion() + solids() + lights() + colors() + blurs() + bends() + glitches() + mattes() + edges() + patterns() + repeats() + beats()
+    static let more: [EffectSpec] = motion() + solids() + lights() + colors() + blurs() + bends() + glitches() + mattes() + edges() + patterns() + repeats() + beats() + handled()
 
     // MARK: Shared parts
 
@@ -918,8 +918,8 @@ extension EffectSpec {
                 return (CGAffineTransform(translationX: at.x * v("Width") / 2 * e.u, y: at.y * v("Height") / 2 * e.u).scaledBy(x: z, y: z), 1)
             }
         }
-        func scatter(_ id: String, _ params: [ParamSpec], _ count: Double, _ scale: Double, _ f: @escaping (Int, Values, Env) -> (CGPoint, Double, Double)) {
-            s.add(id, [p("Count", 1, 60, count), p("Scale", 1, 200, scale), p("Scale variation", 0, 100, 50), p("Turn variation", 0, 180, 40), p("Seed", 0, 100, 2)], params) { i, v, e in
+        func scatter(_ id: String, _ params: [ParamSpec], _ many: Double, _ scale: Double, _ f: @escaping (Int, Values, Env) -> (CGPoint, Double, Double)) {
+            s.add(id, [p("Count", 1, 60, many), p("Scale", 1, 200, scale), p("Scale variation", 0, 100, 50), p("Turn variation", 0, 180, 40), p("Seed", 0, 100, 2)], params) { i, v, e in
                 let seed = v("Seed").rounded() * 17
                 return copies(i, count(v, "Count"), e) { k in
                     let (at, alpha, more) = f(k, v, e), z = max(v("Scale") / 100 * (1 + noise(Double(k), seed + 3) * v("Scale variation") / 100) * more, 0.001)
@@ -1024,7 +1024,7 @@ extension EffectSpec {
         "Shake": "Camera Shake", "Mirror Tile": "Mirror Tile Motion Tile Repeat Tile", "Transform": "Raster Transform Scale Assist", "Gaussian Blur": "Blur", "Deep Glow": "DeepGlow V2 Glow Gaussian", "Twirl": "Twirl", "Lens": "Lens Distortion",
         "Wave": "Wave", "Pulse": "Pulse Scale", "Fill": "Fill Stroke Color", "Green Screen": "Green Screen Key", "Turbulent Displace": "Warp Turbulence", "Glass": "Omino Glass", "Retro Dither": "Omino Diffusion+", "Magnify": "Magnify Background",
         "Ripple": "Shockwave", "Bump Map": "Bump Map 2", "Retro Grid": "Retro Grid V2 Synthwave", "Spike Lines": "Spikes Lines Speed Lines", "Glitch RandomPattern": "Random Glitch", "Raster Extrude": "3D Extrude", "3 Tones": "Tritone",
-        "Auto-Shake": "Wiggle", "Corner Pin": "Perspective", "Duotone": "Two Colors", "Chromatic Zoom Blur": "Chromatic Aberration", "RGB Split": "Chromatic Aberration", "Hue & Saturation": "HSL", "Outline": "Stroke Border",
+        "Auto-Shake": "Wiggle", "Corner Pin": "Perspective", "Duotone": "Two Colors", "Motion Blur": "True Motion Blur", "Font Weight": "Bold", "Text Progress": "Typewriter", "Text Transform": "Text Animator", "Count Up/Down": "Counter Number", "Chromatic Zoom Blur": "Chromatic Aberration", "RGB Split": "Chromatic Aberration", "Hue & Saturation": "HSL", "Outline": "Stroke Border",
     ]
     func found(by words: String) -> Bool {
         [id, title, category, Self.also[id] ?? ""].contains { $0.localizedCaseInsensitiveContains(words) }

@@ -37,7 +37,7 @@ struct EffectSpec: Identifiable {
 
     static func named(_ id: String) -> EffectSpec? { index[id] }
     private static let index = Dictionary(uniqueKeysWithValues: all.map { ($0.id, $0) })
-    static let categories = ["Motion", "Beat", "3D", "Light", "Color", "Blur", "Distort", "Glitch", "Matte", "Edge", "Generate", "Repeat", "Combine"]
+    static let categories = ["Motion", "Beat", "3D", "Light", "Color", "Blur", "Distort", "Glitch", "Matte", "Edge", "Text", "Generate", "Repeat", "Combine"]
 
     private static func one(_ id: String, _ category: String, _ params: [ParamSpec],
                             _ f: @escaping (CIImage, Values, Env) -> CIImage) -> EffectSpec {

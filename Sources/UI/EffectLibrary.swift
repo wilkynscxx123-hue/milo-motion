@@ -166,6 +166,16 @@ final class EffectSamples {
 
     nonisolated static func draw(_ spec: EffectSpec, _ photo: CIImage, _ exact: [String: Double]? = nil) -> CGImage? {
         let frame = photo.extent, u = min(frame.width, frame.height) / 1080
+        // These are carried out by the renderer, so a small project shows them.
+        if spec.category == "Text" || spec.id == "Drawing Progress" {
+            var p = Project(), l = Layer(name: "Sample", kind: spec.category == "Text" ? .text : .shape), e = spec.make()
+            for (k, x) in exact ?? strength[spec.id] ?? [:] { e.params[k] = Animated(x) }
+            p.width = 1728; p.height = 1080; p.background = RGBA(r: 0, g: 0, b: 0, a: 0)
+            l.text = spec.id.hasPrefix("Count") ? "0" : "Milo text"; l.shape = .star; l.size = l.kind == .text ? 300 : 620; l.color = RGBA(r: 1, g: 1, b: 1, a: 1); l.addEffect(e); p.layers = [l]
+            let drawn = Renderer.shared.render(p, at: 0.6, size: frame.size, frames: .init(current: { _ in nil }), final: true).transformed(by: CGAffineTransform(translationX: frame.minX, y: frame.minY))
+            return Renderer.shared.context.createCGImage(drawn.composited(over: EffectSpec.tint(photo, 0.35)).cropped(to: frame), from: frame)
+        }
+        if let like = ["Time Quantization": "Repeat", "Echo Keyframes": "Directional Echo", "Motion Blur": "Directional Blur"][spec.id], let other = EffectSpec.named(like) { return draw(other, photo, exact) }
         let values = Dictionary(uniqueKeysWithValues: spec.params.map { ($0.key, $0.normal) }).merging(exact ?? strength[spec.id] ?? [:]) { $1 }
         // Blurs and shakes read past the edge, so they get endless edge pixels instead of a dark rim.
         let input = spec.category == "Blur" || spec.id == "Shake" || spec.id == "Beat Blur" ? photo.clampedToExtent() : photo

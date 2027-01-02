@@ -80,19 +80,12 @@ final class Building {
         return n
     }
 
-    /// Milo mixes two hues, so greys become one flat colour.
     func gradient(_ a: [Double], _ z: [Double], _ angle: Animated, _ amount: Animated, _ l: inout Layer) {
-        let one = Tint(a), two = Tint(z)
         l.color = RGBA(r: (a[0] + z[0]) / 2, g: (a[1] + z[1]) / 2, b: (a[2] + z[2]) / 2, a: max(a[3], z[3]))
-        if one.strength > 0.2, two.strength > 0.2 {
-            l.addEffect(.made("Gradient Fill", ["Hue A": Animated(one.hue), "Hue B": Animated(two.hue), "Angle": angle, "Amount": amount]))
-            notes.near("Gradients keep their hues, not their exact shades")
-        } else {
-            if l.kind != .shape && l.kind != .text {
-                l.addEffect(.made("Fill", ["Red": Animated(l.color.r * 100), "Green": Animated(l.color.g * 100), "Blue": Animated(l.color.b * 100), "Amount": amount]))
-            }
-            notes.near("Grey gradients became one flat colour")
-        }
+        // The overlay counts its angle clockwise.
+        var values = ["Angle": angle.scaled(-1, 360), "Opacity": amount]
+        for (n, i) in zip(["R", "G", "B"], 0...2) { values["Color A " + n] = Animated(a[i] * 100); values["Color B " + n] = Animated(z[i] * 100) }
+        l.addEffect(.made("Gradient Overlay", values))
     }
 
     /// Milo wraps text near the canvas edge and other apps do not, so long lines are set smaller and scaled back up.
