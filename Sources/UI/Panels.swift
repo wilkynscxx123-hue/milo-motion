@@ -59,11 +59,17 @@ struct EffectMenu: View {
 struct EffectControls: View {
     var model: EditorModel
     var effect: Effect
+    @State private var folded = false
     var body: some View {
         VStack(spacing: Gap.half) {
             HStack {
-                Text(effect.type).font(.section)
-                Spacer()
+                Button { Motion.run { folded.toggle() } } label: {
+                    HStack(spacing: Gap.one) {
+                        Image(systemName: "chevron.down").font(.icon(11)).foregroundStyle(Color.muted).rotationEffect(.degrees(folded ? -90 : 0))
+                        Text(effect.type).font(.section).foregroundStyle(effect.enabled ? Color.paper : .muted).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }.frame(minHeight: 40).contentShape(Rectangle())
+                }.buttonStyle(Press()).accessibilityLabel(effect.type).accessibilityValue(folded ? "Folded" : "Open").accessibilityIdentifier("fold-\(effect.type)")
                 if model.layer?.chain != nil {
                     IconButton(symbol: "arrow.up", label: "Move \(effect.type) earlier") { model.editLayer { $0.moveEffect(effect.id, by: -1) } }
                     IconButton(symbol: "arrow.down", label: "Move \(effect.type) later") { model.editLayer { $0.moveEffect(effect.id, by: 1) } }
@@ -73,7 +79,7 @@ struct EffectControls: View {
                 }
                 IconButton(symbol: "trash", label: "Remove \(effect.type)") { model.editLayer { $0.removeEffect(effect.id) }; model.node = nil }
             }
-            if let spec = EffectSpec.named(effect.type) {
+            if !folded, let spec = EffectSpec.named(effect.type) {
                 ForEach(spec.params, id: \.key) { p in ParamRow(model: model, ref: .effect(effect.id, p.key), title: p.key, range: p.min...p.max) }
                 if spec.inputs > 1 { Text("Uses two inputs. Wire the second one in the node view.").font(.micro).foregroundStyle(Color.muted) }
             }
@@ -287,15 +293,16 @@ struct PanelView: View {
 
     private var effects: some View {
         Group {
-            HStack { EffectMenu(model: model); if model.layer?.chain == nil { Text("Wired in the node view").font(.micro).foregroundStyle(Color.muted) } }
             if let l = model.layer {
                 Flow {
+                    EffectMenu(model: model)
                     if !l.effects.isEmpty { button("Copy effects", "doc.on.doc") { model.copyEffects() } }
                     if EditorModel.clipboard.look != nil {
                         if EditorModel.clipboard.source != l.id { button("Paste effects", "doc.on.clipboard") { model.pasteEffects() } }
                         button("Paste to every clip", "square.stack.3d.down.right") { model.pasteEffectsEverywhere() }
                     }
                 }
+                if l.chain == nil { Text("Wired in the node view").font(.micro).foregroundStyle(Color.muted) }
                 let ordered = l.chain?.compactMap { id in l.effects.first { $0.id == id } } ?? l.effects
                 ForEach(ordered) { e in EffectControls(model: model, effect: e).padding(Gap.one).surface(radius: Round.card) }
                 if l.effects.isEmpty { Text("No effects yet.").font(.note).foregroundStyle(Color.muted) }

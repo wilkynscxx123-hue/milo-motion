@@ -134,7 +134,8 @@ final class FlowTests: XCTestCase {
         XCTAssertEqual(clips.count, before)
         // The title's effects go onto the clip.
         app.descendants(matching: .any)["clip-Title"].firstMatch.tap(); sleep(1); tool("Effects")
-        reach("Copy effects"); clips.firstMatch.tap(); sleep(1); tool("Effects")
+        XCTAssertTrue(app.buttons["Type Hue A"].exists); app.buttons["fold-Gradient Fill"].tap(); sleep(1); shot("effect folded"); XCTAssertFalse(app.buttons["Type Hue A"].exists)
+        reach("Copy effects"); clips.firstMatch.tap(); sleep(1)   // the panel stays open for the next layer
         XCTAssertTrue(app.buttons["Paste to every clip"].exists); reach("Paste effects"); shot("effects pasted")
         XCTAssertTrue(app.buttons["Undo"].isEnabled)
     }
