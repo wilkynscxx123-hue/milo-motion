@@ -644,7 +644,7 @@ float4 miloHorizon(float2 size, float cell, float t, float width, float glow, fl
         float2 d = p - float2(0.0, h + 0.13); float r = length(d), cut = step(0.35, fract((p.y - h) * 26.0 - 0.1)) + step(h + 0.2, p.y), s = (1.0 - smoothstep(0.215, 0.22, r)) * saturate(cut);
         o = float4(mix(sky.rgb, sky.rgb * 0.15, saturate((p.y - h) * 2.2)), 1.0); o.rgb = mix(o.rgb, mix(line.rgb, sun.rgb, saturate((p.y - h) * 3.0)), s) + sun.rgb * 0.25 * exp(-max(r - 0.2, 0.0) * 9.0);
     } else {
-        float z = 0.25 / max(h - p.y, 0.002); float2 q = float2(p.x * z * 4.0, z + t) / cell, f = abs(fract(q) - 0.5), w = width * (0.02 + 0.02 * z);
+        float z = 0.25 / max(h - p.y, 0.002); float2 q = float2(p.x * z * 4.0, z + t) / cell, f = abs(fract(q) - 0.5); float w = width * (0.02 + 0.02 * z);
         float l = max(1.0 - smoothstep(0.0, w, 0.5 - f.x), 1.0 - smoothstep(0.0, w * 1.6, 0.5 - f.y)), g = max(exp(-(0.5 - f.x) * 9.0), exp(-(0.5 - f.y) * 9.0)) * glow;
         o = float4(sky.rgb * 0.12 + line.rgb * saturate(l + g * 0.5) * exp(-z * 0.10), 1.0);
     }

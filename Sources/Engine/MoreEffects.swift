@@ -330,8 +330,8 @@ extension EffectSpec {
             light(made("miloFlare", e.frame, [centre(v, e), max(v("Size") / 100 * short(e) * 0.45, 1), v("Strength") / 100, lit(v, "Color"), e.time]), over: i)
         }
         func bolt(_ id: String, _ width: Double, _ jag: Double, _ scale: Double, _ speed: Double, _ count: Double, _ color: (Double, Double, Double)) {
-            s.add(id, [p("Start X", 0, 100, 12), p("Start Y", 0, 100, 30), p("End X", 0, 100, 88), p("End Y", 0, 100, 68), p("Width", 1, 100, width), p("Jaggedness", 0, 400, jag), p("Branches", 1, 4, count), p("Speed", 0, 20, speed)], c("Color", color.0, color.1, color.2)) { i, v, e in
-                light(made("miloBolt", e.frame, [centre(v, e, "Start X", "Start Y"), centre(v, e, "End X", "End Y"), max(v("Width") * e.u, 0.2), v("Jaggedness") * e.u, scale * e.u, e.time * v("Speed"), v("Branches").rounded(), lit(v, "Color")]), over: i)
+            s.add(id, [p("Start X", 0, 100, 12), p("Start Y", 0, 100, 30), p("End X", 0, 100, 88), p("End Y", 0, 100, 68), p("Width", 1, 100, width), p("Jaggedness", 0, 400, jag), p("Branches", 1, 4, count), p("Speed", 0, 20, speed), p("Evolution", -50, 50, 0)], c("Color", color.0, color.1, color.2)) { i, v, e in
+                light(made("miloBolt", e.frame, [centre(v, e, "Start X", "Start Y"), centre(v, e, "End X", "End Y"), max(v("Width") * e.u, 0.2), v("Jaggedness") * e.u, scale * e.u, e.time * v("Speed") + v("Evolution"), v("Branches").rounded(), lit(v, "Color")]), over: i)
             }
         }
         bolt("Lightning", 5, 190, 130, 5, 3, (45, 62, 100))
@@ -564,9 +564,9 @@ extension EffectSpec {
             return bend(i, "miloFractal", e, grow: k * v("Amount") / 100 * 1.2, [max(k, 1), v("Amount") / 100, e.time * v("Speed")])
         }
         func rough(_ id: String, _ amount: Double, _ size: Double, _ depth: Double, _ speed: Double) {
-            s.add(id, [p("Amount", 0, 500, amount), p("Size", 5, 1000, size), p("Detail", 1, 6, depth), p("Speed", 0, 10, speed), pick("Way", ["Both", "Across", "Down"])]) { i, v, e in
+            s.add(id, [p("Amount", 0, 500, amount), p("Size", 5, 1000, size), p("Detail", 1, 6, depth), p("Speed", 0, 10, speed), p("Evolution", -50, 50, 0), pick("Way", ["Both", "Across", "Down"])]) { i, v, e in
                 let a = v("Amount") * e.u
-                return bend(i, "miloTurb", e, grow: a, near: a, [max(v("Size") * e.u, 1), a, e.time * v("Speed"), v("Detail").rounded(), v("Way")])
+                return bend(i, "miloTurb", e, grow: a, near: a, [max(v("Size") * e.u, 1), a, e.time * v("Speed") + v("Evolution"), v("Detail").rounded(), v("Way")])
             }
         }
         rough("Turbulent Displace", 130, 240, 3, 0.5)
@@ -735,7 +735,14 @@ extension EffectSpec {
             let d = v("Space around") * e.u
             return i.composited(over: fade(plain(lit(v, "Color"), room(i, e).insetBy(dx: -d, dy: -d)), v("Opacity") / 100))
         }
-        s.add("Fill Behind", c("Color", 20, 45, 100), [p("Opacity", 0, 100, 100)]) { i, v, e in i.composited(over: fade(plain(lit(v, "Color"), e.frame), v("Opacity") / 100)) }
+        s.add("Fill Behind", [p("Blur", 0, 200, 50), p("Zoom", 100, 400, 110), p("Brightness", -100, 100, -20), p("Saturation", 0, 200, 110), p("Tint amount", 0, 100, 0)], c("Tint", 20, 45, 100), [p("Picture size", 10, 100, 100)]) { i, v, e in
+            let r = room(i, e), k = max(e.frame.width / max(r.width, 1), e.frame.height / max(r.height, 1)) * v("Zoom") / 100, z = v("Picture size") / 100
+            guard !r.isEmpty, !i.extent.isInfinite else { return i }
+            func about(_ k: Double) -> CGAffineTransform { CGAffineTransform(scaleX: k, y: k).translatedBy(x: -r.midX, y: -r.midY) }
+            let big = blur(i.transformed(by: about(k)).cropped(to: e.frame).clampedToExtent(), v("Blur") * e.u).cropped(to: e.frame)
+            let toned = eyes(big) { $0.applyingFilter("CIColorControls", parameters: ["inputBrightness": v("Brightness") / 200, "inputSaturation": v("Saturation") / 100]) }
+            return i.transformed(by: about(z).concatenating(CGAffineTransform(translationX: r.midX, y: r.midY))).composited(over: atop(plain(lit(v, "Tint"), e.frame), toned, v("Tint amount") / 100))
+        }
         s.add("Advanced Chroma Key", [p("Key hue", 0, 360, 120), p("Tolerance", 0, 100, 35), p("Softness", 0, 50, 12), p("Clean color", 0, 100, 80), p("Choke", 0, 30, 2), p("Feather", 0, 30, 1)]) { i, v, e in
             let k = hue(v("Key hue"), 1, 1), r = v("Choke") * e.u
             guard let cut = Kernels.key?.apply(extent: i.extent, arguments: [i, CIVector(x: k.red, y: k.green, z: k.blue), v("Tolerance") / 100, v("Softness") / 100]) else { return i }
@@ -747,8 +754,9 @@ extension EffectSpec {
         s.add("Difference Matte", c("Background", 95, 60, 35), [p("Tolerance", 0, 100, 30), p("Softness", 0, 100, 12)]) { i, v, _ in
             shade(i, "miloFar", [seen(v, "Background"), v("Tolerance") / 100, v("Softness") / 100])
         }
-        s.add("Luma Stamper", [p("Level", 0, 100, 45), p("Softness", 0, 100, 5), pick("Keep", ["Light", "Dark"])]) { i, v, _ in
-            shade(i, "miloStamp", [v("Level") / 100, v("Softness") / 100, v("Keep")])
+        s.add("Luma Stamper", [p("Level", 0, 100, 45), p("Softness", 0, 100, 5), pick("Keep", ["Light", "Dark"]), pick("Paint with", ["Picture", "Color"])], c("Color", 100, 33, 40)) { i, v, _ in
+            let cut = shade(i, "miloStamp", [v("Level") / 100, v("Softness") / 100, v("Keep")])
+            return v("Paint with") > 0.5 ? paint(cut, rgb(v, "Color")) : cut
         }
         return s.list
     }
@@ -802,9 +810,9 @@ extension EffectSpec {
         contour("Contour Lines", 0, 8, (100, 100, 100), (0, 0, 0))
         contour("Contour Gradient", 1, 7, (100, 78, 42), (10, 16, 52))
         contour("Contour Strips", 2, 9, (96, 96, 100), (12, 30, 90))
-        s.add("Roughen Edges", [p("Amount", 0, 200, 90), p("Width", 1, 100, 18), p("Scale", 2, 300, 34), p("Speed", 0, 10, 0)]) { i, v, e in
+        s.add("Roughen Edges", [p("Amount", 0, 200, 90), p("Width", 1, 100, 18), p("Scale", 2, 300, 34), p("Speed", 0, 10, 0), p("Evolution", -50, 50, 0)]) { i, v, e in
             let w = v("Width") * e.u
-            return bend(i, "miloRough", e, and: blur(i, w), [max(v("Scale") * e.u, 1), v("Amount") / 100, e.time * v("Speed")])
+            return bend(i, "miloRough", e, and: blur(i, w), [max(v("Scale") * e.u, 1), v("Amount") / 100, e.time * v("Speed") + v("Evolution")])
         }
         s.add("Smooth Edges", [p("Radius", 0, 100, 22), p("Level", 5, 95, 50)]) { i, v, e in
             let w = v("Radius") * e.u
@@ -838,8 +846,8 @@ extension EffectSpec {
         pattern("Ribbon", 8, 210, 60, and: move, (36, 60, 100), (6, 8, 20))
 
         func field(_ id: String, _ kind: Double, _ size: Double, _ speed: Double, _ hard: Double, opacity: Double = 100, _ a: (Double, Double, Double), _ b: (Double, Double, Double)) {
-            s.add(id, [p("Size", 10, 2000, size), p("Speed", 0, 10, speed), p("Contrast", 10, 500, hard), p("Opacity", 0, 100, opacity), p("Background", 0, 100, 100)], c("Color", a.0, a.1, a.2), c("Background color", b.0, b.1, b.2)) { i, v, e in
-                atop(made("miloField", room(i, e), [kind, max(v("Size") * e.u, 2), e.time * v("Speed"), v("Contrast") / 100, lit(v, "Color"), lit(v, "Background color", v("Background") / 100)]), i, v("Opacity") / 100)
+            s.add(id, [p("Size", 10, 2000, size), p("Speed", 0, 10, speed), p("Evolution", -50, 50, 0), p("Contrast", 10, 500, hard), p("Opacity", 0, 100, opacity), p("Background", 0, 100, 100)], c("Color", a.0, a.1, a.2), c("Background color", b.0, b.1, b.2)) { i, v, e in
+                atop(made("miloField", room(i, e), [kind, max(v("Size") * e.u, 2), e.time * v("Speed") + v("Evolution"), v("Contrast") / 100, lit(v, "Color"), lit(v, "Background color", v("Background") / 100)]), i, v("Opacity") / 100)
             }
         }
         field("Clouds", 0, 300, 0.2, 230, (100, 100, 100), (22, 46, 86))
@@ -1014,7 +1022,7 @@ extension EffectSpec {
     /// Other names people look for.
     private static let also = [
         "Shake": "Camera Shake", "Mirror Tile": "Mirror Tile Motion Tile Repeat Tile", "Transform": "Raster Transform Scale Assist", "Gaussian Blur": "Blur", "Deep Glow": "DeepGlow V2 Glow Gaussian", "Twirl": "Twirl", "Lens": "Lens Distortion",
-        "Wave": "Wave", "Pulse": "Pulse Scale", "Fill": "Fill Stroke Color", "Green Screen": "Green Screen Key", "Turbulent Displace": "Warp Turbulence", "Glass": "Omino Glass", "Diffusion": "Omino Diffusion+", "Magnify": "Magnify Background",
+        "Wave": "Wave", "Pulse": "Pulse Scale", "Fill": "Fill Stroke Color", "Green Screen": "Green Screen Key", "Turbulent Displace": "Warp Turbulence", "Glass": "Omino Glass", "Retro Dither": "Omino Diffusion+", "Magnify": "Magnify Background",
         "Ripple": "Shockwave", "Bump Map": "Bump Map 2", "Retro Grid": "Retro Grid V2 Synthwave", "Spike Lines": "Spikes Lines Speed Lines", "Glitch RandomPattern": "Random Glitch", "Raster Extrude": "3D Extrude", "3 Tones": "Tritone",
         "Auto-Shake": "Wiggle", "Corner Pin": "Perspective", "Duotone": "Two Colors", "Chromatic Zoom Blur": "Chromatic Aberration", "RGB Split": "Chromatic Aberration", "Hue & Saturation": "HSL", "Outline": "Stroke Border",
     ]
