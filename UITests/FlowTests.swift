@@ -151,7 +151,7 @@ final class FlowTests: XCTestCase {
         let field = app.descendants(matching: .any)["text field"].firstMatch
         XCTAssertTrue(field.waitForExistence(timeout: 3)); field.tap(); sleep(1); field.typeText("X"); sleep(1); shot("typing")
         XCTAssertTrue(field.isHittable, "the keyboard must not cover what is typed")
-        XCTAssertTrue((field.value as? String ?? "").contains("X"), "typing must reach the title")
+        XCTAssertTrue((field.value as? String ?? "").hasSuffix("X"), "typing goes on after the words")
         app.buttons["Undo"].tap()
         turn(.landscapeLeft); shot("sideways quick cut")
         XCTAssertTrue(pictureShows(), "turning right after an undo must not lose the picture")
@@ -197,6 +197,12 @@ final class FlowTests: XCTestCase {
             picture.pinch(withScale: 1.5, velocity: 1.5); sleep(1); shot("resized by a pinch")
             XCTAssertFalse(app.buttons["Reset view"].exists, "two fingers size the selected layer, not the view")
         }
+        // A new title is ready to type, and the first words replace the ones it came with.
+        app.buttons["Add layer"].tap(); sleep(1); app.buttons["Text"].firstMatch.tap(); sleep(1); app.buttons["Plain"].tap()
+        let field = app.descendants(matching: .any)["text field"].firstMatch
+        XCTAssertTrue(field.waitForExistence(timeout: 5)); XCTAssertTrue(app.keyboards.firstMatch.waitForExistence(timeout: 8), "the keyboard opens by itself"); sleep(1)
+        field.typeText("Hi"); sleep(1); shot("new title")
+        XCTAssertEqual(field.value as? String, "Hi")
     }
 
     func testCutoutScreen() {

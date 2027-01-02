@@ -113,6 +113,7 @@ struct PanelView: View {
     @State private var swap: PhotosPickerItem?
     @State private var name = ""
     @State private var search = ""
+    @FocusState private var writing: Bool
 
     var body: some View {
         ScrollView {
@@ -331,7 +332,16 @@ struct PanelView: View {
         if let l = model.layer {
             if l.kind == .text {
                 TextField("Text", text: Binding(get: { model.layer?.text ?? "" }, set: { v in model.editLayer("text") { $0.text = v; $0.name = v.isEmpty ? "Text" : String(v.prefix(24)) } }), axis: .vertical)
-                    .lineLimit(1...4).field().accessibilityIdentifier("text field")
+                    .lineLimit(1...4).field().accessibilityIdentifier("text field").focused($writing)
+                    .task(id: l.id) {   // a new title opens ready to type
+                        guard model.fresh == l.id else { return }
+                        try? await Task.sleep(for: .milliseconds(350))
+                        if !Task.isCancelled { writing = true }
+                    }
+                    .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { note in
+                        guard let box = note.object as? UITextView, box.text == model.layer?.text else { return }
+                        DispatchQueue.main.async { place(box, l.id) }
+                    }
                 ScrollView(.horizontal, showsIndicators: false) {
                     LazyHStack { ForEach(Self.fonts, id: \.font) { f in Button { model.editLayer { $0.font = f.font } } label: { Text(f.name).font(.custom(f.font, size: 15)) }.buttonStyle(Chip(on: l.font == f.font)) } }
                 }.frame(height: 40)
@@ -357,6 +367,13 @@ struct PanelView: View {
                 spacing("Height", "Line height", \.leading, 60...220)
             }
         }
+    }
+    /// The first words replace the ones a new title comes with. After that, writing goes on at the end unless a tap chose a spot.
+    private func place(_ box: UITextView, _ id: UUID) {
+        let end = box.endOfDocument
+        if model.fresh == id { box.selectedTextRange = box.textRange(from: box.beginningOfDocument, to: end) }
+        else if box.selectedRange == NSRange(location: 0, length: 0) { box.selectedTextRange = box.textRange(from: end, to: end) }
+        model.fresh = nil
     }
     private func letter(_ tag: String? = nil, _ change: (inout Lettering) -> Void) {
         model.editLayer(tag) { l in

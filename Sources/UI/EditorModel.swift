@@ -45,6 +45,7 @@ final class EditorModel {
     var node: UUID?
     var message: String?
     var cutting = false   // the cutout screen is open
+    @ObservationIgnored var fresh: UUID?   // a title that still says what every new title says
     var canCut: Bool { layer?.kind == .video || layer?.kind == .image }
     func openCutout() { pause(); cutting = true }
     var busy: String?
@@ -210,6 +211,7 @@ final class EditorModel {
         if y != 0 { l[.y] = Animated(y) }
         for e in look.compactMap(EffectSpec.named) { l.addEffect(e.make()) }
         add(l)
+        fresh = l.id
         panel = .content
     }
     func addShape(_ s: ShapeKind) { var l = Layer(name: s.rawValue.capitalized, kind: .shape); l.shape = s; l.color = Color.accent.rgba; add(l); panel = .content }
