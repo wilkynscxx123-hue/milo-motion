@@ -334,9 +334,14 @@ struct PanelView: View {
                 TextField("Text", text: Binding(get: { model.layer?.text ?? "" }, set: { v in model.editLayer("text") { $0.text = v; $0.name = v.isEmpty ? "Text" : String(v.prefix(24)) } }), axis: .vertical)
                     .lineLimit(1...4).field().accessibilityIdentifier("text field").focused($writing)
                     .task(id: l.id) {   // a new title opens ready to type
-                        guard model.fresh == l.id else { return }
-                        try? await Task.sleep(for: .milliseconds(350))
-                        if !Task.isCancelled { writing = true }
+                        // A busy phone can miss the first request, so it asks until the writing starts, which clears `fresh`.
+                        for _ in 0..<12 {
+                            guard model.fresh == l.id else { return }
+                            try? await Task.sleep(for: .milliseconds(350))
+                            guard !Task.isCancelled, model.fresh == l.id else { return }
+                            if writing { writing = false; await Task.yield() }   // asked before, and nothing came of it
+                            writing = true
+                        }
                     }
                     .onReceive(NotificationCenter.default.publisher(for: UITextView.textDidBeginEditingNotification)) { note in
                         guard let box = note.object as? UITextView, box.text == model.layer?.text else { return }

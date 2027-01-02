@@ -295,6 +295,9 @@ struct HomeView: View {
     // MARK: Actions
 
     private func open(_ p: Project, from picture: String = "") {
+        #if DEBUG
+        NSLog("DEMO open asked")   // tells a tap that never arrived from one that did nothing
+        #endif
         let model = EditorModel(p, library: library)
         model.repairImport()
         opened = picture

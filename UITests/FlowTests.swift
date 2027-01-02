@@ -49,6 +49,12 @@ final class FlowTests: XCTestCase {
         app.buttons["Close project"].tap()
         if !app.buttons["New project"].waitForExistence(timeout: 5), app.buttons["Close project"].exists { print("FLOW a tap was lost"); app.buttons["Close project"].tap() }
     }
+    /// Opens the editor from home. The app's log has "open asked" when it got the tap.
+    private func openEditor(_ button: String) {
+        app.buttons[button].tap()
+        if !app.buttons["Export"].waitForExistence(timeout: 8), app.buttons[button].exists { print("FLOW a tap was lost"); app.buttons[button].tap() }
+        XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 8))
+    }
     private func layout(_ name: String) {
         app.buttons["Workspace"].tap()
         let b = app.buttons["layout-\(name)"]
@@ -251,12 +257,10 @@ final class FlowTests: XCTestCase {
         closeProject()
         XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(5); shot("home")
         XCTAssertTrue(app.buttons["project-Demo"].exists, "a closed project must be in the list")
-        app.buttons["project-Demo"].tap(); XCTAssertTrue(app.descendants(matching: .any)["clip-Title"].firstMatch.waitForExistence(timeout: 5))
+        openEditor("project-Demo"); XCTAssertTrue(app.descendants(matching: .any)["clip-Title"].firstMatch.waitForExistence(timeout: 5))
         closeProject(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5))
         app.buttons["Storage"].tap(); sleep(1); shot("storage"); app.swipeDown(velocity: .fast); sleep(1)
-        app.buttons["start-Vertical"].tap()
-        if !app.buttons["Export"].waitForExistence(timeout: 8), app.buttons["start-Vertical"].exists { print("FLOW a tap was lost"); app.buttons["start-Vertical"].tap() }
-        XCTAssertTrue(app.buttons["Export"].waitForExistence(timeout: 8)); sleep(1); shot("vertical")
+        openEditor("start-Vertical"); sleep(1); shot("vertical")
         closeProject(); XCTAssertTrue(app.buttons["New project"].waitForExistence(timeout: 5)); sleep(1)
         app.buttons["New project"].tap(); sleep(1); shot("new project")
         app.buttons["Create"].tap()
