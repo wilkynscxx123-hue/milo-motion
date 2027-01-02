@@ -210,7 +210,7 @@ struct EditorView: View {
                 if model.panel == .add { SourceTabs(model: model).padding(.leading, Gap.two).padding(.trailing, 52) }
                 else { Text(CutBar.names[model.panel] ?? model.panel.rawValue).font(.section) }
                 if !fixed { HStack { Spacer(); IconButton(symbol: "checkmark", label: "Close panel", width: 52) { open = false } } }
-            }.frame(height: 44).background(Color.panel).hairline(.top)
+            }.frame(maxWidth: .infinity).frame(height: 44).background(Color.panel).hairline(.top)
             PanelView(model: model, tabs: false)
         }
     }

@@ -83,9 +83,8 @@ final class FlowTests: XCTestCase {
                 app.buttons["Mute clips"].tap(); sleep(1); XCTAssertTrue(app.buttons["Undo"].isEnabled); app.buttons["Undo"].tap(); app.buttons["Back to layers"].tap(); sleep(1); shot("cut nothing chosen")
                 tool("Stickers"); shot("cut stickers"); app.buttons["Close panel"].tap(); sleep(1); app.buttons["tool-Edit"].tap(); sleep(1); XCTAssertTrue(app.buttons["tool-Split"].exists, "Edit takes the clip under the playhead")
             case "Beat Edit":
-                XCTAssertTrue(app.buttons["Keyframe"].exists)
-                app.descendants(matching: .any)["clip-Title"].firstMatch.tap(); sleep(1); app.buttons["Curves"].tap(); sleep(1); shot("beat curve")
-                app.buttons["Bounce"].tap(); sleep(1); app.buttons["Overshoot"].tap(); sleep(1); shot("beat bounce"); XCTAssertTrue(app.buttons["Overshoot"].isSelected)
+                app.descendants(matching: .any)["clip-Title"].firstMatch.tap(); sleep(1); XCTAssertTrue(app.buttons["Keyframe"].exists, "a chosen layer brings the button"); app.buttons["Curves"].tap(); sleep(1); shot("beat curve")
+                app.buttons["Bounce"].tap(); sleep(1); app.buttons["Swing out"].tap(); sleep(1); shot("beat bounce"); XCTAssertTrue(app.buttons["Swing out"].isSelected)
                 XCTAssertTrue(app.buttons["Undo"].isEnabled); app.buttons["Undo"].tap(); app.buttons["Close panel"].tap(); sleep(1)
                 tool("Move"); shot("beat dials"); tool("Effects"); shot("beat effects"); app.buttons["Close panel"].tap(); sleep(1)
                 app.buttons["Grid"].tap(); app.buttons["Beat marker"].tap(); sleep(1); shot("beat grid and marker"); app.buttons["Undo"].tap(); app.buttons["Grid"].tap()
