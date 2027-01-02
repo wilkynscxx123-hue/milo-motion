@@ -16,6 +16,9 @@ extension EffectSpec {
             one("Echo Keyframes", "Repeat", [p("Count", 1, 16, 4), p("Delay", 0.01, 2, 0.1), p("Fade", 0, 100, 80)]),
             one("Time Quantization", "Motion", [p("Steps a second", 1, 30, 8)]),
             one("Drawing Progress", "Edge", [p("Start", 0, 100, 0), p("End", 0, 100, 70), p("Line width", 1, 100, 12)]),
+            one("Stroke Taper", "Edge", [p("Line width", 1, 100, 26), p("Thin start", 0, 100, 100), p("Thin end", 0, 100, 100)]),
+            one("Copy Background", "Matte", [p("Zoom", 10, 800, 130), p("X", -1500, 1500, 0), p("Y", -1500, 1500, 0), p("Strength", 0, 100, 100)]),
+            one("Text Along Path", "Text", [p("Radius", 40, 2000, 330), p("Angle", -360, 360, 0), pick("Side", ["Outside", "Inside"])]),
             one("Count Up/Down", "Text", [p("From", -10000, 10000, 0), p("A second", -1000, 1000, 10), p("Decimals", 0, 4, 0), pick("Separators", ["Off", "On"], 1)]),
             one("Timecode", "Text", [pick("Frames", ["Off", "On"], 1), p("Start at", 0, 3600, 0)]),
             one("Text Progress", "Text", [p("Start", 0, 100, 0), p("End", 0, 100, 60), pick("Cursor", ["Off", "|", "_", "█"], 1)]),
@@ -113,6 +116,37 @@ extension Renderer {
             }
         }
         return (l, look)
+    }
+
+    /// How an outline is drawn when a layer has one of the line effects.
+    struct Pen: Equatable { var from = 0.0, to = 1.0, width = 12.0, thin: [Double] = [0, 0] }
+    static func pen(_ layer: Layer, _ t: Double) -> Pen? {
+        let part = setting("Drawing Progress", layer, t), taper = setting("Stroke Taper", layer, t)
+        guard part != nil || taper != nil else { return nil }
+        var pen = Pen()
+        if let part { pen.from = part("Start") / 100; pen.to = part("End") / 100; pen.width = max(part("Line width"), 0.5) }
+        if let taper { pen.width = max(taper("Line width"), 0.5); pen.thin = [taper("Thin start") / 100, taper("Thin end") / 100] }
+        return pen
+    }
+
+    /// Text set around a circle, centred on the origin of a square picture with this side.
+    static func ring(_ s: NSAttributedString, radius: Double, turn: Double, inside: Bool) -> (Double, () -> Void) {
+        let letters = s.string.indices.map { i in s.attributedSubstring(from: NSRange(i..<s.string.index(after: i), in: s.string)) }.filter { $0.string != "\n" }
+        let sizes: [CGSize] = letters.map { $0.size() }, high = Double(sizes.map(\.height).max() ?? 0), all = Double(sizes.map(\.width).reduce(0, +))
+        let side: Double = (radius + high * 1.3) * 2, way: Double = inside ? -1 : 1
+        return (side, {
+            guard let c = UIGraphicsGetCurrentContext() else { return }
+            var at: Double = -all / 2
+            for (one, size) in zip(letters, sizes) {
+                let wide = Double(size.width), a: Double = (at + wide / 2) / max(radius, 1) * way + turn
+                c.saveGState()
+                c.translateBy(x: side / 2, y: side / 2)
+                c.rotate(by: a)
+                one.draw(at: CGPoint(x: -size.width / 2, y: inside ? radius - size.height : -radius - size.height))
+                c.restoreGState()
+                at += wide
+            }
+        })
     }
 
     /// The part of an outline between two points along it, as a line.

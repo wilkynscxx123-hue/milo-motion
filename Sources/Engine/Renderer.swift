@@ -48,6 +48,13 @@ final class Renderer {
                 continue
             }
             guard var image = content(layer, layer.kind == .text || layer.kind == .shape ? local : real, time, pass) else { continue }
+            if let v = Self.setting("Copy Background", layer, local) {   // what lies below shows through the layer, and the effects change that
+                let here = place(image, layer, now, pass), zoom = max(v("Zoom") / 100, 0.01), r = here.extent.isInfinite ? area : here.extent
+                let moved = CGAffineTransform(translationX: r.midX + v("X") * pass.u, y: r.midY - v("Y") * pass.u).scaledBy(x: zoom, y: zoom).translatedBy(x: -r.midX, y: -r.midY)
+                let seen = out.transformed(by: moved).applyingFilter("CISourceInCompositing", parameters: [kCIInputBackgroundImageKey: here])
+                out = EffectSpec.fade(effects(layer, on: seen, local, pass), v("Strength") / 100 * layer[.opacity].at(local) / 100).composited(over: out).cropped(to: area)
+                continue
+            }
             image = effects(layer, on: image, local, pass)
             let flat = image
             image = place(flat, layer, now, pass)
@@ -162,13 +169,14 @@ final class Renderer {
     /// Text and shapes are redrawn at the size they appear, so they stay sharp when scaled up or exported at 4K.
     private func drawn(_ given: Layer, _ local: Double, _ pass: Pass) -> CIImage? {
         let (layer, look) = given.kind == .text && !given.effects.isEmpty ? Self.written(given, local, frame: pass.project.frame) : (given, TextLook())
-        let part = given.kind == .shape ? Self.setting("Drawing Progress", given, local).map { (from: $0("Start") / 100, to: $0("End") / 100, width: max($0("Line width"), 0.5)) } : nil
+        let pen = given.kind == .shape ? Self.pen(given, local) : nil
+        let round = given.kind == .text ? Self.setting("Text Along Path", given, local).map { [max($0("Radius"), 1), $0("Angle"), $0("Side")] } : nil
         let grown = layer[.scale].at(local) / 100 * max(abs(layer[.width].at(local)), abs(layer[.height].at(local))) / 100
         var zoom = min(max(grown, 1).rounded(.up), 4)
         if layer.kind == .shape { zoom = min(zoom, 7900 / max(layer.outline.width, layer.outline.height, 1) / pass.u) }   // big shapes stay drawable
         var k = pass.u * zoom
         let c = layer.color
-        let key = "\(layer.kind)|\(layer.text)|\(layer.font)|\(layer.kind == .text && UIFont(name: layer.font, size: 12) == nil)|\(layer.size)|\(layer.lettering.map { "\($0)" } ?? "")|\(layer.shape)|\(layer.box.map { "\($0)" } ?? "")|\(c)|\(k)|\(zoom)|\(pass.size.width)|\(look)|\(part.map { "\($0)" } ?? "")"
+        let key = "\(layer.kind)|\(layer.text)|\(layer.font)|\(layer.kind == .text && UIFont(name: layer.font, size: 12) == nil)|\(layer.size)|\(layer.lettering.map { "\($0)" } ?? "")|\(layer.shape)|\(layer.box.map { "\($0)" } ?? "")|\(c)|\(k)|\(zoom)|\(pass.size.width)|\(look)|\(pen.map { "\($0)" } ?? "")|\(round ?? [])"
         if let hit = cache.object(forKey: key as NSString) { return hit }
 
         let color = UIColor(red: c.r, green: c.g, blue: c.b, alpha: c.a)
@@ -182,6 +190,10 @@ final class Renderer {
                 k = pass.u * zoom
                 (s, box) = Self.text(layer, k, room: pass.size.width * zoom, look: look)
             }
+            if let round {
+                let (side, curve) = Self.ring(s, radius: round[0] * k, turn: round[1] * .pi / 180, inside: round[2] > 0.5)
+                return picture(key, CGSize(width: min(side, 7900), height: min(side, 7900)), scale: 1 / zoom, curve)
+            }
             let pad = layer.size * k * 0.25
             size = CGSize(width: box.width.rounded(.up) + pad * 2, height: box.height.rounded(.up) + pad * 2)
             draw = { s.draw(with: CGRect(x: pad, y: pad, width: box.width.rounded(.up), height: box.height.rounded(.up)), options: [.usesLineFragmentOrigin, .usesFontLeading], context: nil) }
@@ -189,11 +201,16 @@ final class Renderer {
             size = CGSize(width: layer.outline.width * k, height: layer.outline.height * k)
             let path = layer.shape.path(in: CGRect(origin: .zero, size: size), layer.box)
             draw = { color.setFill(); path.fill() }
-            if let part {
-                let width = part.width * k, line = Self.line(path, from: part.from, to: part.to, width: width)
+            if let pen {
+                let width = pen.width * k, steps = pen.thin == [0, 0] ? 1 : 90, span = pen.to - pen.from
                 size = CGSize(width: size.width + width, height: size.height + width)
-                line.apply(CGAffineTransform(translationX: width / 2, y: width / 2))
-                draw = { color.setStroke(); line.stroke() }
+                path.apply(CGAffineTransform(translationX: width / 2, y: width / 2))
+                let lines = (0..<steps).map { n -> UIBezierPath in
+                    let a = Double(n) / Double(steps), b = Double(n + 1) / Double(steps), m = (a + b) / 2
+                    let thick = min(1 - pen.thin[0] * max(1 - m * 2, 0), 1 - pen.thin[1] * max(m * 2 - 1, 0))
+                    return Self.line(path, from: pen.from + span * a, to: pen.from + span * b, width: max(width * thick, 0.3))
+                }
+                draw = { color.setStroke(); lines.forEach { $0.stroke() } }
             }
         }
         return picture(key, size, scale: 1 / zoom, draw)
@@ -218,7 +235,7 @@ final class Renderer {
 
     private func effects(_ layer: Layer, on source: CIImage, _ local: Double, _ pass: Pass) -> CIImage {
         guard !layer.effects.isEmpty else { return source }
-        let env = EffectSpec.Env(time: local, u: pass.u, frame: pass.frame, length: layer.duration, beats: pass.project.beats.sorted().map { $0 - layer.start })
+        let env = EffectSpec.Env(time: local, u: pass.u, frame: pass.frame, length: layer.duration, beats: pass.project.beats.sorted().map { $0 - layer.start }, full: layer.cutout == nil && (layer.kind == .video || layer.kind == .image))
         var done: [UUID: CIImage] = [Wire.source: source], open = Set<UUID>()
 
         func input(_ node: UUID, _ port: Int) -> CIImage? { layer.wires.first { $0.to == node && $0.port == port }.flatMap { result($0.from) } }

@@ -47,10 +47,13 @@ extension EffectSpec {
     private static func bend(_ i: CIImage, _ name: String, _ e: Env, out: CGRect? = nil, grow: Double = 0, near: Double? = nil, and other: CIImage? = nil, _ rest: [Any]) -> CIImage {
         let r = room(i, e)
         guard !r.isEmpty, let k = Kernels.named(name) else { return i }
-        let endless = i.extent.isInfinite, seen = endless ? r.insetBy(dx: -r.width / 2, dy: -r.height / 2) : r
-        var images: [Any] = [i.cropped(to: seen)]
-        if let other { images.append(other) }
-        let second = other.map { $0.extent.isInfinite ? seen : $0.extent } ?? r
+        // Past the last pixel a kernel reads that pixel again. Only a clip that fills its box may use that, and only inside the box.
+        // Letters, shapes and whatever is drawn beyond the edge get a clear rim to read instead.
+        let held = i.extent.isInfinite || e.full && out == nil && grow == 0
+        func rim(_ i: CIImage, _ r: CGRect) -> CIImage { held ? i : i.composited(over: CIImage(color: .clear).cropped(to: r.insetBy(dx: -2, dy: -2))) }
+        let seen = i.extent.isInfinite ? r.insetBy(dx: -r.width / 2, dy: -r.height / 2) : held ? r : r.insetBy(dx: -2, dy: -2)
+        let partner = other.map { $0.extent.isInfinite ? $0.cropped(to: seen) : rim($0, $0.extent) }, second = partner?.extent ?? r
+        let images: [Any] = [rim(i.cropped(to: seen), r)] + (partner.map { [$0] } ?? [])
         return k.apply(extent: (out ?? r).insetBy(dx: -grow, dy: -grow), roiCallback: { n, q in
             if let near { return q.insetBy(dx: -near - 2, dy: -near - 2) }
             return n == 1 ? second : seen
@@ -543,7 +546,7 @@ extension EffectSpec {
             }
         }
         pinch("Pinch/Bulge", false, 60)
-        pinch("Inner Pinch/Bulge", true, -70)
+        pinch("Inner Pinch/Bulge", true, -45)
         s.add("Magnify", [p("Zoom", 100, 800, 200), p("Radius", 10, 1000, 260), p("Border", 0, 60, 10)], spot, c("Border color", 100, 100, 100)) { i, v, e in
             let at = centre(v, e), R = v("Radius") * e.u, k = v("Zoom") / 100, w = v("Border") * e.u
             func disc(_ r: Double) -> CIImage {
@@ -751,7 +754,7 @@ extension EffectSpec {
             return inside(clean, blur(paint(clean, CIVector(x: 1, y: 1, z: 1, w: 0)).applyingFilter("CIMorphologyMinimum", parameters: ["inputRadius": r]), v("Feather") * e.u))
         }
         s.add("Key Spill Cleaner", [pick("Screen", ["Green", "Blue"]), p("Strength", 0, 100, 100)]) { i, v, _ in shade(i, "miloSpill", [v("Screen"), v("Strength") / 100]) }
-        s.add("Difference Matte", c("Background", 95, 60, 35), [p("Tolerance", 0, 100, 30), p("Softness", 0, 100, 12)]) { i, v, _ in
+        s.add("Difference Matte", c("Background", 100, 100, 100), [p("Tolerance", 0, 100, 30), p("Softness", 0, 100, 12)]) { i, v, _ in
             shade(i, "miloFar", [seen(v, "Background"), v("Tolerance") / 100, v("Softness") / 100])
         }
         s.add("Luma Stamper", [p("Level", 0, 100, 45), p("Softness", 0, 100, 5), pick("Keep", ["Light", "Dark"]), pick("Paint with", ["Picture", "Color"])], c("Color", 100, 33, 40)) { i, v, _ in
@@ -1022,7 +1025,7 @@ extension EffectSpec {
     /// Other names people look for.
     private static let also = [
         "Shake": "Camera Shake", "Mirror Tile": "Mirror Tile Motion Tile Repeat Tile", "Transform": "Raster Transform Scale Assist", "Gaussian Blur": "Blur", "Deep Glow": "DeepGlow V2 Glow Gaussian", "Twirl": "Twirl", "Lens": "Lens Distortion",
-        "Wave": "Wave", "Pulse": "Pulse Scale", "Fill": "Fill Stroke Color", "Green Screen": "Green Screen Key", "Turbulent Displace": "Warp Turbulence", "Glass": "Omino Glass", "Retro Dither": "Omino Diffusion+", "Magnify": "Magnify Background",
+        "Wave": "Wave", "Pulse": "Pulse Scale", "Fill": "Fill Stroke Color", "Green Screen": "Green Screen Key", "Turbulent Displace": "Warp Turbulence", "Glass": "Omino Glass", "Retro Dither": "Omino Diffusion+", "Magnify": "Loupe", "Copy Background": "Magnify Background",
         "Ripple": "Shockwave", "Bump Map": "Bump Map 2", "Retro Grid": "Retro Grid V2 Synthwave", "Spike Lines": "Spikes Lines Speed Lines", "Glitch RandomPattern": "Random Glitch", "Raster Extrude": "3D Extrude", "3 Tones": "Tritone",
         "Auto-Shake": "Wiggle", "Corner Pin": "Perspective", "Duotone": "Two Colors", "Motion Blur": "True Motion Blur", "Font Weight": "Bold", "Text Progress": "Typewriter", "Text Transform": "Text Animator", "Count Up/Down": "Counter Number", "Chromatic Zoom Blur": "Chromatic Aberration", "RGB Split": "Chromatic Aberration", "Hue & Saturation": "HSL", "Outline": "Stroke Border",
     ]

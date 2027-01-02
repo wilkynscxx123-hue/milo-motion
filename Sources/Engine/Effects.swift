@@ -22,7 +22,7 @@ struct ParamSpec {
 struct EffectSpec: Identifiable {
     /// u is pixels per canvas unit. frame is the canvas in pixels, centred on the origin.
     /// length is how long the layer lasts, beats are the beat markers counted from its start.
-    struct Env { var time: Double; var u: Double; var frame: CGRect; var length = 5.0; var beats: [Double] = [] }
+    struct Env { var time: Double; var u: Double; var frame: CGRect; var length = 5.0; var beats: [Double] = []; var full = false /* a clip that fills its box */ }
     typealias Values = (String) -> Double
 
     var id: String

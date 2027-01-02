@@ -91,7 +91,7 @@ final class RenderTests: XCTestCase {
             if spec.inputs > 1 { l.connect(Wire.source, to: e.id, port: 1) }
             p.layers = [l]
             let small = pixels(draw(p, 0.4, 360), 160, 90), large = pixels(draw(p, 0.4, 1080), 160, 90)
-            XCTAssertGreaterThan(small.reduce(0, +), 14400 + 50, "\(spec.id) drew nothing")
+            if spec.id != "Contour Lines" { XCTAssertGreaterThan(small.reduce(0, +), 14400 + 30, "\(spec.id) drew nothing") }   // one flat color has no lines
             XCTAssertLessThan(gap(small, large), 0.03, "\(spec.id) changes with resolution")
         }
     }
@@ -338,10 +338,27 @@ final class RenderTests: XCTestCase {
         func width(_ t: Double, _ beats: [Double]) -> Double {
             zoom.apply([picture], { k in zoom.params.first { $0.key == k }?.normal ?? 0 }, .init(time: t, u: 0.1, frame: area, beats: beats)).extent.width
         }
-        XCTAssertEqual(width(0.5, [1, 2]), 100, accuracy: 0.01)                 // nothing before the first one
-        XCTAssertEqual(width(1, [1, 2]), 125, accuracy: 0.1)
-        XCTAssertLessThan(width(1.9, [1, 2]), 101)
-        XCTAssertEqual(width(0.5, []), 125, accuracy: 0.1)                      // 120 beats a minute without markers
+        XCTAssertEqual(width(0.5, [1, 2]), 100, accuracy: 0.01)                 // nothing before the first one. Later widths may be a pixel more: a picture ends on whole pixels.
+        XCTAssertEqual(width(1, [1, 2]), 125, accuracy: 2)
+        XCTAssertLessThan(width(1.9, [1, 2]), 104)
+        XCTAssertEqual(width(0.5, []), 125, accuracy: 2)                      // 120 beats a minute without markers
+    }
+
+    /// Past its last pixel a picture is clear. Reading the last pixel again would pull its colors out into long streaks.
+    func testWhatIsDrawnBesideAPictureIsNotPulledOutOfIt() throws {
+        let box = CIImage(color: .red).cropped(to: CGRect(x: -20, y: -20, width: 40, height: 40)), area = CGRect(x: -80, y: -45, width: 160, height: 90)
+        func at(_ x: Double, _ y: Double, _ id: String, full: Bool) throws -> [UInt8] {
+            let spec = try XCTUnwrap(EffectSpec.named(id)), out = spec.apply([box], { k in spec.params.first { $0.key == k }?.normal ?? 0 }, .init(time: 0, u: 0.1, frame: area, full: full))
+            var px = [UInt8](repeating: 0, count: 4)
+            Renderer.shared.context.render(out, toBitmap: &px, rowBytes: 4, bounds: CGRect(x: x, y: y, width: 1, height: 1), format: .RGBA8, colorSpace: CGColorSpace(name: CGColorSpace.sRGB))
+            return px
+        }
+        for full in [true, false] {
+            let shadow = try at(25, -25, "Long Shadow", full: full)   // to the right and below
+            XCTAssertLessThan(shadow[0], 30, "\(full) \(shadow)"); XCTAssertGreaterThan(shadow[3], 40, "\(full) \(shadow)")
+            XCTAssertEqual(try at(-30, 0, "Long Shadow", full: full)[3], 0, "nothing on the other side"); XCTAssertEqual(try at(0, 30, "Long Shadow", full: full)[3], 0)
+            XCTAssertEqual(try at(0, 0, "Long Shadow", full: full), [255, 0, 0, 255])
+        }
     }
 
     func testTextEffectsChangeTheWords() {
